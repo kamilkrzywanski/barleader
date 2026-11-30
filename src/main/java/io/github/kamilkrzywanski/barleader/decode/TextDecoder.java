@@ -27,29 +27,31 @@ import java.nio.charset.StandardCharsets;
  * the JDK GBK repertoire, which accepts some pairs libzueci replaces.
  */
 public final class TextDecoder {
-    private static final Charset CP437 = Charset.forName("IBM437");
-    private static final Charset ISO_8859_2 = Charset.forName("ISO-8859-2");
-    private static final Charset ISO_8859_3 = Charset.forName("ISO-8859-3");
-    private static final Charset ISO_8859_4 = Charset.forName("ISO-8859-4");
-    private static final Charset ISO_8859_5 = Charset.forName("ISO-8859-5");
-    private static final Charset ISO_8859_6 = Charset.forName("ISO-8859-6");
-    private static final Charset ISO_8859_7 = Charset.forName("ISO-8859-7");
-    private static final Charset ISO_8859_8 = Charset.forName("ISO-8859-8");
-    private static final Charset ISO_8859_9 = Charset.forName("ISO-8859-9");
-    private static final Charset ISO_8859_11 = Charset.forName("ISO-8859-11");
-    private static final Charset ISO_8859_13 = Charset.forName("ISO-8859-13");
-    private static final Charset ISO_8859_15 = Charset.forName("ISO-8859-15");
-    private static final Charset ISO_8859_16 = Charset.forName("ISO-8859-16");
-    private static final Charset SHIFT_JIS = Charset.forName("Shift_JIS");
-    private static final Charset WINDOWS_1250 = Charset.forName("windows-1250");
-    private static final Charset WINDOWS_1251 = Charset.forName("windows-1251");
-    private static final Charset WINDOWS_1252 = Charset.forName("windows-1252");
-    private static final Charset WINDOWS_1256 = Charset.forName("windows-1256");
-    private static final Charset BIG5 = Charset.forName("Big5");
-    private static final Charset GB2312 = Charset.forName("GB2312");
-    private static final Charset GBK = Charset.forName("GBK");
-    private static final Charset GB18030 = Charset.forName("GB18030");
-    private static final Charset EUC_KR = Charset.forName("EUC-KR");
+    private static final Charset CP437 = available("IBM437");
+    private static final Charset ISO_8859_2 = available("ISO-8859-2");
+    private static final Charset ISO_8859_3 = available("ISO-8859-3");
+    private static final Charset ISO_8859_4 = available("ISO-8859-4");
+    private static final Charset ISO_8859_5 = available("ISO-8859-5");
+    private static final Charset ISO_8859_6 = available("ISO-8859-6");
+    private static final Charset ISO_8859_7 = available("ISO-8859-7");
+    private static final Charset ISO_8859_8 = available("ISO-8859-8");
+    private static final Charset ISO_8859_9 = available("ISO-8859-9");
+    private static final Charset ISO_8859_11 = available("ISO-8859-11");
+    private static final Charset ISO_8859_13 = available("ISO-8859-13");
+    private static final Charset ISO_8859_15 = available("ISO-8859-15");
+    private static final Charset ISO_8859_16 = available("ISO-8859-16");
+    private static final Charset SHIFT_JIS = available("Shift_JIS");
+    private static final Charset WINDOWS_1250 = available("windows-1250");
+    private static final Charset WINDOWS_1251 = available("windows-1251");
+    private static final Charset WINDOWS_1252 = available("windows-1252");
+    private static final Charset WINDOWS_1256 = available("windows-1256");
+    private static final Charset BIG5 = available("Big5");
+    private static final Charset GB2312 = available("GB2312");
+    private static final Charset GBK = available("GBK");
+    private static final Charset GB18030 = available("GB18030");
+    private static final Charset EUC_KR = available("EUC-KR");
+    private static final Charset UTF_32BE = available("UTF-32BE");
+    private static final Charset UTF_32LE = available("UTF-32LE");
 
     /** Bytes {@code 0xA0}..{@code 0xFF} of ISO/IEC 8859-10. */
     private static final String ISO_8859_10 =
@@ -119,8 +121,8 @@ public final class TextDecoder {
             case 31 -> multibyte(raw, GBK, false, false);
             case 32 -> multibyte(raw, GB18030, false, true);
             case 33 -> utf(raw, StandardCharsets.UTF_16LE);
-            case 34 -> utf(raw, Charset.forName("UTF-32BE"));
-            case 35 -> utf(raw, Charset.forName("UTF-32LE"));
+            case 34 -> utf(raw, UTF_32BE);
+            case 35 -> utf(raw, UTF_32LE);
             default -> null;
         };
     }
@@ -290,6 +292,19 @@ public final class TextDecoder {
         }
         String text = decode(raw, eci);
         return text != null ? text : new String(raw, StandardCharsets.ISO_8859_1);
+    }
+
+    /**
+     * The named set, or ISO-8859-1 where this runtime has none. Android's ICU does not carry
+     * every set a desktop JDK does, and one missing set must not stop every symbol from
+     * decoding; an ECI whose set is absent reads as ISO-8859-1, as an unknown ECI does.
+     */
+    private static Charset available(String name) {
+        try {
+            return Charset.forName(name);
+        } catch (IllegalArgumentException absent) {
+            return StandardCharsets.ISO_8859_1;
+        }
     }
 
     private static boolean known(int eci) {
