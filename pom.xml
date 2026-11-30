@@ -100,6 +100,10 @@
                 </includes>
                 <targetPath>META-INF</targetPath>
             </resource>
+            <!-- META-INF/proguard: the R8 rules an Android build picks up from the jar. -->
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
         </resources>
         <plugins>
             <plugin>

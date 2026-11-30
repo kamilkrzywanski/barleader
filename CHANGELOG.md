@@ -2,6 +2,14 @@
 
 The release workflow takes the section of the tagged version as the notes of its GitHub release.
 
+## 0.3.1
+
+### Android
+
+- A character set the runtime does not have no longer stops every read. `TextDecoder` looked up its 25 sets once, when the class loaded, and Android has no ISO-8859-16, on API 24 as on API 36: the first symbol read on Android threw `ExceptionInInitializerError` and every read after it `NoClassDefFoundError`. A set the runtime lacks now reads as ISO-8859-1, as an ECI the decoder does not know does. On a desktop JDK every set is there and nothing changes.
+- The jar carries R8 and ProGuard rules (`META-INF/proguard/barleader.pro`) that leave out the warnings about `java.awt` and `javax.imageio`, which Android does not have. A minified Android build stopped at "Missing class java.awt.image.BufferedImage", referenced from the `BufferedImage` overloads; R8 picks the rules up from the jar, and an app that reads luminance arrays and writes QR codes needs no rules of its own.
+- Checked on emulators with API 24 and API 36 inside FreeOTP+, debug and minified release: the luminance reader, the QR encoder and QR codes with ECI ISO-8859-2, windows-1251, Shift_JIS and UTF-8 read back, and 30 of BoofCV's QR photos give the texts they give on the JVM.
+
 ## 0.3.0
 
 ### Threads
