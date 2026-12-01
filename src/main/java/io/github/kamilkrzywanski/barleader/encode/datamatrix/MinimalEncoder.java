@@ -465,7 +465,7 @@ public final class MinimalEncoder {
         }
 
         if (minimalJ < 0) {
-            throw new IllegalStateException("Failed to encode \"" + input + "\"");
+            throw new IllegalStateException("Failed to encode " + input.length() + " characters");
         }
         return new Result(edges[inputLength][minimalJ]);
     }

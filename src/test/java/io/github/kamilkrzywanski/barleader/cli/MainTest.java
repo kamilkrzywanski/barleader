@@ -30,6 +30,23 @@ class MainTest {
         assertEquals(1, run.out.strip().lines().count());
     }
 
+    /** A symbol whose text holds ESC, DEL and the C1 CSI cannot reach the terminal with them. */
+    @Test
+    void escapesControlCharactersSoASymbolCannotDriveTheTerminal() throws Exception {
+        Path png = Files.createTempFile("barleader-controls", ".png");
+        try {
+            Run write = run("qr", "--module=4", "--out=" + png, "a\u001b[2Jb\u007fc\u009b31md");
+            assertEquals(0, write.status, write.err);
+            Run tsv = run(png.toString());
+            assertEquals(0, tsv.status, tsv.err);
+            assertEquals("a\\x1b[2Jb\\x7fc\\x9b31md", tsv.out.strip().split("\t")[2]);
+            Run json = run("--json", png.toString());
+            assertTrue(json.out.contains("\"text\":\"a\\u001b[2Jb\\u007fc\\u009b31md\""), json.out);
+        } finally {
+            Files.deleteIfExists(png);
+        }
+    }
+
     @Test
     void printsJsonAndHonoursFormats() throws Exception {
         Run json = run("--json", sample());

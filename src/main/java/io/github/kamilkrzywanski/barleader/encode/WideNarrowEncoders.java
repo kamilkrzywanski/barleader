@@ -185,15 +185,15 @@ public final class WideNarrowEncoders {
             boolean endsAlt = contains(CODABAR_ALT_START_END, last);
             if (startsNormal) {
                 if (!endsNormal) {
-                    throw new IllegalArgumentException("Invalid start/end guards: " + contents);
+                    throw new IllegalArgumentException("Invalid Codabar start/end guards: '" + first + "' and '" + last + "'");
                 }
             } else if (startsAlt) {
                 if (!endsAlt) {
-                    throw new IllegalArgumentException("Invalid start/end guards: " + contents);
+                    throw new IllegalArgumentException("Invalid Codabar start/end guards: '" + first + "' and '" + last + "'");
                 }
             } else {
                 if (endsNormal || endsAlt) {
-                    throw new IllegalArgumentException("Invalid start/end guards: " + contents);
+                    throw new IllegalArgumentException("Invalid Codabar start/end guards: '" + first + "' and '" + last + "'");
                 }
                 contents = 'A' + contents + 'A';
             }

@@ -264,7 +264,7 @@ public class MinimalECIInput implements ECIInput {
             }
         }
         if (minimalJ < 0) {
-            throw new IllegalStateException("Failed to encode \"" + stringToEncode + "\"");
+            throw new IllegalStateException("Failed to encode " + stringToEncode.length() + " characters");
         }
         List<Integer> intsAL = new ArrayList<>();
         InputEdge current = edges[inputLength][minimalJ];

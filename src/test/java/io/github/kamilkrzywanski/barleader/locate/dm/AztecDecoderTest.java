@@ -202,6 +202,19 @@ class AztecDecoderTest {
         assertEquals("A\u0080. \u0080", corrected("00010111110010010000000001011100010000010000000"));
     }
 
+    /**
+     * A structured append header "AB" with an ECI between its two letters: erasing the header
+     * moved the ECI's start before the first byte, and the read threw IndexOutOfBoundsException
+     * out of {@code BarcodeReader.read}. The ECI now starts where the header was.
+     */
+    @Test
+    void anEciInsideAStructuredAppendHeaderStartsWhereTheHeaderWas() {
+        assertEquals("CD", corrected("11101" + "11101"      // M/L U/L: structured append
+                + "00010"                                    // A
+                + "00000" + "00000" + "001" + "0101"         // P/S FLG(1) ECI 3
+                + "00011" + "00100" + "00101"));             // B C D
+    }
+
     /** Locked to zxing-cpp {@code AZDecoderTest} matrices. The {@code ]z} identifier is not part of the text. */
     @Test
     void readsTheOfficialMatrices() {

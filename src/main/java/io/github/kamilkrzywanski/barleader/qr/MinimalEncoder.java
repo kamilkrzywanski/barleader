@@ -382,7 +382,7 @@ final class MinimalEncoder {
             }
         }
         if (minimalJ < 0) {
-            throw new IllegalArgumentException("Internal error: failed to encode \"" + stringToEncode + "\"");
+            throw new IllegalArgumentException("Internal error: failed to encode " + stringToEncode.length() + " characters");
         }
         return new ResultList(version, edges[inputLength][minimalJ][minimalK]);
     }

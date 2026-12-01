@@ -289,6 +289,6 @@ public final class Barcode {
 
     @Override
     public String toString() {
-        return "Barcode[" + type + ", " + width() + "x" + height() + ", " + text + "]";
+        return "Barcode[" + type + ", " + width() + "x" + height() + ", " + text.length() + " chars]";
     }
 }
