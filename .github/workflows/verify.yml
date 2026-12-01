@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
 
+# Read the code, nothing more. Actions are pinned to commit SHAs, with their version beside them;
+# Dependabot updates both.
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -14,8 +19,8 @@ jobs:
         # The bytecode is Java 17. The newest LTS and the latest release run the same tests.
         java: ["17", "21", "25"]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
