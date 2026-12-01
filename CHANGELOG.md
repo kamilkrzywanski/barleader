@@ -2,6 +2,15 @@
 
 The release workflow takes the section of the tagged version as the notes of its GitHub release.
 
+## Unreleased
+
+### Security
+
+- An Aztec symbol whose structured append header held an ECI between its two letters made `BarcodeReader.read` throw `IndexOutOfBoundsException` in every mode that reads Aztec, the default ones included, so an image could stop an application that does not catch it. Taking the header out of the text moved the start of that ECI before the first byte; it now starts where the header was, and the symbol reads as its text after the header. Found by the self-audit, with a crafted symbol drawn and read through the public API.
+- The command line escapes the C1 control characters (U+0080 to U+009F) and DEL as well as C0 in the text and the file name it prints, as `\xNN` in the tab-separated output and `\uNNNN` in JSON: a symbol whose text held U+009B, the one-character CSI, could send an escape sequence to a terminal that takes it. The file name was printed as it was.
+- `BarcodeHit.toString()` and `Barcode.toString()` give the length of the text instead of the text, so a hit or a barcode that an application logs does not put its content, such as the secret of an `otpauth://` URI, in the log. The messages of three encoder errors that should not occur, and the one for wrong Codabar guards, no longer hold the whole text either: they give its length, or the guards.
+- `SECURITY.md` describes the security model, how to report a vulnerability privately through GitHub, and a self-audit of 0.3.1: code review, fuzzing of every decoder and of the whole reader, and a check of the published artifacts.
+
 ## 0.3.1
 
 ### Android

@@ -90,7 +90,7 @@ public record BarcodeHit(
 
     @Override
     public String toString() {
-        return "BarcodeHit[text=" + text
+        return "BarcodeHit[text=" + text.length() + " chars"
                 + ", symbology=" + symbology
                 + ", corners=" + corners
                 + ", orientationDegrees=" + orientationDegrees

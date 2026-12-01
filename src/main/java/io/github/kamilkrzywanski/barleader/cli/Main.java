@@ -41,8 +41,10 @@ import java.util.Locale;
  *
  * <p>Plain output is tab-separated: file, symbology, text, attempt, orientation, corners, and the
  * EAN/UPC supplement or {@code -}.
- * Tabs, line breaks and backslashes in the text are escaped as {@code \t}, {@code \n},
- * {@code \r} and {@code \\}. The exit code is 0 when every image had a symbol, 1 when one
+ * Tabs, line breaks and backslashes in the file name and the text are escaped as {@code \t},
+ * {@code \n}, {@code \r} and {@code \\}, and the other control characters, C0, DEL and C1, as
+ * {@code \xNN}: a symbol cannot send a terminal escape sequence. JSON escapes the same characters
+ * as <code>&#92;uNNNN</code>. The exit code is 0 when every image had a symbol, 1 when one
  * had none, and 2 for wrong usage or an unreadable file.
  */
 public final class Main {
@@ -124,14 +126,14 @@ public final class Main {
                 image = null;
             }
             if (image == null) {
-                err.println("Cannot read an image from " + file);
+                err.println("Cannot read an image from " + escape(file.toString()));
                 status = 2;
                 continue;
             }
             List<BarcodeHit> hits = reader.read(image, options);
             if (hits.isEmpty()) {
                 if (!json) {
-                    out.println(file + "\tNO READ");
+                    out.println(escape(file.toString()) + "\tNO READ");
                 }
                 status = Math.max(status, 1);
             }
@@ -150,7 +152,7 @@ public final class Main {
     }
 
     private static String tsv(Path file, BarcodeHit hit) {
-        return file
+        return escape(file.toString())
                 + "\t" + hit.symbology()
                 + "\t" + escape(hit.text())
                 + "\t" + hit.attempt()
@@ -206,7 +208,7 @@ public final class Main {
                 case '\n' -> out.append("\\n");
                 case '\r' -> out.append("\\r");
                 default -> {
-                    if (c < 0x20 || c == 0x7F) {
+                    if (control(c)) {
                         out.append(String.format("\\x%02x", (int) c));
                     } else {
                         out.append(c);
@@ -215,6 +217,11 @@ public final class Main {
             }
         }
         return out.toString();
+    }
+
+    /** C0, DEL and C1: the characters a terminal can take as the start of a control sequence. */
+    private static boolean control(char c) {
+        return c < 0x20 || (c >= 0x7F && c <= 0x9F);
     }
 
     private static String quote(String text) {
@@ -228,7 +235,7 @@ public final class Main {
                 case '\r' -> out.append("\\r");
                 case '\t' -> out.append("\\t");
                 default -> {
-                    if (c < 0x20) {
+                    if (control(c)) {
                         out.append(String.format("\\u%04x", (int) c));
                     } else {
                         out.append(c);

@@ -381,9 +381,13 @@ final class AztecDecoder {
             for (int i = 0; i < count; i++) {
                 bytes.remove(position);
             }
+            // An ECI inside the erased bytes, such as one between the letters of a structured
+            // append header, now starts where they were: the bytes after it are still its own,
+            // and its start cannot fall before the erased ones, where render() would read
+            // outside the bytes.
             for (int[] encoding : encodings) {
                 if (encoding[1] > position) {
-                    encoding[1] -= count;
+                    encoding[1] = Math.max(position, encoding[1] - count);
                 }
             }
         }
