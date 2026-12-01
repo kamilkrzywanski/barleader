@@ -1,0 +1,11 @@
+# Updates the actions the workflows pin by commit SHA, with the version in the comment beside it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
