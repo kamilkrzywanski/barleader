@@ -6,7 +6,7 @@
 
     <groupId>io.github.kamilkrzywanski</groupId>
     <artifactId>barleader</artifactId>
-    <version>0.3.2-SNAPSHOT</version>
+    <version>0.3.4-SNAPSHOT</version>
 
     <name>Barleader</name>
     <description>Barcode reader and writer in pure Java: the read path of zxing-cpp ported to the JVM, and every symbology of the ZXing and Barcode-Lib4J writers. No JNI and no native libraries.</description>
