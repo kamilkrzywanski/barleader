@@ -30,9 +30,12 @@ jobs:
           java-version: "21"
           cache: maven
           server-id: central
-          server-username: CENTRAL_USERNAME
-          server-password: CENTRAL_TOKEN
+          server-username-env-var: CENTRAL_USERNAME
+          server-password-env-var: CENTRAL_TOKEN
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          # setup-java names GPG_PASSPHRASE otherwise and points the gpg plugin at it in settings.xml,
+          # where the step below sets MAVEN_GPG_PASSPHRASE: gpg then signed without a passphrase
+          gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE
       - name: Take the release notes from the changelog
         # the section headed with the tag's version, up to the next one; none stops the release here
         run: |
