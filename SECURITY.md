@@ -49,9 +49,9 @@ one-time password, whose QR code gives the key to anyone who reads it.
   the text, which `text()` returns.
 - **`toString()` holds no content.** `BarcodeHit.toString()` and `Barcode.toString()` give the
   length of the text, not the text, so logging a hit or a barcode does not log what it holds
-  (before 0.3.2 they gave the text). `QrCode.toString()` never held it.
+  (before 0.3.3 they gave the text). `QrCode.toString()` never held it.
 - **Exception messages.** The encoders of QR Code, Data Matrix, Aztec and PDF417 name at most the
-  one character they cannot hold, or its position, never the text (before 0.3.2 three messages
+  one character they cannot hold, or its position, never the text (before 0.3.3 three messages
   that should not occur held the whole text). The linear encoders name the character they refuse,
   and the numeric ones, such as EAN-13 or a wrong check digit, repeat the digits they were given.
 - **Output formats.** `QrCode.toSvg()` and the images hold only the modules. `Barcode.toPdf()`
@@ -66,7 +66,7 @@ one-time password, whose QR code gives the key to anyone who reads it.
 - A damaged, partial or crafted image gives an empty list or fewer hits. Any exception from a
   read other than for its arguments, a hang, or memory far beyond a few copies of the image is a
   bug, and one that an image can trigger is a vulnerability: please report it. One was found and
-  fixed in 0.3.2 (see the self-audit below), so an application that reads images from untrusted
+  fixed in 0.3.3 (see the self-audit below), so an application that reads images from untrusted
   sources on an earlier version should catch `RuntimeException` around a read.
 - The cost of a read grows with the image and with the mode. `timeBudgetMillis` (2.5 s in quick
   and fast mode, 8 s in aggressive mode by default) and `maxAttempts` bound it; one decoder call
@@ -84,7 +84,7 @@ one-time password, whose QR code gives the key to anyone who reads it.
 
 `java -jar barleader.jar` prints the text of each symbol with the control characters escaped,
 C0, DEL and C1, as `\xNN` in the tab-separated output and `\uNNNN` in JSON, and the file name the
-same way, so a symbol cannot send an escape sequence to the terminal (before 0.3.2 C1 went
+same way, so a symbol cannot send an escape sequence to the terminal (before 0.3.3 C1 went
 through). It decodes the image files with the JDK's ImageIO, which sets no limit on the size an
 image file declares: read untrusted files with a memory limit on the JVM.
 
@@ -144,7 +144,7 @@ What was checked, on the sources of 0.3.1:
   key above, its POM lists test dependencies only, its module exports the API package only, and
   the command line jar of the GitHub release holds the same class files.
 
-Found and fixed in 0.3.2:
+Found and fixed in 0.3.3:
 
 - **An Aztec symbol could make a read throw.** A structured append header with an ECI between
   its two letters made `BarcodeReader.read` throw `IndexOutOfBoundsException` in every mode that
