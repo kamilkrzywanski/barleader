@@ -41,20 +41,27 @@ public final class GrayImages {
 
     /**
      * {@link #convert(BufferedImage, boolean)} in bands of rows that {@code runAll} may convert side
-     * by side, each pixel as before. An image in a layout of its own is converted through its colour
-     * model, which is not known to be safe for several threads, in one band.
+     * by side, each pixel as before. The common rasters are read straight from the array behind them
+     * ({@link DirectGray}), which marks their data buffer untrackable. An image in a layout of its own
+     * is converted through its colour model, which is not known to be safe for several threads, in one
+     * band.
      */
     public static Converted convert(BufferedImage image, boolean withZxing, java.util.function.Consumer<java.util.List<Runnable>> runAll) {
         int width = image.getWidth();
         int height = image.getHeight();
         GrayU8 gray = new GrayU8(width, height);
         GrayU8 zxing = withZxing ? new GrayU8(width, height) : null;
-        int bands = new RgbRows(image).isGeneric() ? 1 : Math.max(1, Math.min(CONVERT_BANDS, height / CONVERT_ROWS));
+        DirectGray direct = DirectGray.of(image);
+        int bands = direct == null && new RgbRows(image).isGeneric() ? 1 : Math.max(1, Math.min(CONVERT_BANDS, height / CONVERT_ROWS));
         java.util.List<Runnable> tasks = new java.util.ArrayList<>(bands);
         for (int band = 0; band < bands; band++) {
             int from = (int) ((long) height * band / bands);
             int to = (int) ((long) height * (band + 1) / bands);
-            tasks.add(() -> convertRows(image, withZxing, gray, zxing, from, to));
+            if (direct != null) {
+                tasks.add(() -> direct.convertRows(width, from, to, gray.data, withZxing ? zxing.data : null));
+            } else {
+                tasks.add(() -> convertRows(image, withZxing, gray, zxing, from, to));
+            }
         }
         runAll.accept(tasks);
         return new Converted(gray, zxing);
@@ -99,12 +106,24 @@ public final class GrayImages {
     public static GrayU8[] channels(BufferedImage image) {
         int width = image.getWidth();
         int height = image.getHeight();
-        RgbRows rows = new RgbRows(image);
-        if (rows.isByteGray()) {
+        DirectGray direct = DirectGray.of(image);
+        RgbRows rows = direct == null ? new RgbRows(image) : null;
+        if (direct != null ? direct.isGray() : rows.isByteGray()) {
             return null;
         }
         GrayU8 bright = new GrayU8(width, height);
         GrayU8 dark = new GrayU8(width, height);
+        long coloured = direct != null
+                ? direct.channels(width, height, bright.data, dark.data, COLOURED)
+                : channels(rows, width, height, bright.data, dark.data);
+        if (coloured < COLOURFUL_SHARE * width * (double) height) {
+            return null;
+        }
+        return new GrayU8[]{bright, dark};
+    }
+
+    /** The planes of {@link #channels} from {@code rows}; returns how many pixels are coloured. */
+    private static long channels(RgbRows rows, int width, int height, byte[] bright, byte[] dark) {
         int[] argb = new int[width];
         long coloured = 0;
         for (int y = 0, row = 0; y < height; y++, row += width) {
@@ -116,17 +135,14 @@ public final class GrayImages {
                 int b = p & 255;
                 int high = Math.max(r, Math.max(g, b));
                 int low = Math.min(r, Math.min(g, b));
-                bright.data[row + x] = (byte) high;
-                dark.data[row + x] = (byte) low;
+                bright[row + x] = (byte) high;
+                dark[row + x] = (byte) low;
                 if (high - low > COLOURED) {
                     coloured++;
                 }
             }
         }
-        if (coloured < COLOURFUL_SHARE * width * (double) height) {
-            return null;
-        }
-        return new GrayU8[]{bright, dark};
+        return coloured;
     }
 
     /** A pixel whose channels spread more than this is coloured. */
