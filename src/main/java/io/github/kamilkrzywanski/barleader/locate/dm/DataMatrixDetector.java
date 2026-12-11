@@ -217,13 +217,23 @@ public final class DataMatrixDetector {
     }
 
     private static void detectNew(Bits image, boolean tryHarder, boolean tryRotate, List<Grid> out) {
+        // zxing-cpp clears the history for every direction. Each entry carries the number of the
+        // direction that wrote it instead, so an entry of an earlier direction reads as unvisited.
+        History history = tryHarder ? History.take(image.width * image.height) : null;
+        try {
+            detectNew(image, tryHarder, tryRotate, out, history);
+        } finally {
+            if (history != null) {
+                history.release();
+            }
+        }
+    }
+
+    private static void detectNew(Bits image, boolean tryHarder, boolean tryRotate, List<Grid> out, History history) {
         P[] dirs = tryRotate
                 ? new P[]{new P(-1, 0), new P(1, 0), new P(0, -1), new P(0, 1)}
                 : new P[]{new P(-1, 0)};
         Line[] lines = {new Line(), new Line(), new Line(), new Line()};
-        // zxing-cpp clears the history for every direction. Each entry carries the number of the
-        // direction that wrote it instead, so an entry of an earlier direction reads as unvisited.
-        byte[] history = tryHarder ? new byte[image.width * image.height] : null;
         int direction = 0;
         P center = new P(image.width / 2.0, image.height / 2.0);
         for (P dir : dirs) {
@@ -314,6 +324,58 @@ public final class DataMatrixDetector {
             if (symbols != null && out.size() > before) {
                 symbols.add(List.copyOf(out.subList(before, out.size())));
             }
+        }
+    }
+
+    /**
+     * The history of {@link #detectNew}, one byte a pixel, all 0 when a call takes it. A thread keeps
+     * one for frames up to {@link #KEPT} pixels and sets back to 0 only the entries a call wrote,
+     * instead of zeroing a new array of the frame's size on every call; a larger frame gets a new
+     * array as before. The garbage collector may take the kept one back when memory runs short.
+     */
+    private static final class History {
+        private static final int KEPT = 16_000_000;
+        private static final ThreadLocal<java.lang.ref.SoftReference<History>> OWN = new ThreadLocal<>();
+
+        final byte[] stamps;
+        private final boolean kept;
+        private int[] written = new int[1024];
+        private int count;
+
+        private History(int size, boolean kept) {
+            stamps = new byte[size];
+            this.kept = kept;
+        }
+
+        static History take(int size) {
+            if (size > KEPT) {
+                return new History(size, false);
+            }
+            java.lang.ref.SoftReference<History> ref = OWN.get();
+            History history = ref == null ? null : ref.get();
+            if (history == null || history.stamps.length < size) {
+                history = new History(Math.max(size, 1 << 20), true);
+                OWN.set(new java.lang.ref.SoftReference<>(history));
+            }
+            return history;
+        }
+
+        void write(int index, byte stamp) {
+            stamps[index] = stamp;
+            if (kept) {
+                if (count == written.length) {
+                    written = java.util.Arrays.copyOf(written, count * 2);
+                }
+                written[count++] = index;
+            }
+        }
+
+        /** Every entry this call wrote back to 0, for the next call on this thread. */
+        void release() {
+            for (int i = 0; i < count; i++) {
+                stamps[written[i]] = 0;
+            }
+            count = 0;
         }
     }
 
@@ -832,7 +894,7 @@ public final class DataMatrixDetector {
         P p;
         P d;
         /** Pixels passed in this scan direction: the direction number times four, plus the state. */
-        byte[] history;
+        History history;
         int direction;
         /** The visits of this direction alone, two bits a pixel holding the state, when the directions run side by side. */
         byte[] visits;
@@ -1064,12 +1126,12 @@ public final class DataMatrixDetector {
                                             }
                                             visits[index >> 2] = (byte) (visits[index >> 2] & ~(3 << shift) | state << shift);
                                         } else {
-                                            int stamp = history[index] & 0xFF;
+                                            int stamp = history.stamps[index] & 0xFF;
                                             int seen = (stamp >>> 2) == direction ? stamp & 3 : 0;
                                             if (seen == state) {
                                                 return Step.CLOSED;
                                             }
-                                            history[index] = (byte) (direction << 2 | state);
+                                            history.write(index, (byte) (direction << 2 | state));
                                         }
                                     }
                                 }
@@ -1096,6 +1158,11 @@ public final class DataMatrixDetector {
         private final int dx;
         private final int dy;
         private final boolean originBlack;
+        /**
+         * Whether the walk starts inside the image. Then every step up to {@link #stepsToBorder}
+         * stays inside it, as dx and dy are -1, 0 or 1, and the walk reads the array directly.
+         */
+        private final boolean inside;
         private int x;
         private int y;
         private int stepsToBorder;
@@ -1106,7 +1173,8 @@ public final class DataMatrixDetector {
             this.y = y;
             this.dx = dx;
             this.dy = dy;
-            originBlack = image.isIn(x, y) && image.get(x, y);
+            inside = image.isIn(x, y);
+            originBlack = inside && image.get(x, y);
             int maxX = dx == 0 ? Integer.MAX_VALUE : (dx > 0 ? image.width - 1 - x : x);
             int maxY = dy == 0 ? Integer.MAX_VALUE : (dy > 0 ? image.height - 1 - y : y);
             stepsToBorder = Math.min(maxX, maxY);
@@ -1115,18 +1183,39 @@ public final class DataMatrixDetector {
         int next(int range) {
             int maxSteps = Math.min(stepsToBorder, range);
             int steps = 0;
-            while (true) {
-                if (++steps > maxSteps) {
-                    if (maxSteps != stepsToBorder) {
-                        return 0;
+            if (inside) {
+                // From inside, x + steps * dx and y + steps * dy stay in the image for every step up to
+                // stepsToBorder, so the pixel is the array entry one step of dx + dy * width further on.
+                // A walk that ended past the border left stepsToBorder below 0 and reads nothing.
+                boolean[] data = image.data;
+                int stride = dx + dy * image.width;
+                int index = y * image.width + x;
+                while (true) {
+                    if (++steps > maxSteps) {
+                        if (maxSteps != stepsToBorder) {
+                            return 0;
+                        }
+                        break;
                     }
-                    break;
+                    index += stride;
+                    if (data[index] != originBlack) {
+                        break;
+                    }
                 }
-                int nx = x + steps * dx;
-                int ny = y + steps * dy;
-                boolean black = image.isIn(nx, ny) && image.get(nx, ny);
-                if (black != originBlack) {
-                    break;
+            } else {
+                while (true) {
+                    if (++steps > maxSteps) {
+                        if (maxSteps != stepsToBorder) {
+                            return 0;
+                        }
+                        break;
+                    }
+                    int nx = x + steps * dx;
+                    int ny = y + steps * dy;
+                    boolean black = image.isIn(nx, ny) && image.get(nx, ny);
+                    if (black != originBlack) {
+                        break;
+                    }
                 }
             }
             x += steps * dx;

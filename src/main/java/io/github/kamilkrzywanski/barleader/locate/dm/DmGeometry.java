@@ -133,7 +133,8 @@ final class DmGeometry {
     static final class Bits {
         final int width;
         final int height;
-        private final boolean[] data;
+        /** Row-major, {@code true} for black; read directly by the walks of {@link DataMatrixDetector}. */
+        final boolean[] data;
 
         Bits(int width, int height) {
             this.width = width;
