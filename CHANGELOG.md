@@ -4,6 +4,10 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+### Speed
+
+- `read(BufferedImage)` turns the common rasters (`INT_RGB`, `INT_ARGB`, `3BYTE_BGR`, `4BYTE_ABGR`, `BYTE_GRAY`) into gray straight from the array behind them, both grays from one sum a pixel, where it copied each row out of the raster, which for `3BYTE_BGR` moves the bytes one pixel at a time, packed the row into ARGB ints and took a pass for each gray; the colour channels are read from the array the same way. Every byte is the one it was: on the 2,851 images of the public tapirscan benchmark and 9,643 snapshot images both grays and both channels are the same as before, and so is every read. The conversion takes 53% less CPU time, about 4 ns a pixel instead of 9, and a read of fast mode 16% less on the tapirscan benchmark without a time budget (median 57 ms instead of 72 ms) and 5% less on the snapshot images (median 87 ms instead of 98 ms); with `findAll`, of which the conversion is a smaller share, 4% and 1% less. Measured side by side in one JVM on eight efficiency cores. Taking the array marks the image's `DataBuffer` untrackable, so Java 2D no longer caches that image in video memory. A data buffer that starts past the first element of its array is read through the raster as before: on JDK 21 `ByteInterleavedRaster.getDataElements`, which `getRGB` reads through, leaves that offset out where `getSample` counts it.
+
 ## 0.3.3
 
 ### Security
