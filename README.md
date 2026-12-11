@@ -59,7 +59,7 @@ A clean symbol is read on the first attempt in either mode, so `aggressive()` on
 
 ## Input
 
-- `read(BufferedImage)`: any image ImageIO or Java 2D produces. Common rasters (`INT_RGB`, `INT_ARGB`, `3BYTE_BGR`, `4BYTE_ABGR`, `BYTE_GRAY`) are read row by row; anything else goes through `getRGB`.
+- `read(BufferedImage)`: any image ImageIO or Java 2D produces. Common rasters (`INT_RGB`, `INT_ARGB`, `3BYTE_BGR`, `4BYTE_ABGR`, `BYTE_GRAY`) are read straight from the array behind them; anything else goes through `getRGB`. Taking that array marks the image's `DataBuffer` untrackable, as `DataBufferByte.getData()` says: Java 2D no longer caches that image in video memory, so an application that draws the image on screen after reading it may want to read a copy.
 - `read(byte[] luminance, int width, int height, ReadOptions)` and the variant with `offset` and `rowStride`: 8-bit luminance, 0 black to 255 white, such as the Y plane of a camera frame. The array is copied.
 
 ## What you get
