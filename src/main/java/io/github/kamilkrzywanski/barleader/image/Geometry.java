@@ -8,6 +8,9 @@ package io.github.kamilkrzywanski.barleader.image;
 
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -201,28 +204,79 @@ public final class Geometry {
         byte[] out = dest.data;
         int stride = source.stride;
         int start = source.startIndex;
-        for (int y = 0; y < newHeight; y++) {
-            if (rows != null && !rows[y]) {
-                continue;
+        if (turns == 180) {
+            for (int y = 0; y < newHeight; y++) {
+                if (rows != null && !rows[y]) {
+                    continue;
+                }
+                int to = y * newWidth;
+                int from = start + (height - 1 - y) * stride;
+                // the source row read backwards, 8 bytes at a time
+                int x = 0;
+                for (; x + 8 <= newWidth; x += 8) {
+                    LONGS.set(out, to + x, Long.reverseBytes((long) LONGS.get(in, from + width - 8 - x)));
+                }
+                for (; x < newWidth; x++) {
+                    out[to + x] = in[from + width - 1 - x];
+                }
             }
-            int to = y * newWidth;
-            if (turns == 90) {
-                // row y of the turned image is column y of the source, read upwards
-                for (int x = 0, from = start + (height - 1) * stride + y; x < newWidth; x++, from -= stride) {
-                    out[to + x] = in[from];
+        } else {
+            // A row of the turned image is a column of the source: row y is column y read upwards for 90
+            // degrees, column width - 1 - y read downwards for 270. Copied a square tile at a time, so the
+            // source rows of a tile stay in the cache while its output rows take their bytes, and 8 bytes
+            // of an output row at a time, stored as one long: on efficiency cores the loop the JIT made of
+            // a byte at a time in tiles ran at half the speed of the plain column walk.
+            int step = turns == 90 ? -stride : stride;
+            for (int y0 = 0; y0 < newHeight; y0 += TURN_TILE) {
+                int y1 = Math.min(y0 + TURN_TILE, newHeight);
+                if (rows != null && !anyMarked(rows, y0, y1)) {
+                    continue;
                 }
-            } else if (turns == 180) {
-                for (int x = 0, from = start + (height - 1 - y) * stride + width - 1; x < newWidth; x++, from--) {
-                    out[to + x] = in[from];
-                }
-            } else {
-                // row y of the turned image is column width - 1 - y of the source, read downwards
-                for (int x = 0, from = start + width - 1 - y; x < newWidth; x++, from += stride) {
-                    out[to + x] = in[from];
+                for (int x0 = 0; x0 < newWidth; x0 += TURN_TILE) {
+                    int x1 = Math.min(x0 + TURN_TILE, newWidth);
+                    for (int y = y0; y < y1; y++) {
+                        if (rows != null && !rows[y]) {
+                            continue;
+                        }
+                        int to = y * newWidth;
+                        int from = turns == 90 ? start + (height - 1 - x0) * stride + y : start + x0 * stride + width - 1 - y;
+                        int x = x0;
+                        for (; x + 8 <= x1; x += 8, from += 8 * step) {
+                            LONGS.set(out, to + x, (in[from] & 0xFFL)
+                                    | (in[from + step] & 0xFFL) << 8
+                                    | (in[from + 2 * step] & 0xFFL) << 16
+                                    | (in[from + 3 * step] & 0xFFL) << 24
+                                    | (in[from + 4 * step] & 0xFFL) << 32
+                                    | (in[from + 5 * step] & 0xFFL) << 40
+                                    | (in[from + 6 * step] & 0xFFL) << 48
+                                    | (in[from + 7 * step] & 0xFFL) << 56);
+                        }
+                        for (; x < x1; x++, from += step) {
+                            out[to + x] = in[from];
+                        }
+                    }
                 }
             }
         }
         return new Transformed(dest, orthogonalMap(width, height, turns), turns);
+    }
+
+    /**
+     * The side of the square tiles a turn by 90 or 270 degrees copies, in pixels: of 32, 64 and 128, 32
+     * was the fastest on efficiency cores and within 5% of the best on performance cores.
+     */
+    private static final int TURN_TILE = 32;
+
+    /** Eight bytes of a byte array as one long, the first byte lowest. */
+    private static final VarHandle LONGS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+
+    private static boolean anyMarked(boolean[] rows, int from, int to) {
+        for (int y = from; y < to; y++) {
+            if (rows[y]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The map back to the source of {@link #rotateOrthogonal} of a source {@code width} by {@code height}. */
