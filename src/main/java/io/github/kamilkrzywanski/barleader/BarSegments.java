@@ -60,14 +60,17 @@ final class BarSegments {
         }
     }
 
-    /** Up to {@code limit} crops, the clusters with the most segments first. */
+    /**
+     * Up to {@code limit} crops, the clusters with the most segments first. Each samples its pixels
+     * when they are first asked for ({@link LinearBand.Crop#image()}); its size and map are known at once.
+     */
     static List<LinearBand.Crop> find(GrayU8 gray, int limit) {
         return find(gray, limit, Fanout.sequential());
     }
 
     /**
-     * {@link #find(GrayU8, int)} with the gradients measured in bands of rows and the first crops
-     * sampled side by side on {@code fanout}: the same crops.
+     * {@link #find(GrayU8, int)} with the gradients measured in bands of rows side by side on
+     * {@code fanout}: the same crops.
      */
     static List<LinearBand.Crop> find(GrayU8 gray, int limit, Fanout fanout) {
         double scale = Math.min(1, WORK / Math.max(gray.width, gray.height));
@@ -78,21 +81,15 @@ final class BarSegments {
         if (segments.isEmpty()) {
             return List.of();
         }
-        // The first crops side by side, and the next ones after them only while some were empty.
+        // A box makes no crop only for its shape, so the crops are known before any is sampled; each
+        // samples its pixels when a read first asks for them.
         List<Box> boxes = clusters(segments, w, h, scale);
-        LinearBand.Crop[] first = new LinearBand.Crop[Math.min(limit, boxes.size())];
-        List<Runnable> sampled = new ArrayList<>(first.length);
-        for (int k = 0; k < first.length; k++) {
-            int index = k;
-            sampled.add(() -> first[index] = crop(gray, boxes.get(index).quad));
-        }
-        fanout.runAll(sampled);
         List<LinearBand.Crop> crops = new ArrayList<>();
         for (int k = 0; k < boxes.size(); k++) {
             if (crops.size() >= limit) {
                 break;
             }
-            LinearBand.Crop crop = k < first.length ? first[k] : crop(gray, boxes.get(k).quad);
+            LinearBand.Crop crop = crop(gray, boxes.get(k).quad);
             if (crop != null) {
                 crop.strength = boxes.get(k).members;
                 crops.add(crop);
@@ -109,11 +106,10 @@ final class BarSegments {
      * to the bars first, after tapirscan's {@code shear::refine}, read fewer and none of the others.
      */
     static LinearBand.Crop lengthened(GrayU8 gray, LinearBand.Crop crop, double times) {
-        GrayU8 image = crop.image();
         PixelMap map = crop.toSource();
         ImagePoint a = map.toSource(END, 0);
-        ImagePoint b = map.toSource(image.width - END, 0);
-        ImagePoint d = map.toSource(END, image.height);
+        ImagePoint b = map.toSource(crop.width() - END, 0);
+        ImagePoint d = map.toSource(END, crop.height());
         double ex = (b.x() - a.x()) * (times - 1) / 2;
         double ey = (b.y() - a.y()) * (times - 1) / 2;
         double vx = d.x() - a.x();
@@ -728,7 +724,7 @@ final class BarSegments {
      * each crop pixel the mean of four samples, rather than dropped: a large symbol close to the
      * lens fills such a box.
      */
-    private static LinearBand.Crop crop(GrayU8 gray, double[][] q) {
+    static LinearBand.Crop crop(GrayU8 gray, double[][] q) {
         double ux = q[1][0] - q[0][0];
         double uy = q[1][1] - q[0][1];
         double vx = q[3][0] - q[0][0];
@@ -748,25 +744,69 @@ final class BarSegments {
         double originX = q[0][0] - END * u0 - (height - tall / step) / 2 * v0;
         double originY = q[0][1] - END * u1 - (height - tall / step) / 2 * v1;
         PixelMap toSource = (x, y) -> new ImagePoint(originX + u0 * x + v0 * y, originY + u1 * x + v1 * y);
+        if (width < 1) {
+            // a corner that is not finite: as GrayU8 refused such a crop when it was sampled at once
+            throw new IllegalArgumentException("image must be at least 1x1");
+        }
+        int degrees = (int) Math.round(Math.toDegrees(Math.atan2(uy, ux)));
+        return new LinearBand.Crop(width, height, () -> sample(gray, width, height, step, originX, originY, u0, u1, v0, v1),
+                toSource, Math.floorMod(degrees, 360));
+    }
+
+    /** The pixels of a crop of {@link #crop}: its pixel (x, y) samples the frame where its map puts it. */
+    private static GrayU8 sample(GrayU8 gray, int width, int height, double step,
+            double originX, double originY, double u0, double u1, double v0, double v1) {
         GrayU8 image = new GrayU8(width, height);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                double sx = originX + u0 * x + v0 * y;
-                double sy = originY + u1 * x + v1 * y;
-                if (step == 1) {
-                    image.set(x, y, LinearBand.bilinear(gray, sx, sy));
-                } else {
-                    int sum = 0;
-                    for (double dy = -0.25; dy <= 0.25; dy += 0.5) {
-                        for (double dx = -0.25; dx <= 0.25; dx += 0.5) {
-                            sum += LinearBand.bilinear(gray, sx + u0 * dx + v0 * dy, sy + u1 * dx + v1 * dy);
-                        }
-                    }
-                    image.set(x, y, (sum + 2) / 4);
+        byte[] out = image.data;
+        byte[] data = gray.data;
+        int start = gray.startIndex;
+        int stride = gray.stride;
+        int frameWidth = gray.width;
+        int frameHeight = gray.height;
+        // A crop pixel samples the frame at (originX + u0 * x) + v0 * y and (originY + u1 * x) + v1 * y,
+        // the sums of toSource in their order: the terms along x are the same for every row.
+        double[] alongX = new double[width];
+        double[] alongY = new double[width];
+        for (int x = 0; x < width; x++) {
+            alongX[x] = originX + u0 * x;
+            alongY[x] = originY + u1 * x;
+        }
+        if (step == 1) {
+            for (int y = 0; y < height; y++) {
+                double acrossX = v0 * y;
+                double acrossY = v1 * y;
+                int row = y * width;
+                for (int x = 0; x < width; x++) {
+                    out[row + x] = (byte) LinearBand.bilinear(data, start, stride, frameWidth, frameHeight,
+                            alongX[x] + acrossX, alongY[x] + acrossY);
+                }
+            }
+        } else {
+            // the mean of four samples a quarter of a crop pixel to each side: sx + u0 * dx + v0 * dy for
+            // dx and dy of -0.25 and 0.25, each product the same value whichever pixel it is taken for
+            double uxLow = u0 * -0.25;
+            double uxHigh = u0 * 0.25;
+            double vxLow = v0 * -0.25;
+            double vxHigh = v0 * 0.25;
+            double uyLow = u1 * -0.25;
+            double uyHigh = u1 * 0.25;
+            double vyLow = v1 * -0.25;
+            double vyHigh = v1 * 0.25;
+            for (int y = 0; y < height; y++) {
+                double acrossX = v0 * y;
+                double acrossY = v1 * y;
+                int row = y * width;
+                for (int x = 0; x < width; x++) {
+                    double sx = alongX[x] + acrossX;
+                    double sy = alongY[x] + acrossY;
+                    int sum = LinearBand.bilinear(data, start, stride, frameWidth, frameHeight, sx + uxLow + vxLow, sy + uyLow + vyLow)
+                            + LinearBand.bilinear(data, start, stride, frameWidth, frameHeight, sx + uxHigh + vxLow, sy + uyHigh + vyLow)
+                            + LinearBand.bilinear(data, start, stride, frameWidth, frameHeight, sx + uxLow + vxHigh, sy + uyLow + vyHigh)
+                            + LinearBand.bilinear(data, start, stride, frameWidth, frameHeight, sx + uxHigh + vxHigh, sy + uyHigh + vyHigh);
+                    out[row + x] = (byte) ((sum + 2) / 4);
                 }
             }
         }
-        int degrees = (int) Math.round(Math.toDegrees(Math.atan2(uy, ux)));
-        return new LinearBand.Crop(image, toSource, Math.floorMod(degrees, 360));
+        return image;
     }
 }
