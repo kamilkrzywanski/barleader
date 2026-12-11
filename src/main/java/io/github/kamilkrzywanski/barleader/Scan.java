@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.Supplier;
 
 /**
  * Ordered attempts from the spec. Cheap ZXing calls run first so a clean symbol
@@ -127,6 +128,9 @@ final class Scan {
     private boolean aztecEvidence;
     /** The PDF417 start and stop patterns of the frame, as x and y ({@link #pdf417Shown}). */
     private List<int[]> pdf417Guards = List.of();
+    /** The QR finder rings and the Aztec bullseyes {@link #matrixEvidence} saw, as x, y and size in the frame's pixels. */
+    private List<double[]> qrRings = List.of();
+    private List<double[]> aztecRings = List.of();
     /** Where the linear readers of the whole-frame variants read ({@link #linearRegions}). */
     private volatile List<double[]> linearRegions;
     /** The attempts of the step this thread runs as a job of aggressive mode's own steps ({@link #readTailSideBySide}), or null. */
@@ -284,6 +288,8 @@ final class Scan {
         // then throw the decode away. Those images are independent, so a miss runs them
         // together and keeps the earliest hit in this same order.
         Set<Symbology> variants = variantFormats();
+        // The turned variants below read four of these images again: each is built once.
+        AtomicReferenceArray<Object> built = new AtomicReferenceArray<>(4);
         // Without findAll the symbols the linear locators found are read first, as tapirscan
         // reads its candidates before anything else: the patches of BarStrips, the crops of
         // BarSegments and their rescue. Only a miss there builds the variants of the whole frame,
@@ -301,9 +307,23 @@ final class Scan {
                 hits = new HitCollector(gray);
             }
         }
+        // With findAll the candidates come right after the original as well, and lend the variants
+        // the attempts they took. The read then stops, at the end of this or of any later step, once
+        // everything the locators found lies under a read the frame confirms (everythingRead): the
+        // variants of the whole frame ran on every image before, and took half the CPU of a read
+        // with findAll after its first hit. On 9643 images of our sets this halved the median of
+        // fast mode with findAll and read the same texts; with a time budget the candidates come in
+        // time on turned photos the variants used to run it out on.
+        boolean candidatesFirst = options.findAll() && !stop() && !variants.isEmpty();
+        if (candidatesFirst) {
+            linearRegions(gray);
+            int spent = attempts;
+            readCandidates(gray);
+            lent += attempts - spent;
+        }
         if (options.mode() == DecodeMode.QUICK) {
-            // The shortest ladder ends with the candidates. With findAll they have not been read yet.
-            if (!early && !stop() && !variants.isEmpty()) {
+            // The shortest ladder ends with the candidates.
+            if (!early && !candidatesFirst && !stop() && !variants.isEmpty()) {
                 linearRegions(gray);
                 readCandidates(gray);
             }
@@ -313,13 +333,21 @@ final class Scan {
             }
             return hits.list();
         }
+        if (candidatesFirst) {
+            matrixEvidence(gray, built);
+            if (everythingRead(gray)) {
+                return hits.list();
+            }
+        }
         if (!stop() && !variants.isEmpty()) {
             // The linear readers of the variants read only the rows across a symbol the linear
             // locators found, and the matrix readers only on a frame that shows their finders:
             // both are found side by side, before the variants run in parallel.
-            // The turned variants below read four of these images again: each is built once.
-            AtomicReferenceArray<Object> built = new AtomicReferenceArray<>(4);
-            fanout.runAll(List.of(() -> linearRegions(gray), () -> matrixEvidence(gray, built)));
+            fanout.runAll(List.of(() -> linearRegions(gray), () -> {
+                if (!evidence) {
+                    matrixEvidence(gray, built);
+                }
+            }));
             Set<Symbology> read = gated(variants);
             boolean readVariants = !read.isEmpty();
             List<Callable<List<BarcodeHit>>> jobs = new ArrayList<>();
@@ -410,6 +438,9 @@ final class Scan {
                 });
             }
         }
+        if (candidatesFirst && everythingRead(gray)) {
+            return hits.list();
+        }
         // A miss of the variants still looks for tilted linear strips: first the patches of bars
         // of BarStrips at their own angle, then the crops of BarSegments, then the fits to the
         // gray profile, EAN halves and the colour channels. Aggressive mode takes these steps too,
@@ -427,13 +458,19 @@ final class Scan {
                 hits = held;
             }
         }
+        if (candidatesFirst && everythingRead(gray)) {
+            return hits.list();
+        }
         int before = attempts;
         if (!together) {
             if ((hits.isEmpty() || options.findAll()) && !stop()) {
-                if (!early) {
+                if (!early && !candidatesFirst) {
                     readCandidates(gray);
                 }
                 tryDeblurredBands(gray);
+            }
+            if (candidatesFirst && everythingRead(gray)) {
+                return hits.list();
             }
             tryCode128Fit(gray);
             tryEanFit(gray);
@@ -446,6 +483,19 @@ final class Scan {
         lent += attempts - before;
         if (stop()) {
             return hits.list();
+        }
+        // With findAll aggressive mode takes its own steps only where the steps of fast mode read
+        // nothing, or left something the locators found unread (everythingRead). On our sets it
+        // reads every value it read before and 6 wrong texts fewer, in a median of two thirds less
+        // CPU: where everything located was read, its own steps added wrong texts and duplicates.
+        if (options.findAll() && !hits.isEmpty()) {
+            if (!evidence) {
+                linearRegions(gray);
+                matrixEvidence(gray, built);
+            }
+            if (everythingRead(gray)) {
+                return hits.list();
+            }
         }
 
         // Angle recovery before thresholds: a 30°–50° linear symbol is one rotation away,
@@ -2696,7 +2746,10 @@ final class Scan {
         boolean[] thresholds = new boolean[2];
         // With findAll the variants have often read something already: the thresholds are off from the start.
         candidatesOff = candidatesOff(thresholds, longer, all);
-        fanout.inOrder(jobs, () -> rescueDone(all), candidate -> {
+        readSoFar = all ? covering(hits.list(), gray) : List.of();
+        int[] taken = {0};
+        fanout.inOrder(jobs, () -> rescueDone(all), job -> {
+            Candidate candidate = settled(job, jobs.get(taken[0]++));
             List<BarcodeHit> read = candidate.read();
             switch (candidate.take()) {
                 case CROP -> {
@@ -2723,6 +2776,9 @@ final class Scan {
                 }
             }
             candidatesOff = candidatesOff(thresholds, longer, all);
+            if (all && read != null) {
+                readSoFar = covering(hits.list(), gray);
+            }
         });
         takeWaiting(waiting);
     }
@@ -2892,22 +2948,92 @@ final class Scan {
         SHORT
     }
 
-    /** A read of {@link #readCandidates}, null when there was nothing to read or it did not run. */
-    private record Candidate(Take take, List<BarcodeHit> read) {
+    /**
+     * A read of {@link #readCandidates}, null when there was nothing to read or it did not run. A read
+     * of a crop names it, and one that did not run as a read covered the crop ({@link #coveredSoFar})
+     * says so: {@link #settled} runs it again if the read is no longer covered when it is taken.
+     */
+    private record Candidate(Take take, List<BarcodeHit> read, LinearBand.Crop crop, boolean covered) {
+        Candidate(Take take, List<BarcodeHit> read) {
+            this(take, read, null, false);
+        }
+
+        Candidate(Take take, List<BarcodeHit> read, LinearBand.Crop crop) {
+            this(take, read, crop, false);
+        }
+
+        /** A read of {@code crop} left out as a read covered it; with findAll its symbol is read already. */
+        static Candidate coveredBy(Take take, LinearBand.Crop crop) {
+            return new Candidate(take, null, crop, true);
+        }
+    }
+
+    /**
+     * {@code candidate}, which {@code job} gave, as the calling thread takes it after the reads taken
+     * before it in order: a read of a crop they cover counts for nothing, and a read left out as
+     * covered runs now if they no longer cover it. On a pool a job looks at the reads taken so far
+     * while the calling thread may still be taking earlier ones; deciding here again gives each read
+     * of a frame the hits of a read on one thread.
+     */
+    private Candidate settled(Candidate candidate, Callable<Candidate> job) {
+        if (candidate.crop() == null || readSoFar.isEmpty() && !candidate.covered()) {
+            return candidate;
+        }
+        if (coveredSoFar(candidate.crop())) {
+            return new Candidate(candidate.take(), null);
+        }
+        return candidate.covered() ? Fanout.call(job) : candidate;
+    }
+
+    /**
+     * The reads of {@link #hits}, as {@link #covering} counts them, when the last read of a candidate
+     * was taken: with findAll a crop that one of them covers is neither read nor rescued.
+     */
+    private volatile List<BarcodeHit> readSoFar = List.of();
+
+    /**
+     * Whether a read of {@link #readSoFar} covers {@code crop} ({@link #covers}). A UPC-E or an EAN-8
+     * covers it only when three rows of the retail engine or more read it: a short code has few
+     * digits to check, and one read wrong across the bars of a crop kept the rescue from the read that
+     * would have displaced it.
+     */
+    private boolean coveredSoFar(LinearBand.Crop crop) {
+        List<BarcodeHit> read = readSoFar;
+        if (read.isEmpty()) {
+            return false;
+        }
+        double[] quad = null;
+        for (BarcodeHit hit : read) {
+            if ((hit.symbology() == Symbology.UPC_E || hit.symbology() == Symbology.EAN_8)
+                    && !hit.attempt().equals(SHORT_ROWS) && !hit.attempt().equals(E_ROWS)) {
+                continue;
+            }
+            if (quad == null) {
+                quad = quad(crop);
+            }
+            if (covers(hit, quad)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Each crop as it is and stretched. */
     private void cropJobs(List<Callable<Candidate>> jobs, List<LinearBand.Crop> crops, Set<Symbology> formats) {
         for (LinearBand.Crop crop : crops) {
-            jobs.add(() -> new Candidate(Take.CROP, (candidatesOff & OFF_ATTEMPTS) != 0 ? null
-                    : readImage(crop.image(), crop.toSource(), "linear-band", crop.degrees(), false, formats, 0.70, false)));
+            jobs.add(() -> coveredSoFar(crop) ? Candidate.coveredBy(Take.CROP, crop)
+                    : new Candidate(Take.CROP, (candidatesOff & OFF_ATTEMPTS) != 0 ? null
+                    : readImage(crop.image(), crop.toSource(), "linear-band", crop.degrees(), false, formats, 0.70, false), crop));
             jobs.add(() -> {
+                if (coveredSoFar(crop)) {
+                    return Candidate.coveredBy(Take.CROP, crop);
+                }
                 if ((candidatesOff & OFF_ATTEMPTS) != 0) {
-                    return new Candidate(Take.CROP, null);
+                    return new Candidate(Take.CROP, null, crop);
                 }
                 GrayU8 stretched = GrayImages.stretch(crop.image());
                 return new Candidate(Take.CROP, stretched == crop.image() ? null
-                        : readImage(stretched, crop.toSource(), "linear-band-stretch", crop.degrees(), false, formats, 0.70, false));
+                        : readImage(stretched, crop.toSource(), "linear-band-stretch", crop.degrees(), false, formats, 0.70, false), crop);
             });
         }
     }
@@ -2949,22 +3075,22 @@ final class Scan {
         for (int c = 0; c < crops.size(); c++) {
             LinearBand.Crop crop = crops.get(c);
             int slot = c;
-            jobs.add(rescueJob(() -> {
+            jobs.add(rescueJob(crop, () -> {
                 Transformed padded = Geometry.pad(crop.image(), CROP_MARGIN);
                 return readImage(padded.image(), padded.toSource().before(crop.toSource()), "linear-band-pad",
                         crop.degrees(), false, formats, 0.68, false);
             }));
-            jobs.add(rescueJob(() -> {
+            jobs.add(rescueJob(crop, () -> {
                 Transformed turned = Geometry.rotateOrthogonal(crop.image(), 90);
                 return readImage(turned.image(), turned.toSource().before(crop.toSource()), "linear-band-90",
                         (crop.degrees() + 90) % 360, false, formats, 0.66, false);
             }));
-            jobs.add(rescueJob(() -> lengthenedRead(gray, crop, formats, shorter)));
+            jobs.add(rescueJob(crop, () -> lengthenedRead(gray, crop, formats, shorter)));
             if (Math.max(crop.image().width, crop.image().height) >= RELOCATE_SIDE) {
                 for (int k = 0; k < RELOCATE_CROPS; k++) {
                     int index = k;
                     for (boolean stretch : new boolean[]{false, true}) {
-                        jobs.add(rescueJob(() -> innerRead(built(located, slot, () -> BarSegments.find(crop.image(), RELOCATE_CROPS)),
+                        jobs.add(rescueJob(crop, () -> innerRead(built(located, slot, () -> BarSegments.find(crop.image(), RELOCATE_CROPS)),
                                 index, crop, formats, stretch)));
                     }
                 }
@@ -2978,8 +3104,9 @@ final class Scan {
         }
     }
 
-    private Callable<Candidate> rescueJob(java.util.function.Supplier<List<BarcodeHit>> read) {
-        return () -> new Candidate(Take.RESCUE, (candidatesOff & OFF_RESCUE) != 0 ? null : read.get());
+    private Callable<Candidate> rescueJob(LinearBand.Crop crop, Supplier<List<BarcodeHit>> read) {
+        return () -> coveredSoFar(crop) ? Candidate.coveredBy(Take.RESCUE, crop)
+                : new Candidate(Take.RESCUE, (candidatesOff & OFF_RESCUE) != 0 ? null : read.get(), crop);
     }
 
     /**
@@ -3170,28 +3297,306 @@ final class Scan {
         List<Runnable> signs = new ArrayList<>(3);
         if (qr) {
             signs.add(() -> {
-                boolean shown = frameTrace.get().qrFinders();
-                if (!shown && Math.min(gray.width, gray.height) >= 1400) {
+                List<double[]> at = frameTrace.get().qrFinders();
+                if (at.isEmpty() && Math.min(gray.width, gray.height) >= 1400) {
                     GrayU8 quarter = Geometry.boxDownscaled(gray, 4).image();
-                    shown = TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(quarter)).getBlackMatrix());
+                    at = scaled(TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(quarter)).getBlackMatrix()), 4);
                 }
-                if (!shown) {
-                    shown = TraceMatrix.qrFinders(whole.get());
+                if (at.isEmpty()) {
+                    at = TraceMatrix.qrFinders(whole.get());
                 }
-                if (!shown && Math.min(gray.width, gray.height) >= 800) {
+                if (at.isEmpty() && Math.min(gray.width, gray.height) >= 800) {
                     Transformed half = built(built, 3, () -> Geometry.boxDownscaled(gray, 2));
-                    shown = TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(half.image())).getBlackMatrix());
+                    at = scaled(TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(half.image())).getBlackMatrix()), 2);
                 }
-                qrEvidence = shown;
+                qrRings = at;
+                qrEvidence = !at.isEmpty();
             });
         }
         if (aztec) {
-            signs.add(() -> aztecEvidence = frameTrace.get().aztecCentres() || TraceMatrix.aztecCentres(whole.get()));
+            signs.add(() -> {
+                List<double[]> at = frameTrace.get().aztecCentres();
+                if (at.isEmpty()) {
+                    at = TraceMatrix.aztecCentres(whole.get());
+                }
+                aztecRings = at;
+                aztecEvidence = !at.isEmpty();
+            });
         }
         if (pdf417) {
             signs.add(() -> pdf417Guards = BitmapDecoder.pdf417Guards(whole.get()));
         }
         fanout.runAll(signs);
+    }
+
+    /** {@code points} of an image {@code factor} times smaller, in the frame's pixels. */
+    private static List<double[]> scaled(List<double[]> points, int factor) {
+        List<double[]> out = new ArrayList<>(points.size());
+        for (double[] p : points) {
+            out.add(new double[]{p[0] * factor, p[1] * factor, p[2] * factor});
+        }
+        return out;
+    }
+
+    /**
+     * Whether a read with findAll may stop: something was read, and every box and strip the linear
+     * locators found that counts ({@link #counted}), every QR finder ring and Aztec bullseye and
+     * every PDF417 start or stop pattern in a region of the locators that counts ({@link #pdf417Sign})
+     * lies under a read the frame confirms ({@link #covering}). Needs {@link #matrixEvidence}.
+     */
+    private boolean everythingRead(GrayU8 gray) {
+        if (hits.isEmpty()) {
+            return false;
+        }
+        List<BarcodeHit> read = covering(hits.list(), gray);
+        if (!postal()) {
+            List<LinearBand.Crop> boxes = new ArrayList<>(counted(segments(gray, 16)));
+            boxes.addAll(counted(barStrips(gray)));
+            for (LinearBand.Crop box : boxes) {
+                double[] quad = quad(box);
+                boolean covered = false;
+                for (BarcodeHit hit : read) {
+                    if (covers(hit, quad)) {
+                        covered = true;
+                        break;
+                    }
+                }
+                if (!covered) {
+                    return false;
+                }
+            }
+        }
+        for (double[] ring : qrRings) {
+            if (!signRead(read, ring[0], ring[1])) {
+                return false;
+            }
+        }
+        for (double[] centre : aztecRings) {
+            if (!signRead(read, centre[0], centre[1])) {
+                return false;
+            }
+        }
+        if (symbologies.contains(Symbology.PDF_417)) {
+            List<double[]> regions = linearRegions;
+            for (int[] guard : pdf417Guards) {
+                if (regions != null && !inRegion(guard[0], guard[1], regions) || !pdf417Sign(guard)) {
+                    continue;
+                }
+                if (!signRead(read, guard[0], guard[1])) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** The share of the segments of the box with most, or of the energy of the strongest strip, a box or strip needs to count. */
+    private static final double STRONG = 0.5;
+    /** The least height of a box, as a share of its width across the bars, that counts. */
+    private static final double SHAPE = 0.2;
+
+    /**
+     * The boxes or strips of {@code crops} that {@link #everythingRead} asks a read for: the strong
+     * ones ({@link #STRONG}), and not those shaped like a line of text, with bars shorter than
+     * {@link #SHAPE} of the width across them. BarSegments fills its 16 boxes and BarStrips its 8
+     * strips with lines of text and texture beside a code read: asked to cover all of them, a read
+     * stopped on 5.6% of the Tapirscan set, and on 64% asked to cover these.
+     */
+    private static List<LinearBand.Crop> counted(List<LinearBand.Crop> crops) {
+        double top = 0;
+        for (LinearBand.Crop crop : crops) {
+            top = Math.max(top, crop.strength);
+        }
+        List<LinearBand.Crop> kept = new ArrayList<>(crops.size());
+        for (LinearBand.Crop crop : crops) {
+            if (crop.strength >= STRONG * top && crop.image().height >= SHAPE * crop.image().width) {
+                kept.add(crop);
+            }
+        }
+        return kept;
+    }
+
+    /**
+     * Whether {@link #everythingRead} asks a read for the PDF417 start or stop pattern {@code guard}:
+     * only with two more within 16 pixels across and 96 along, as the rows of a symbol give them.
+     */
+    private boolean pdf417Sign(int[] guard) {
+        int near = 0;
+        for (int[] other : pdf417Guards) {
+            if (other != guard && (Math.abs(other[0] - guard[0]) <= 16 && Math.abs(other[1] - guard[1]) <= 96
+                    || Math.abs(other[1] - guard[1]) <= 16 && Math.abs(other[0] - guard[0]) <= 96)) {
+                near++;
+            }
+        }
+        return near >= 2;
+    }
+
+    /**
+     * The reads of {@code read} that may cover a box or a sign: those a read without findAll takes
+     * at once ({@link #confirmedEarly}). A wrong EAN-13 the original read on one row covered its box,
+     * and the read stopped before a variant read the right text that would have displaced it
+     * ({@link HitCollector}): on our sets it kept 3 wrong reads in place of right ones.
+     */
+    private List<BarcodeHit> covering(List<BarcodeHit> read, GrayU8 gray) {
+        List<BarcodeHit> kept = new ArrayList<>(read.size());
+        for (BarcodeHit hit : read) {
+            if (confirmations.computeIfAbsent(hit, h -> confirmedEarly(h, gray))) {
+                kept.add(hit);
+            }
+        }
+        return kept;
+    }
+
+    /** Whether each read {@link #covering} saw is confirmed, worked out once; on the calling thread only. */
+    private final java.util.Map<BarcodeHit, Boolean> confirmations = new java.util.IdentityHashMap<>();
+
+    private static boolean inRegion(double x, double y, List<double[]> regions) {
+        for (double[] region : regions) {
+            if (x >= region[0] && x <= region[2] && y >= region[1] && y <= region[3]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean signRead(List<BarcodeHit> read, double x, double y) {
+        for (BarcodeHit hit : read) {
+            if (inside(shape(hit), x, y)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The four corners of {@code box} in the frame, as x0, y0 … x3, y3. */
+    private static double[] quad(LinearBand.Crop box) {
+        GrayU8 image = box.image();
+        double[] out = new double[8];
+        double[][] corners = {{0, 0}, {image.width, 0}, {image.width, image.height}, {0, image.height}};
+        for (int i = 0; i < 4; i++) {
+            ImagePoint p = box.toSource().toSource(corners[i][0], corners[i][1]);
+            out[2 * i] = p.x();
+            out[2 * i + 1] = p.y();
+        }
+        return out;
+    }
+
+    /**
+     * The area a read stands for: for a read on a scan line, a band along it, as high as two fifths
+     * of its length each way for EAN and UPC (bars and digits) and a fifth for the others, at least
+     * ten pixels, and a twentieth longer at each end; for a read with a polygon, the polygon grown by
+     * 15% about its centre.
+     */
+    private static double[] shape(BarcodeHit hit) {
+        List<ImagePoint> c = hit.corners();
+        if (c.size() == 2) {
+            double ax = c.get(0).x();
+            double ay = c.get(0).y();
+            double bx = c.get(1).x();
+            double by = c.get(1).y();
+            double length = Math.hypot(bx - ax, by - ay);
+            if (length < 1) {
+                return new double[0];
+            }
+            double ux = (bx - ax) / length;
+            double uy = (by - ay) / length;
+            boolean retail = hit.symbology() == Symbology.EAN_13 || hit.symbology() == Symbology.UPC_A
+                    || hit.symbology() == Symbology.EAN_8 || hit.symbology() == Symbology.UPC_E;
+            double half = Math.max(10, (retail ? 0.4 : 0.2) * length);
+            double ext = 0.05 * length;
+            double sx = ax - ux * ext;
+            double sy = ay - uy * ext;
+            double ex = bx + ux * ext;
+            double ey = by + uy * ext;
+            double nx = -uy * half;
+            double ny = ux * half;
+            return new double[]{sx + nx, sy + ny, ex + nx, ey + ny, ex - nx, ey - ny, sx - nx, sy - ny};
+        }
+        if (c.size() < 3) {
+            return new double[0];
+        }
+        double cx = 0;
+        double cy = 0;
+        for (ImagePoint p : c) {
+            cx += p.x();
+            cy += p.y();
+        }
+        cx /= c.size();
+        cy /= c.size();
+        double[] out = new double[c.size() * 2];
+        for (int i = 0; i < c.size(); i++) {
+            out[2 * i] = cx + (c.get(i).x() - cx) * 1.15;
+            out[2 * i + 1] = cy + (c.get(i).y() - cy) * 1.15;
+        }
+        return out;
+    }
+
+    /**
+     * Whether {@code hit} covers the box {@code quad}: the centre of the box lies in its area
+     * ({@link #shape}), or its scan line crosses the box, or the centre of its polygon lies in it.
+     */
+    private static boolean covers(BarcodeHit hit, double[] quad) {
+        double bx = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
+        double by = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
+        if (inside(shape(hit), bx, by)) {
+            return true;
+        }
+        List<ImagePoint> c = hit.corners();
+        if (c.size() == 2) {
+            ImagePoint a = c.get(0);
+            ImagePoint b = c.get(1);
+            if (inside(quad, a.x(), a.y()) || inside(quad, b.x(), b.y())) {
+                return true;
+            }
+            for (int i = 0; i < 4; i++) {
+                int j = (i + 1) % 4;
+                if (segmentsCross(a.x(), a.y(), b.x(), b.y(), quad[2 * i], quad[2 * i + 1], quad[2 * j], quad[2 * j + 1])) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (c.size() >= 3) {
+            double cx = 0;
+            double cy = 0;
+            for (ImagePoint p : c) {
+                cx += p.x();
+                cy += p.y();
+            }
+            return inside(quad, cx / c.size(), cy / c.size());
+        }
+        return false;
+    }
+
+    /** Whether ({@code x}, {@code y}) lies in the polygon {@code poly} (x0, y0, x1, y1 …), by crossings. */
+    private static boolean inside(double[] poly, double x, double y) {
+        int n = poly.length / 2;
+        if (n < 3) {
+            return false;
+        }
+        boolean in = false;
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double xi = poly[2 * i];
+            double yi = poly[2 * i + 1];
+            double xj = poly[2 * j];
+            double yj = poly[2 * j + 1];
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
+                in = !in;
+            }
+        }
+        return in;
+    }
+
+    private static boolean segmentsCross(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+        double d1 = cross(cx, cy, dx, dy, ax, ay);
+        double d2 = cross(cx, cy, dx, dy, bx, by);
+        double d3 = cross(ax, ay, bx, by, cx, cy);
+        double d4 = cross(ax, ay, bx, by, dx, dy);
+        return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0);
+    }
+
+    private static double cross(double ax, double ay, double bx, double by, double px, double py) {
+        return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
     }
 
     /**

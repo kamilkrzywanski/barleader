@@ -121,6 +121,7 @@ final class BarStrips {
             }
             LinearBand.Crop strip = k < first.length ? first[k] : strip(gray, regions.get(k));
             if (strip != null) {
+                strip.strength = regions.get(k).weight;
                 strips.add(strip);
             }
         }
