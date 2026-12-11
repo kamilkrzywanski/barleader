@@ -761,6 +761,8 @@ final class LinearBand {
         private final GrayU8 image;
         private final PixelMap toSource;
         private final int degrees;
+        /** How strongly its locator saw it: the segments of a box of BarSegments, the gradient energy of a strip of BarStrips; NaN for others. */
+        double strength = Double.NaN;
 
         Crop(GrayU8 image, PixelMap toSource, int degrees) {
             this.image = image;

@@ -116,7 +116,7 @@ final class Fanout {
         return task;
     }
 
-    private static <T> T call(Callable<T> job) {
+    static <T> T call(Callable<T> job) {
         try {
             return job.call();
         } catch (RuntimeException | Error exception) {

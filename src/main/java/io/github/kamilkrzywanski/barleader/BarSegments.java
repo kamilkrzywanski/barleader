@@ -94,6 +94,7 @@ final class BarSegments {
             }
             LinearBand.Crop crop = k < first.length ? first[k] : crop(gray, boxes.get(k).quad);
             if (crop != null) {
+                crop.strength = boxes.get(k).members;
                 crops.add(crop);
             }
         }

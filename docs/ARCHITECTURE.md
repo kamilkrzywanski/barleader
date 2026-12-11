@@ -32,15 +32,17 @@ BarcodeReader.read(image, ReadOptions)
       ↓ from 20 Mpx: only the box that holds anything (ContentBounds);
         in fast mode first the whole ladder on a copy of about 8 Mpx
 1. original-hybrid, original-global (the global one for what reads the black matrix)
-      ↓ without findAll
+      ↓
 2. the candidates: scan-line across the boxes of `BarSegments`, where no line
    read scan-rows of those boxes for EAN-13 and UPC-A, then a second look at
    their lines and their sharpened crops, then bar-strip,
    the linear crops of `BarSegments` and their rescue; an EAN-13 or UPC-A of a
    crop that no line of the frame beside it repeats, and a UPC-E, wait for 3 and 4
-   and count only when those read nothing
-      ↓ QUICK ends here, with findAll after reading the candidates of 2 as well;
-        a read that waits counts
+   and count only when those read nothing; with findAll a crop that a read
+   already covers is neither read nor rescued
+      ↓ QUICK ends here; a read that waits counts
+      ↓ with findAll, here and after 3, 4 and the deblurred crops: stop once every
+        located symbol lies under a confirmed read (the stop rule below)
 3. the cheap ladder, computed together, accepted in order
    inverted-luma, pad-4, contrast-stretch, illumination,
    rotate-90/180/270 (linear and PDF417 only), adaptive-mean, otsu,
@@ -49,9 +51,10 @@ BarcodeReader.read(image, ReadOptions)
    downscale-2 turned by 90° (linear only), without an attempt slot
 4. finders: qr-trace, mqr-trace, aztec-trace, dm-trace
       ↓ on an image nothing has read, or with findAll
-5. with findAll the candidates of 2; the deblurred copies of the crops,
+5. the deblurred copies of the crops,
    code128-fit, ean-fit, ean-halves and on a colour image channel-max, channel-min
-      ↓ AGGRESSIVE after a miss, with the attempts 2 and 5 took on top of its budget
+      ↓ AGGRESSIVE after a miss, or with findAll while something located stays
+        unread, with the attempts 2 and 5 took on top of its budget
 6. rotate ±15° and ±30°, the full linear-band search, pyramid,
    tiles (2D only), Sauvola, scale-1.5, scale-0.5,
    sharpened and turned band crops, ean-correlate,
@@ -60,7 +63,11 @@ BarcodeReader.read(image, ReadOptions)
 List<BarcodeHit>
 ```
 
-The order is deliberate. A clean symbol ends on the first attempt, at a cost close to plain ZXing; the expensive stages start only when the earlier ones found nothing, or when `findAll` asks to keep looking. Every attempt takes one slot of the attempt budget: fast mode has 40 attempts and 2.5 s, aggressive 100 attempts and 8 s. `timeBudgetMillis(Long.MAX_VALUE)` makes a read depend only on the attempt budget, so its result is the same on every machine. A single decoder call is never interrupted.
+The order is deliberate. A clean symbol ends on the first attempt, at a cost close to plain ZXing; the expensive stages start only when the earlier ones found nothing, or when `findAll` asks to keep looking.
+
+With `findAll` the stop rule (`Scan.everythingRead`) ends the read once something is read and everything located lies under a read: each box of `BarSegments` and strip of `BarStrips` with at least half the strength of the strongest and bars at least a fifth as high as the box is wide, each QR finder ring and Aztec bullseye `matrixEvidence` saw, and each PDF417 start or stop pattern in a region of the locators with two more beside it. A read covers a box when the box's centre lies in a band along its scan line (two fifths of its length each way for EAN and UPC, a fifth for the others) or in its polygon grown by 15%, or its line crosses the box. Only reads that `confirmedEarly` takes at once cover anything: a wrong EAN-13 from one row of the original covered its box and ended the read before the variant that would have displaced it ran. The same reads, with an EAN-8 or UPC-E only from three rows of the retail engine, keep a crop they cover from being read or rescued; on a pool the calling thread decides that again as it takes each job, so the hits do not depend on timing. Aggressive mode takes its own steps with `findAll` only where the rule does not hold.
+
+Every attempt takes one slot of the attempt budget: fast mode has 40 attempts and 2.5 s, aggressive 100 attempts and 8 s. `timeBudgetMillis(Long.MAX_VALUE)` makes a read depend only on the attempt budget, so its result is the same on every machine. A single decoder call is never interrupted.
 
 `new BarcodeReader()` computes the attempts one after another on the calling thread, `BarcodeReader.parallel()` independent attempts side by side on a shared pool of at most three daemon threads, and `new BarcodeReader(executor)` on the caller's pool. All three return the same hits when the time budget does not cut the read: attempts that run side by side are taken in the order of the ladder, on the calling thread, and an attempt counts only where it would one after another. Without findAll the candidates of 2 run side by side, and after a miss of 2 and 3 the turned variants of 3, the finders of 4 and the steps of 5 all run together; with findAll each step of 4 and 5 runs its items side by side. The first read of the original, which nothing runs beside, splits itself: the conversion to gray and the hybrid matrix in bands of rows, the matrix detectors of both polarities, and the row readers on a bitmap of their own beside the readers of the matrix. Within a step, pieces that waited on each other run side by side too: the directions of the Data Matrix trace, the signs the variants are gated on, the bands and first crops of the locators, the spans of the fits, the deblurred copies of a crop and the three looks of the QR trace. Aggressive mode's own steps, from the band crops to the localizer, run as jobs that log their attempts; the calling thread replays the logs in order, counting each attempt as one after another would. A reader is stateless and can be shared between threads.
 

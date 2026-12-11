@@ -97,7 +97,9 @@ public final class ReadOptions {
 
     /**
      * With {@code true} the ladder does not stop at the first hit and returns every distinct symbol
-     * it finds. This costs the whole ladder on every image.
+     * it finds. It stops once every symbol the locators found, linear boxes and the finder signs of
+     * QR Code, Aztec and PDF417, lies under a read the frame confirms; on an image where something
+     * located stays unread, and on one without a barcode, this costs the whole ladder.
      */
     public ReadOptions findAll(boolean findAll) {
         return new ReadOptions(mode, findAll, symbologies, maxAttempts, timeBudgetMillis, eanAddOn);
