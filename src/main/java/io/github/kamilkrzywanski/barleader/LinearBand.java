@@ -717,20 +717,31 @@ final class LinearBand {
     }
 
     static int bilinear(GrayU8 source, double x, double y) {
-        if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0
-                || x > source.width - 1 || y > source.height - 1) {
+        return bilinear(source.data, source.startIndex, source.stride, source.width, source.height, x, y);
+    }
+
+    /**
+     * {@link #bilinear(GrayU8, double, double)} of the image whose fields are given: 255 outside it or
+     * at a coordinate that is not finite, else the four pixels weighed as they always were.
+     */
+    static int bilinear(byte[] data, int start, int stride, int width, int height, double x, double y) {
+        // false for NaN too, and for an infinity, which lies outside
+        if (!(x >= 0 && y >= 0 && x <= width - 1 && y <= height - 1)) {
             return 255;
         }
-        int x0 = (int) Math.floor(x);
-        int y0 = (int) Math.floor(y);
-        int x1 = Math.min(x0 + 1, source.width - 1);
-        int y1 = Math.min(y0 + 1, source.height - 1);
+        // x and y are finite and not negative here, so the cast is the floor
+        int x0 = (int) x;
+        int y0 = (int) y;
+        int x1 = Math.min(x0 + 1, width - 1);
+        int y1 = Math.min(y0 + 1, height - 1);
         double fractionX = x - x0;
         double fractionY = y - y0;
-        double value = source.get(x0, y0) * (1 - fractionX) * (1 - fractionY)
-                + source.get(x1, y0) * fractionX * (1 - fractionY)
-                + source.get(x0, y1) * (1 - fractionX) * fractionY
-                + source.get(x1, y1) * fractionX * fractionY;
+        int row0 = start + y0 * stride;
+        int row1 = start + y1 * stride;
+        double value = (data[row0 + x0] & 255) * (1 - fractionX) * (1 - fractionY)
+                + (data[row0 + x1] & 255) * fractionX * (1 - fractionY)
+                + (data[row1 + x0] & 255) * (1 - fractionX) * fractionY
+                + (data[row1 + x1] & 255) * fractionX * fractionY;
         return Math.max(0, Math.min(255, (int) Math.round(value)));
     }
 
@@ -758,7 +769,11 @@ final class LinearBand {
     }
 
     static final class Crop {
-        private final GrayU8 image;
+        private volatile GrayU8 image;
+        /** Samples the image on the first call of {@link #image()}; null once it has. */
+        private java.util.function.Supplier<GrayU8> sampler;
+        private final int width;
+        private final int height;
         private final PixelMap toSource;
         private final int degrees;
         /** How strongly its locator saw it: the segments of a box of BarSegments, the gradient energy of a strip of BarStrips; NaN for others. */
@@ -766,12 +781,49 @@ final class LinearBand {
 
         Crop(GrayU8 image, PixelMap toSource, int degrees) {
             this.image = image;
+            this.width = image.width;
+            this.height = image.height;
+            this.toSource = toSource;
+            this.degrees = degrees;
+        }
+
+        /**
+         * A crop {@code width} by {@code height} whose pixels {@code sampler} gives when they are first
+         * asked for: most crops of {@link BarSegments} are never read, as a read stops at its first hit
+         * or with findAll at what covers them, and their size and map are all the rest needs.
+         */
+        Crop(int width, int height, java.util.function.Supplier<GrayU8> sampler, PixelMap toSource, int degrees) {
+            this.width = width;
+            this.height = height;
+            this.sampler = sampler;
             this.toSource = toSource;
             this.degrees = degrees;
         }
 
         GrayU8 image() {
-            return image;
+            GrayU8 sampled = image;
+            if (sampled == null) {
+                // one thread samples, the others wait for its image: the same bytes whoever asks first
+                synchronized (this) {
+                    sampled = image;
+                    if (sampled == null) {
+                        sampled = sampler.get();
+                        image = sampled;
+                        sampler = null;
+                    }
+                }
+            }
+            return sampled;
+        }
+
+        /** The width of {@link #image()}, known without sampling it. */
+        int width() {
+            return width;
+        }
+
+        /** The height of {@link #image()}, known without sampling it. */
+        int height() {
+            return height;
         }
 
         PixelMap toSource() {

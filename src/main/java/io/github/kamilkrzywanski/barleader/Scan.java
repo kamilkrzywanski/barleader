@@ -2830,8 +2830,8 @@ final class Scan {
         }
         List<ProfileLines.Quad> quads = new ArrayList<>(boxes.size());
         for (LinearBand.Crop box : boxes) {
-            int w = box.image().width;
-            int h = box.image().height;
+            int w = box.width();
+            int h = box.height();
             ImagePoint a = box.toSource().toSource(0, 0);
             ImagePoint b = box.toSource().toSource(w, 0);
             ImagePoint c = box.toSource().toSource(w, h);
@@ -3086,7 +3086,7 @@ final class Scan {
                         (crop.degrees() + 90) % 360, false, formats, 0.66, false);
             }));
             jobs.add(rescueJob(crop, () -> lengthenedRead(gray, crop, formats, shorter)));
-            if (Math.max(crop.image().width, crop.image().height) >= RELOCATE_SIDE) {
+            if (Math.max(crop.width(), crop.height()) >= RELOCATE_SIDE) {
                 for (int k = 0; k < RELOCATE_CROPS; k++) {
                     int index = k;
                     for (boolean stretch : new boolean[]{false, true}) {
@@ -3409,7 +3409,7 @@ final class Scan {
         }
         List<LinearBand.Crop> kept = new ArrayList<>(crops.size());
         for (LinearBand.Crop crop : crops) {
-            if (crop.strength >= STRONG * top && crop.image().height >= SHAPE * crop.image().width) {
+            if (crop.strength >= STRONG * top && crop.height() >= SHAPE * crop.width()) {
                 kept.add(crop);
             }
         }
@@ -3470,9 +3470,8 @@ final class Scan {
 
     /** The four corners of {@code box} in the frame, as x0, y0 … x3, y3. */
     private static double[] quad(LinearBand.Crop box) {
-        GrayU8 image = box.image();
         double[] out = new double[8];
-        double[][] corners = {{0, 0}, {image.width, 0}, {image.width, image.height}, {0, image.height}};
+        double[][] corners = {{0, 0}, {box.width(), 0}, {box.width(), box.height()}, {0, box.height()}};
         for (int i = 0; i < 4; i++) {
             ImagePoint p = box.toSource().toSource(corners[i][0], corners[i][1]);
             out[2 * i] = p.x();
@@ -3713,12 +3712,11 @@ final class Scan {
     }
 
     private static double[] widened(LinearBand.Crop crop) {
-        GrayU8 image = crop.image();
         double x0 = Double.MAX_VALUE;
         double y0 = Double.MAX_VALUE;
         double x1 = -Double.MAX_VALUE;
         double y1 = -Double.MAX_VALUE;
-        for (double[] corner : new double[][]{{0, 0}, {image.width, 0}, {image.width, image.height}, {0, image.height}}) {
+        for (double[] corner : new double[][]{{0, 0}, {crop.width(), 0}, {crop.width(), crop.height()}, {0, crop.height()}}) {
             ImagePoint p = crop.toSource().toSource(corner[0], corner[1]);
             x0 = Math.min(x0, p.x());
             y0 = Math.min(y0, p.y());
