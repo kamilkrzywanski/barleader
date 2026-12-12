@@ -70,10 +70,19 @@ final class Scan {
     private boolean segmentCrops;
     /** Frames of at least this many pixels are read where they hold anything ({@link ContentBounds}). */
     private static final long CROP_PIXELS = 20_000_000L;
-    /** Fast mode reads frames of at least this many pixels on a reduced copy first. */
-    private static final long REDUCE_PIXELS = 20_000_000L;
-    /** About the pixels of that reduced copy. */
-    private static final long REDUCED_PIXELS = 8_000_000L;
+    /**
+     * Fast mode reads frames of at least this many pixels on a reduced copy first. Frames of 4
+     * megapixels or more took 50% of the CPU of fast mode on our sets and 61% on the Tapirscan set;
+     * from 6 megapixels the reduced copy lost no labelled code, read 19 more on our sets and 6 more on
+     * Tapirscan and nothing wrong, and fast mode took 18% and 17% less CPU there; from 4 it read a
+     * wrong value on four of our images.
+     */
+    private static final long REDUCE_PIXELS = 6_000_000L;
+    /**
+     * About the pixels of that reduced copy, below {@link #REDUCE_PIXELS} so a frame just above it
+     * is halved. A copy of 2 megapixels read a wrong value on one of our images and two of Tapirscan.
+     */
+    private static final long REDUCED_PIXELS = 4_000_000L;
     /**
      * One nearest 2× Otsu of a tight crop stays under this. The shared scale cap is 1.6 Mpx
      * and is not raised. Crops above this were not measured.
@@ -187,7 +196,7 @@ final class Scan {
         int[] box = (long) gray.width * gray.height >= CROP_PIXELS ? ContentBounds.find(gray) : null;
         GrayU8 work = gray;
         GrayU8 workOriginal = original;
-        if (box != null || pixels(gray) >= REDUCE_PIXELS) {
+        if (box != null || pixels(gray) >= CROP_PIXELS) {
             // The colour channels are in the coordinates of the whole frame.
             colour = null;
         }
@@ -197,11 +206,13 @@ final class Scan {
         }
         List<BarcodeHit> found = null;
         long pixels = (long) work.width * work.height;
-        // A frame still this large holds symbols whose modules span many pixels, past the windows
-        // of the thresholds: an EAN-8 upsampled to 48 megapixels read on every reduced copy and on
-        // none of the full frame. Fast mode first reads a box-averaged copy of about eight
-        // megapixels, then the full frame when that read nothing. With findAll the full frame is
-        // read, as a reduced copy can lose a small second symbol.
+        // A large frame holds symbols whose modules span many pixels, past the windows of the
+        // thresholds: an EAN-8 upsampled to 48 megapixels read on every reduced copy and on none of
+        // the full frame. Fast mode first reads a box-averaged copy of about four megapixels, then
+        // the full frame when that read nothing. Reading the copy with the steps of quick mode alone
+        // read half as many more labelled codes on our sets and saved less there. With findAll the
+        // full frame is read, as a reduced copy can lose a small second symbol: one read with the
+        // steps of quick mode lost 43 labelled codes on our sets.
         if (pixels >= REDUCE_PIXELS && options.mode() != DecodeMode.AGGRESSIVE && !options.findAll()) {
             int factor = (int) Math.ceil(Math.sqrt(pixels / (double) REDUCED_PIXELS));
             Transformed small = Geometry.boxDownscaled(work, factor);
