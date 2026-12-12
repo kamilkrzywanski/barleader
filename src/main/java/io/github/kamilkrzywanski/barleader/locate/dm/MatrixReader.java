@@ -193,9 +193,10 @@ public final class MatrixReader {
             Consumer<List<Runnable>> within
     ) {
         List<Runnable> detectors = new ArrayList<>(5);
+        QrDetector.Finders finders = new QrDetector.Finders(bits);
         if (symbologies.contains(Symbology.QR_CODE)) {
             detectors.add(detector(found, hits -> {
-                for (QrDetector.Found symbol : QrDetector.read(bits)) {
+                for (QrDetector.Found symbol : QrDetector.read(bits, finders)) {
                     add(hits, symbol.text(), symbol.bytes(), Symbology.QR_CODE, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }
@@ -219,7 +220,7 @@ public final class MatrixReader {
         }
         if (symbologies.contains(Symbology.MICRO_QR)) {
             detectors.add(detector(found, hits -> {
-                for (MicroQrDetector.Found symbol : MicroQrDetector.read(bits)) {
+                for (MicroQrDetector.Found symbol : MicroQrDetector.read(bits, finders)) {
                     add(hits, symbol.text(), symbol.bytes(), Symbology.MICRO_QR, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }
@@ -227,7 +228,7 @@ public final class MatrixReader {
         }
         if (symbologies.contains(Symbology.RMQR)) {
             detectors.add(detector(found, hits -> {
-                for (RmqrDetector.Found symbol : RmqrDetector.read(bits)) {
+                for (RmqrDetector.Found symbol : RmqrDetector.read(bits, finders)) {
                     add(hits, symbol.text(), symbol.bytes(), Symbology.RMQR, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }

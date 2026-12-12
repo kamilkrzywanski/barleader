@@ -59,10 +59,15 @@ public final class MicroQrDetector {
 
     /** Sampler on an existing matrix. {@code Scan} calls {@link #read(GrayU8)} once. */
     static List<Found> read(Bits bits) {
+        return read(bits, new QrDetector.Finders(bits));
+    }
+
+    /** {@link #read(Bits)} with the finder patterns of {@code finders}, which it only reads. */
+    static List<Found> read(Bits bits, QrDetector.Finders finders) {
         if (bits == null || bits.width < 11 || bits.height < 11) {
             return List.of();
         }
-        return read(bits, QrDetector.findFinderPatterns(bits, true));
+        return read(bits, finders.get());
     }
 
     /** {@link #read(Bits)} with the finder patterns {@link QrDetector#findFinderPatterns} found on {@code bits}. */

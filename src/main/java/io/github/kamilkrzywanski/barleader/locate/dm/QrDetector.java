@@ -75,10 +75,38 @@ public final class QrDetector {
 
     /** Finder search on an existing matrix. {@code Scan} calls {@link #read(GrayU8)} once. */
     static List<Found> read(Bits bits) {
+        return read(bits, new Finders(bits));
+    }
+
+    /** {@link #read(Bits)} with the finder patterns of {@code finders}, which may be shared: it sorts a copy. */
+    static List<Found> read(Bits bits, Finders finders) {
         if (bits == null || bits.width < 3 || bits.height < 3) {
             return List.of();
         }
-        return read(bits, findFinderPatterns(bits, true));
+        return read(bits, new ArrayList<>(finders.get()));
+    }
+
+    /**
+     * The finder patterns {@link #findFinderPatterns} finds on one matrix, searched once for QR,
+     * Micro QR and rMQR, which each searched the same matrix for them: the search of Micro QR alone
+     * took 2% of the CPU time of fast mode on our sets, 3% with {@code findAll}. A detector that
+     * asks while another searches, side by side, waits for that search.
+     */
+    static final class Finders {
+        private final Bits bits;
+        private List<Ring> patterns;
+
+        Finders(Bits bits) {
+            this.bits = bits;
+        }
+
+        /** The patterns in the order they were found; not to be changed. */
+        synchronized List<Ring> get() {
+            if (patterns == null) {
+                patterns = findFinderPatterns(bits, true);
+            }
+            return patterns;
+        }
     }
 
     /** {@link #read(Bits)} with the finder patterns {@link #findFinderPatterns} found on {@code bits}, which it sorts. */
