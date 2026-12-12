@@ -758,7 +758,17 @@ final class LinearBand {
                 + (data[row0 + x1] & 255) * fractionX * (1 - fractionY)
                 + (data[row1 + x0] & 255) * (1 - fractionX) * fractionY
                 + (data[row1 + x1] & 255) * fractionX * fractionY;
-        return Math.max(0, Math.min(255, (int) Math.round(value)));
+        return roundWeighed(value);
+    }
+
+    /**
+     * {@code Math.round} of a weighed mean of pixels, clamped to 255. Such a mean is not negative,
+     * and from a half up adding a half is exact or carries into the next power of two, so the cast
+     * is the floor of the sum; below a half only the largest double, whose sum rounds to 1, is not.
+     */
+    static int roundWeighed(double value) {
+        int rounded = (int) (value + 0.5);
+        return rounded > 255 ? 255 : value == 0.49999999999999994 ? 0 : rounded;
     }
 
     private static GrayU8 areaDown(GrayU8 source, int factor) {

@@ -48,6 +48,34 @@ class CropSamplingTest {
     }
 
     @Test
+    void weighedMeanRoundsAsMathRound() {
+        // every double within 200 of each whole number and half from 0 to 256, the largest below a
+        // half among them, and random means
+        for (int twice = 0; twice <= 512; twice++) {
+            double at = twice / 2.0;
+            double below = at;
+            double above = at;
+            for (int step = 0; step < 200; step++) {
+                assertRoundsAsMathRound(below);
+                assertRoundsAsMathRound(above);
+                below = Math.nextDown(below);
+                above = Math.nextUp(above);
+            }
+        }
+        assertRoundsAsMathRound(0.49999999999999994);
+        Random random = new Random(11);
+        for (int k = 0; k < 2_000_000; k++) {
+            assertRoundsAsMathRound(random.nextDouble() * 256);
+        }
+    }
+
+    private static void assertRoundsAsMathRound(double value) {
+        if (value >= 0) {
+            assertEquals(Math.max(0, Math.min(255, (int) Math.round(value))), LinearBand.roundWeighed(value), "" + value);
+        }
+    }
+
+    @Test
     void cropsInsidePartlyAndFullyOutside() {
         Random random = new Random(5);
         for (int k = 0; k < 400; k++) {
