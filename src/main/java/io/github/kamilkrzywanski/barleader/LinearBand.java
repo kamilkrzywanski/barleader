@@ -297,9 +297,21 @@ final class LinearBand {
     }
 
     /** Highest run. Ties keep the earlier candidate, matching a stable sort of that list. */
-    private static Band top(List<Band> runs, boolean pitch) {
-        List<Band> picked = pick(runs, 1, pitch);
-        return picked.isEmpty() ? null : picked.get(0);
+    /**
+     * {@link #pick} with a limit of one, without sorting a copy: the first band of the highest score,
+     * which the stable sort put first; null for no band.
+     */
+    static Band top(List<Band> runs, boolean pitch) {
+        Band best = null;
+        int bestScore = 0;
+        for (Band band : runs) {
+            int score = active(band, pitch);
+            if (best == null || score > bestScore) {
+                best = band;
+                bestScore = score;
+            }
+        }
+        return best;
     }
 
     private static List<Band> rankBands(GrayU8 image, int limit, boolean pitch) {
@@ -359,9 +371,10 @@ final class LinearBand {
             }
             rowSums[y + 1] = rowSums[y] + count;
         }
-        List<Band> all = new ArrayList<>();
+        // Room for a band at every height and start below, so the list never grows on the way.
+        List<Band> all = new ArrayList<>(BAND_HEIGHTS.length * (height / 2 + 2));
         int[] column = scratch.column;
-        for (int bandHeight : new int[]{8, 12, 18, 28, 40}) {
+        for (int bandHeight : BAND_HEIGHTS) {
             if (bandHeight >= height * 0.75) {
                 continue;
             }
@@ -379,7 +392,10 @@ final class LinearBand {
         return all;
     }
 
-    private static List<Band> pick(List<Band> runs, int limit, boolean pitch) {
+    /** The heights of the bands {@link #candidates} scores, in rows of the turned view. */
+    private static final int[] BAND_HEIGHTS = {8, 12, 18, 28, 40};
+
+    static List<Band> pick(List<Band> runs, int limit, boolean pitch) {
         List<Band> sorted = new ArrayList<>(runs);
         sorted.sort((left, right) -> Integer.compare(active(right, pitch), active(left, pitch)));
         List<Band> picked = new ArrayList<>();
@@ -847,7 +863,7 @@ final class LinearBand {
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
-    private static final class Band {
+    static final class Band {
         final int y0;
         final int y1;
         final int x0;
