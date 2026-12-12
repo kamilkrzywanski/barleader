@@ -152,13 +152,8 @@ public final class GrayImages {
 
     /** Stretches the 1st–99th percentile range to 0..255. Returns {@code gray} when contrast is already tiny. */
     public static GrayU8 stretch(GrayU8 gray) {
-        int[] hist = new int[256];
+        int[] hist = histogram(gray);
         int total = gray.width * gray.height;
-        for (int y = 0; y < gray.height; y++) {
-            for (int x = 0; x < gray.width; x++) {
-                hist[gray.get(x, y)]++;
-            }
-        }
         int lowCount = Math.max(1, total / 100);
         int lo = 0;
         int seen = 0;
@@ -181,15 +176,53 @@ public final class GrayImages {
         if (hi - lo < 8) {
             return gray;
         }
-        GrayU8 out = new GrayU8(gray.width, gray.height);
+        // Each of the 256 values maps to the byte it always did, so the frame is mapped through a table.
         double scale = 255.0 / (hi - lo);
+        byte[] map = new byte[256];
+        for (int value = 0; value < 256; value++) {
+            map[value] = (byte) clamp((int) Math.round((value - lo) * scale));
+        }
+        GrayU8 out = new GrayU8(gray.width, gray.height);
+        byte[] src = gray.data;
+        byte[] dst = out.data;
         for (int y = 0; y < gray.height; y++) {
+            int from = gray.startIndex + y * gray.stride;
+            int to = out.startIndex + y * out.stride;
             for (int x = 0; x < gray.width; x++) {
-                int value = (int) Math.round((gray.get(x, y) - lo) * scale);
-                out.set(x, y, clamp(value));
+                dst[to + x] = map[src[from + x] & 255];
             }
         }
         return out;
+    }
+
+    /**
+     * The histogram of {@code gray}, counted into four tables, one for each pixel of a group of four,
+     * so a run of equal pixels does not wait on the count it just raised.
+     */
+    static int[] histogram(GrayU8 gray) {
+        int[] h0 = new int[256];
+        int[] h1 = new int[256];
+        int[] h2 = new int[256];
+        int[] h3 = new int[256];
+        byte[] data = gray.data;
+        int width = gray.width;
+        for (int y = 0; y < gray.height; y++) {
+            int row = gray.startIndex + y * gray.stride;
+            int x = 0;
+            for (; x + 3 < width; x += 4) {
+                h0[data[row + x] & 255]++;
+                h1[data[row + x + 1] & 255]++;
+                h2[data[row + x + 2] & 255]++;
+                h3[data[row + x + 3] & 255]++;
+            }
+            for (; x < width; x++) {
+                h0[data[row + x] & 255]++;
+            }
+        }
+        for (int value = 0; value < 256; value++) {
+            h0[value] += h1[value] + h2[value] + h3[value];
+        }
+        return h0;
     }
 
     /**
@@ -201,10 +234,15 @@ public final class GrayImages {
         GrayU8 blur = new GrayU8(gray.width, gray.height);
         BoxMean.mean(gray, blur, radius);
         GrayU8 out = new GrayU8(gray.width, gray.height);
+        byte[] src = gray.data;
+        byte[] mean = blur.data;
+        byte[] dst = out.data;
         for (int y = 0; y < gray.height; y++) {
+            int from = gray.startIndex + y * gray.stride;
+            int at = y * gray.width;
             for (int x = 0; x < gray.width; x++) {
-                int residual = gray.get(x, y) - blur.get(x, y);
-                out.set(x, y, clamp(128 + residual * 3));
+                int residual = (src[from + x] & 255) - (mean[at + x] & 255);
+                dst[at + x] = (byte) clamp(128 + residual * 3);
             }
         }
         return out;

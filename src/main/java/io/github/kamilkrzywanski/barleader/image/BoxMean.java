@@ -56,7 +56,7 @@ public final class BoxMean {
     }
 
     private static void horizontal(GrayU8 input, GrayU8 output, int offset, int length) {
-        if (length > input.width) {
+        if (length > input.width || length >= RECIPROCAL_LIMIT) {
             direct(input, output, offset, true);
             return;
         }
@@ -65,7 +65,7 @@ public final class BoxMean {
     }
 
     private static void vertical(GrayU8 input, GrayU8 output, int offset, int length) {
-        if (length > input.height) {
+        if (length > input.height || length >= RECIPROCAL_LIMIT) {
             direct(input, output, offset, false);
             return;
         }
@@ -112,23 +112,40 @@ public final class BoxMean {
         }
     }
 
+    /**
+     * The multiplier that divides by {@code divisor} as {@code (n * reciprocal(divisor)) >>> 32}.
+     * It is {@code 2^32 / divisor} rounded up, too large by {@code e < divisor} parts in {@code 2^32},
+     * so for {@code n = q * divisor + r} the product is {@code q + (r + n * e / 2^32) / divisor} times
+     * {@code 2^32}, and its floor is {@code q} while {@code n * e < 2^32}: a sum of a window of bytes
+     * with half the window added, {@code n < 256 * divisor}, keeps that for every divisor below
+     * {@link #RECIPROCAL_LIMIT}; a wider window, far wider than a frame's, takes the plain sums of
+     * {@link #direct}, the same means. The variable divisor took most of a pass.
+     */
+    static long reciprocal(int divisor) {
+        return (1L << 32) / divisor + 1;
+    }
+
+    /** The window from which {@link #reciprocal} no longer divides exactly. */
+    static final int RECIPROCAL_LIMIT = 4096;
+
     private static void horizontalInner(GrayU8 input, GrayU8 output, int offset, int length) {
-        int divisor = length;
-        int halfDivisor = divisor / 2;
+        long reciprocal = reciprocal(length);
+        byte[] in = input.data;
+        byte[] out = output.data;
         for (int y = 0; y < input.height; y++) {
             int indexIn = input.startIndex + input.stride * y;
             int indexOut = output.startIndex + output.stride * y + offset;
-            int total = 0;
+            // the sum of the window plus half the window, which rounds the quotient to nearest
+            int total = length / 2;
             int indexEnd = indexIn + length;
             for (; indexIn < indexEnd; indexIn++) {
-                total += input.data[indexIn] & 0xFF;
+                total += in[indexIn] & 0xFF;
             }
-            output.data[indexOut++] = (byte) ((total + halfDivisor) / divisor);
+            out[indexOut++] = (byte) ((total * reciprocal) >>> 32);
             indexEnd = indexIn + input.width - length;
             for (; indexIn < indexEnd; indexIn++) {
-                total -= input.data[indexIn - length] & 0xFF;
-                total += input.data[indexIn] & 0xFF;
-                output.data[indexOut++] = (byte) ((total + halfDivisor) / divisor);
+                total += (in[indexIn] & 0xFF) - (in[indexIn - length] & 0xFF);
+                out[indexOut++] = (byte) ((total * reciprocal) >>> 32);
             }
         }
     }
@@ -191,33 +208,35 @@ public final class BoxMean {
     }
 
     private static void verticalInner(GrayU8 input, GrayU8 output, int offset, int length) {
-        int divisor = length;
-        int halfDivisor = divisor / 2;
+        long reciprocal = reciprocal(length);
+        byte[] in = input.data;
+        byte[] out = output.data;
+        int width = input.width;
         int regionStepY = length * input.stride;
-        int[] totals = new int[input.width];
+        // the sums of the windows plus half the window, which rounds the quotients to nearest
+        int[] totals = new int[width];
         int indexIn = input.startIndex;
-        for (int x = 0; x < input.width; x++) {
-            totals[x] = input.data[indexIn++] & 0xFF;
+        for (int x = 0; x < width; x++) {
+            totals[x] = (in[indexIn++] & 0xFF) + length / 2;
         }
         for (int y = 1; y < length; y++) {
             indexIn = input.startIndex + y * input.stride;
-            for (int x = 0; x < input.width; x++) {
-                totals[x] += input.data[indexIn++] & 0xFF;
+            for (int x = 0; x < width; x++) {
+                totals[x] += in[indexIn++] & 0xFF;
             }
         }
         int indexOut = output.startIndex + output.stride * offset;
-        for (int x = 0; x < input.width; x++) {
-            output.data[indexOut++] = (byte) ((totals[x] + halfDivisor) / divisor);
+        for (int x = 0; x < width; x++) {
+            out[indexOut++] = (byte) ((totals[x] * reciprocal) >>> 32);
         }
         for (int y = 0; y < input.height - length; y++) {
-            indexOut = output.startIndex + output.stride * (offset + y + 1);
-            indexIn = input.startIndex + y * input.stride;
-            for (int x = 0; x < input.width; x++) {
-                int total = totals[x] - (input.data[indexIn] & 0xFF);
-                total += input.data[indexIn + regionStepY] & 0xFF;
-                output.data[indexOut++] = (byte) ((total + halfDivisor) / divisor);
+            int rowOut = output.startIndex + output.stride * (offset + y + 1);
+            int leaving = input.startIndex + y * input.stride;
+            int entering = leaving + regionStepY;
+            for (int x = 0; x < width; x++) {
+                int total = totals[x] + (in[entering + x] & 0xFF) - (in[leaving + x] & 0xFF);
                 totals[x] = total;
-                indexIn++;
+                out[rowOut + x] = (byte) ((total * reciprocal) >>> 32);
             }
         }
     }
