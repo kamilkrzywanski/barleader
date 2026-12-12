@@ -66,11 +66,34 @@ final class Binarize {
     static GrayU8 localMean(GrayU8 gray, int window) {
         GrayU8 mean = new GrayU8(gray.width, gray.height);
         BoxMean.mean(gray, mean, window / 2);
+        return belowScaledMean(gray, mean);
+    }
+
+    /**
+     * 1 where a pixel of {@code gray} is at most {@link #MEAN_SCALE} times the pixel of {@code mean},
+     * else 0. Whether {@code g <= m * MEAN_SCALE} only falls once as {@code g} rises, so for each of
+     * the 256 means it is {@code g} up to the largest that passes, looked up instead of multiplied.
+     */
+    static GrayU8 belowScaledMean(GrayU8 gray, GrayU8 mean) {
+        int[] largest = new int[256];
+        for (int m = 0; m < 256; m++) {
+            float threshold = m * MEAN_SCALE;
+            int g = -1;
+            while (g < 255 && g + 1 <= threshold) {
+                g++;
+            }
+            largest[m] = g;
+        }
         GrayU8 binary = new GrayU8(gray.width, gray.height);
+        byte[] src = gray.data;
+        byte[] limit = mean.data;
+        byte[] dst = binary.data;
         for (int y = 0; y < gray.height; y++) {
+            int from = gray.startIndex + y * gray.stride;
+            int at = mean.startIndex + y * mean.stride;
+            int to = y * gray.width;
             for (int x = 0; x < gray.width; x++) {
-                float threshold = mean.get(x, y) * MEAN_SCALE;
-                binary.set(x, y, gray.get(x, y) <= threshold ? 1 : 0);
+                dst[to + x] = (byte) ((src[from + x] & 255) <= largest[limit[at + x] & 255] ? 1 : 0);
             }
         }
         return binary;
@@ -102,14 +125,7 @@ final class Binarize {
             BoxMean.mean(blur, pass, box);
             BoxMean.mean(pass, blur, box);
         }
-        GrayU8 binary = new GrayU8(gray.width, gray.height);
-        for (int y = 0; y < gray.height; y++) {
-            for (int x = 0; x < gray.width; x++) {
-                float threshold = blur.get(x, y) * MEAN_SCALE;
-                binary.set(x, y, gray.get(x, y) <= threshold ? 1 : 0);
-            }
-        }
-        return binary;
+        return belowScaledMean(gray, blur);
     }
 
     /** Odd integer Gaussian. Sigma is {@code (2 * radius + 1) / 5}, then scaled the way an integer kernel is. */
