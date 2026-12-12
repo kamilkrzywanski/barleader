@@ -12,6 +12,7 @@ import io.github.kamilkrzywanski.barleader.image.PixelMap;
 import io.github.kamilkrzywanski.barleader.locate.dm.DmGeometry.Bits;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -30,6 +31,14 @@ public final class MatrixReader {
      */
     private static final Set<String> ONE_POLARITY = Set.of(
             "pad-4", "contrast-stretch", "illumination", "adaptive-mean", "otsu", "scale-2", "downscale-2", "downscale-4");
+
+    /**
+     * Variants that do not look for Data Matrix, even with findAll. On the 16395 images of our sets
+     * each symbol Data Matrix found on them an earlier step had read, and it took 5% of the CPU of a
+     * read with findAll there, 10% with the inverted pass. Without findAll the variants leave Data
+     * Matrix out already.
+     */
+    private static final Set<String> NO_DATA_MATRIX = Set.of("illumination", "otsu");
 
     /** Runs the detectors one after another on the calling thread. */
     private static final Consumer<List<Runnable>> IN_TURN = tasks -> tasks.forEach(Runnable::run);
@@ -70,18 +79,38 @@ public final class MatrixReader {
         if (!wants(symbologies) || black == null || black.height() < 3 || black.width() < 3) {
             return List.of();
         }
+        if (NO_DATA_MATRIX.contains(attempt) && symbologies.contains(Symbology.DATA_MATRIX)) {
+            symbologies = without(symbologies, Symbology.DATA_MATRIX);
+            if (!wants(symbologies)) {
+                return List.of();
+            }
+        }
         Bits bits = Bits.of(black);
         boolean bothWays = findAll || !ONE_POLARITY.contains(attempt);
+        // With findAll a one-polarity variant reads the inverted copy as well, but without Data
+        // Matrix: there it found no symbol on the 16395 images of our sets and took 12% of the CPU
+        // of a read with findAll, as Data Matrix traces the whole frame in each polarity.
+        Set<Symbology> invertedFormats = bothWays && ONE_POLARITY.contains(attempt)
+                ? without(symbologies, Symbology.DATA_MATRIX)
+                : symbologies;
+        if (!wants(invertedFormats)) {
+            invertedFormats = Set.of();
+        }
         List<BarcodeHit> normal;
         List<BarcodeHit> inverted;
         if (runAll != null && bothWays) {
-            Bits flipped = bits.copy();
-            flipped.flipAll();
+            Bits flipped = null;
+            if (!invertedFormats.isEmpty()) {
+                flipped = bits.copy();
+                flipped.flipAll();
+            }
             List<List<BarcodeHit>> asItIs = new ArrayList<>(5);
             List<List<BarcodeHit>> asInverted = new ArrayList<>(5);
             List<Runnable> detectors = new ArrayList<>(10);
             detectors.addAll(detectors(bits, toSource, attempt, rotationDegrees, confidence, symbologies, asItIs, runAll));
-            detectors.addAll(detectors(flipped, toSource, attempt, rotationDegrees, confidence, symbologies, asInverted, runAll));
+            if (flipped != null) {
+                detectors.addAll(detectors(flipped, toSource, attempt, rotationDegrees, confidence, invertedFormats, asInverted, runAll));
+            }
             runAll.accept(detectors);
             normal = joined(asItIs);
             inverted = joined(asInverted);
@@ -97,8 +126,12 @@ public final class MatrixReader {
             if (!bothWays) {
                 return List.of();
             }
-            bits.flipAll();
-            inverted = decode(bits, toSource, attempt, rotationDegrees, confidence, symbologies, run, runAll);
+            if (invertedFormats.isEmpty()) {
+                inverted = List.of();
+            } else {
+                bits.flipAll();
+                inverted = decode(bits, toSource, attempt, rotationDegrees, confidence, invertedFormats, run, runAll);
+            }
         }
         if (!findAll) {
             return inverted.isEmpty() ? List.of() : List.of(inverted.get(0));
@@ -110,6 +143,16 @@ public final class MatrixReader {
         all.addAll(normal);
         all.addAll(inverted);
         return all;
+    }
+
+    private static Set<Symbology> without(Set<Symbology> symbologies, Symbology format) {
+        if (!symbologies.contains(format)) {
+            return symbologies;
+        }
+        EnumSet<Symbology> rest = EnumSet.noneOf(Symbology.class);
+        rest.addAll(symbologies);
+        rest.remove(format);
+        return rest;
     }
 
     public static boolean wants(Set<Symbology> symbologies) {
