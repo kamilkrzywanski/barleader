@@ -156,22 +156,93 @@ public final class Geometry {
         int width = source.width / factor;
         int height = source.height / factor;
         GrayU8 dest = new GrayU8(width, height);
-        int bias = (factor * factor) / 2;
-        int area = factor * factor;
-        for (int dy = 0; dy < height; dy++) {
-            int originY = dy * factor;
-            for (int dx = 0; dx < width; dx++) {
-                int sum = bias;
-                int originX = dx * factor;
-                for (int ty = 0; ty < factor; ty++) {
-                    for (int tx = 0; tx < factor; tx++) {
-                        sum += source.get(originX + tx, originY + ty);
-                    }
-                }
-                dest.set(dx, dy, sum / area);
-            }
+        // The sum of a box is never negative, so dividing it by 4 or 16 is a shift; each factor has a
+        // loop of its own, reading the rows of a box straight from the array, so the divisor of 3 is a
+        // constant too.
+        switch (factor) {
+            case 2 -> boxDownscale2(source, dest);
+            case 3 -> boxDownscale3(source, dest);
+            case 4 -> boxDownscale4(source, dest);
+            default -> boxDownscaleAny(source, dest, factor);
         }
         return dest;
+    }
+
+    private static void boxDownscale2(GrayU8 source, GrayU8 dest) {
+        byte[] in = source.data;
+        byte[] out = dest.data;
+        for (int dy = 0; dy < dest.height; dy++) {
+            int r0 = source.startIndex + 2 * dy * source.stride;
+            int r1 = r0 + source.stride;
+            int o = dy * dest.width;
+            for (int dx = 0, x = 0; dx < dest.width; dx++, x += 2) {
+                int sum = 2 + (in[r0 + x] & 0xFF) + (in[r0 + x + 1] & 0xFF)
+                        + (in[r1 + x] & 0xFF) + (in[r1 + x + 1] & 0xFF);
+                out[o + dx] = (byte) (sum >> 2);
+            }
+        }
+    }
+
+    private static void boxDownscale3(GrayU8 source, GrayU8 dest) {
+        byte[] in = source.data;
+        byte[] out = dest.data;
+        for (int dy = 0; dy < dest.height; dy++) {
+            int r0 = source.startIndex + 3 * dy * source.stride;
+            int r1 = r0 + source.stride;
+            int r2 = r1 + source.stride;
+            int o = dy * dest.width;
+            for (int dx = 0, x = 0; dx < dest.width; dx++, x += 3) {
+                int sum = 4 + (in[r0 + x] & 0xFF) + (in[r0 + x + 1] & 0xFF) + (in[r0 + x + 2] & 0xFF)
+                        + (in[r1 + x] & 0xFF) + (in[r1 + x + 1] & 0xFF) + (in[r1 + x + 2] & 0xFF)
+                        + (in[r2 + x] & 0xFF) + (in[r2 + x + 1] & 0xFF) + (in[r2 + x + 2] & 0xFF);
+                out[o + dx] = (byte) (sum / 9);
+            }
+        }
+    }
+
+    private static void boxDownscale4(GrayU8 source, GrayU8 dest) {
+        byte[] in = source.data;
+        byte[] out = dest.data;
+        for (int dy = 0; dy < dest.height; dy++) {
+            int r0 = source.startIndex + 4 * dy * source.stride;
+            int r1 = r0 + source.stride;
+            int r2 = r1 + source.stride;
+            int r3 = r2 + source.stride;
+            int o = dy * dest.width;
+            for (int dx = 0, x = 0; dx < dest.width; dx++, x += 4) {
+                int sum = 8 + (in[r0 + x] & 0xFF) + (in[r0 + x + 1] & 0xFF) + (in[r0 + x + 2] & 0xFF) + (in[r0 + x + 3] & 0xFF)
+                        + (in[r1 + x] & 0xFF) + (in[r1 + x + 1] & 0xFF) + (in[r1 + x + 2] & 0xFF) + (in[r1 + x + 3] & 0xFF)
+                        + (in[r2 + x] & 0xFF) + (in[r2 + x + 1] & 0xFF) + (in[r2 + x + 2] & 0xFF) + (in[r2 + x + 3] & 0xFF)
+                        + (in[r3 + x] & 0xFF) + (in[r3 + x + 1] & 0xFF) + (in[r3 + x + 2] & 0xFF) + (in[r3 + x + 3] & 0xFF);
+                out[o + dx] = (byte) (sum >> 4);
+            }
+        }
+    }
+
+    /** Any other factor: the columns of a row of boxes summed first, then each box from its columns. */
+    private static void boxDownscaleAny(GrayU8 source, GrayU8 dest, int factor) {
+        byte[] in = source.data;
+        byte[] out = dest.data;
+        int area = factor * factor;
+        int bias = area / 2;
+        int span = dest.width * factor;
+        int[] columns = new int[span];
+        for (int dy = 0; dy < dest.height; dy++) {
+            Arrays.fill(columns, 0);
+            for (int ty = 0, row = source.startIndex + dy * factor * source.stride; ty < factor; ty++, row += source.stride) {
+                for (int x = 0; x < span; x++) {
+                    columns[x] += in[row + x] & 0xFF;
+                }
+            }
+            int o = dy * dest.width;
+            for (int dx = 0, x = 0; dx < dest.width; dx++) {
+                int sum = bias;
+                for (int end = x + factor; x < end; x++) {
+                    sum += columns[x];
+                }
+                out[o + dx] = (byte) (sum / area);
+            }
+        }
     }
 
     /** Clockwise rotation by 90, 180, or 270 degrees. Other values are rejected. */
