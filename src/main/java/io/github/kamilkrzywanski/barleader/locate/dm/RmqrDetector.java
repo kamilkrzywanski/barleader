@@ -46,11 +46,16 @@ public final class RmqrDetector {
     }
 
     static List<Found> read(Bits bits) {
+        return read(bits, new QrDetector.Finders(bits));
+    }
+
+    /** {@link #read(Bits)} with the finder patterns of {@code finders}, which it only reads. */
+    static List<Found> read(Bits bits, QrDetector.Finders finders) {
         if (bits == null || bits.width < 7 || bits.height < 7) {
             return List.of();
         }
         List<Found> found = new ArrayList<>();
-        for (Ring pattern : QrDetector.findFinderPatterns(bits, true)) {
+        for (Ring pattern : finders.get()) {
             Found hit = readPattern(bits, pattern);
             if (hit != null) {
                 found.add(hit);
