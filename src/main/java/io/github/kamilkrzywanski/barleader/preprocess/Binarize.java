@@ -161,7 +161,7 @@ final class Binarize {
     }
 
     /** The kernel along each row; near the ends only the taps inside the row count. */
-    private static GrayU8 rows(GrayU8 input, int[] kernel) {
+    static GrayU8 rows(GrayU8 input, int[] kernel) {
         int[][] boxes = boxes(kernel);
         int[] half = boxes[0];
         int[] step = boxes[1];
@@ -172,38 +172,65 @@ final class Binarize {
             weight += step[b] * (2 * half[b] + 1);
         }
         GrayU8 out = new GrayU8(width, input.height);
+        byte[] in = input.data;
+        byte[] dest = out.data;
         int[] prefix = new int[width + 1];
+        float[] total = new float[width];
+        // Where the whole kernel covers a pixel, each box is added along the row in turn, so the loop
+        // over the pixels is the inner one. The totals are floats: every term and partial sum is a whole
+        // number no larger than 255 times the weight, which a float holds exactly below 2^24, and an
+        // array of another type than the prefix sums lets the loop run on vectors. A heavier kernel
+        // takes the loop of the ends for every pixel, which gives the same value inside the row.
+        boolean exact = weight > 0 && 255L * weight < 1 << 24;
+        int from = exact ? Math.min(reach, width) : width;
+        int to = exact ? Math.max(from, width - reach) : width;
+        int bias = weight / 2;
         for (int y = 0; y < input.height; y++) {
+            int row = input.startIndex + y * input.stride;
             for (int x = 0; x < width; x++) {
-                prefix[x + 1] = prefix[x] + input.get(x, y);
+                prefix[x + 1] = prefix[x] + (in[row + x] & 0xFF);
             }
-            for (int x = 0; x < width; x++) {
-                int total = 0;
-                int used = 0;
-                if (x >= reach && x + reach < width) {
-                    for (int b = 0; b < half.length; b++) {
-                        total += step[b] * (prefix[x + half[b] + 1] - prefix[x - half[b]]);
-                    }
-                    used = weight;
-                } else {
-                    for (int b = 0; b < half.length; b++) {
-                        int from = Math.max(0, x - half[b]);
-                        int to = Math.min(width, x + half[b] + 1);
-                        total += step[b] * (prefix[to] - prefix[from]);
-                        used += step[b] * (to - from);
-                    }
+            int at = y * width;
+            java.util.Arrays.fill(total, from, to, 0);
+            for (int b = 0; b < half.length; b++) {
+                int add = step[b];
+                int above = half[b] + 1;
+                int below = half[b];
+                for (int x = from; x < to; x++) {
+                    total[x] += add * (prefix[x + above] - prefix[x - below]);
                 }
-                out.set(x, y, (total + used / 2) / used);
+            }
+            for (int x = from; x < to; x++) {
+                dest[at + x] = (byte) (((int) total[x] + bias) / weight);
+            }
+            for (int x = 0; x < from; x++) {
+                dest[at + x] = (byte) border(prefix, half, step, width, x);
+            }
+            for (int x = to; x < width; x++) {
+                dest[at + x] = (byte) border(prefix, half, step, width, x);
             }
         }
         return out;
+    }
+
+    /** A pixel of {@link #rows} the kernel runs off the row at: only the taps inside the row count. */
+    private static int border(int[] prefix, int[] half, int[] step, int width, int x) {
+        int total = 0;
+        int used = 0;
+        for (int b = 0; b < half.length; b++) {
+            int from = Math.max(0, x - half[b]);
+            int to = Math.min(width, x + half[b] + 1);
+            total += step[b] * (prefix[to] - prefix[from]);
+            used += step[b] * (to - from);
+        }
+        return (total + used / 2) / used;
     }
 
     /**
      * The kernel down each column, from one running sum of rows per box; a column the whole kernel
      * covers is divided as the tap by tap pass did.
      */
-    private static GrayU8 columns(GrayU8 input, int[] kernel) {
+    static GrayU8 columns(GrayU8 input, int[] kernel) {
         int[][] boxes = boxes(kernel);
         int[] half = boxes[0];
         int[] step = boxes[1];
@@ -223,43 +250,72 @@ final class Binarize {
             }
         }
         GrayU8 out = new GrayU8(width, height);
+        byte[] in = input.data;
+        byte[] dest = out.data;
         int[] total = new int[width];
         for (int y = 0; y < height; y++) {
             int used = 0;
             java.util.Arrays.fill(total, 0);
             for (int b = 0; b < half.length; b++) {
+                // The row leaving the box and the row entering it, as offsets into the array, or -1:
+                // both move its running sum in one pass, the same whole numbers as when each had a
+                // pass of its own.
+                int leaving = -1;
+                int entering = -1;
                 if (y > 0) {
                     int from = Math.max(0, y - half[b]);
                     if (from > low[b]) {
-                        addRow(input, low[b], sums[b], -1);
+                        leaving = input.startIndex + low[b] * input.stride;
                         low[b] = from;
                     }
                     int to = Math.min(height - 1, y + half[b]);
                     if (to > high[b]) {
-                        addRow(input, to, sums[b], 1);
+                        entering = input.startIndex + to * input.stride;
                         high[b] = to;
                     }
                 }
                 used += step[b] * (high[b] - low[b] + 1);
-                int[] sum = sums[b];
-                int add = step[b];
-                for (int x = 0; x < width; x++) {
-                    total[x] += add * sum[x];
-                }
+                slide(in, leaving, entering, sums[b], total, step[b], width);
             }
+            int at = y * width;
             for (int x = 0; x < width; x++) {
                 int value = used == weight
                         ? (int) ((total[x] + weight / 2) * (1.0 / weight))
                         : (total[x] + used / 2) / used;
-                out.set(x, y, value);
+                dest[at + x] = (byte) value;
             }
         }
         return out;
     }
 
+    /**
+     * Row {@code leaving} out of the running sum {@code sum} of a box and row {@code entering} into it,
+     * each an offset into {@code in} or -1 for none, in one pass, then the sum times {@code add} into
+     * {@code total} in another: a pass that stored into both int arrays did not run on vectors.
+     */
+    private static void slide(byte[] in, int leaving, int entering, int[] sum, int[] total, int add, int width) {
+        if (leaving >= 0 && entering >= 0) {
+            for (int x = 0; x < width; x++) {
+                sum[x] += (in[entering + x] & 0xFF) - (in[leaving + x] & 0xFF);
+            }
+        } else if (leaving >= 0) {
+            for (int x = 0; x < width; x++) {
+                sum[x] -= in[leaving + x] & 0xFF;
+            }
+        } else if (entering >= 0) {
+            for (int x = 0; x < width; x++) {
+                sum[x] += in[entering + x] & 0xFF;
+            }
+        }
+        for (int x = 0; x < width; x++) {
+            total[x] += add * sum[x];
+        }
+    }
+
     private static void addRow(GrayU8 input, int y, int[] sum, int sign) {
+        int row = input.startIndex + y * input.stride;
         for (int x = 0; x < input.width; x++) {
-            sum[x] += sign * input.get(x, y);
+            sum[x] += sign * (input.data[row + x] & 0xFF);
         }
     }
 
