@@ -284,8 +284,19 @@ final class Scan {
         return ladder(gray);
     }
 
+    /** Whether the original attempt running now reads with its EAN/UPC reader first ({@link #tryOriginals}). */
+    private boolean retailFirst;
+
     private void tryOriginals(GrayLuminanceSource original) {
+        // In fast mode without findAll the EAN/UPC reader goes first on the original, before the matrix
+        // detectors, which took a third of the CPU of fast mode on our sets, searching the hybrid matrix
+        // in both polarities on the many photos whose EAN or UPC the original then read. A photo with a
+        // QR code or a Data Matrix beside its EAN returns the EAN: of our 9,643 snapshot images 46 return
+        // another first symbol, with 20 more labelled codes and 20 fewer wrong texts, and the median read
+        // takes 39% less CPU.
+        retailFirst = options.mode() == DecodeMode.FAST && !options.findAll();
         tryOriginal(original, false, "original-hybrid", 0.92, options.findAll(), symbologies);
+        retailFirst = false;
         // The global binarizer changes only the black matrix. The other linear readers threshold
         // each row on its own histogram whichever binarizer an attempt has, so on the same pixels
         // they read again what the hybrid attempt, which ran them all, read or missed.
@@ -3902,7 +3913,7 @@ final class Scan {
         attempts++;
         // Nothing runs beside the first attempts, so their matrix detectors run side by side.
         accept(BitmapDecoder.read(source, PixelMap.IDENTITY, attempt, 0, confidence, formats, global, multi, options.eanAddOn(),
-                fanout.parallel() ? fanout::runAll : null));
+                fanout.parallel() ? fanout::runAll : null, retailFirst));
     }
 
     private void tryBinary(GrayU8 binary, String attempt, boolean matrixOnly, double confidence) {
