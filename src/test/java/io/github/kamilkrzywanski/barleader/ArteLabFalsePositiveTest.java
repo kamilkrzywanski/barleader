@@ -17,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Measured false reads on Arte-Lab Medium Barcode 1D. The photographs are EAN-13
  * frames. Three blurry Dataset2 shots used to come back as a PDF417 run of
  * {@code A}, and {@code Foto(573).jpg} used to come back as a short Data Matrix.
- * The printed Data Matrix symbols in Dataset1 are a different case and stay.
+ * The printed Data Matrix symbols in Dataset1 are a different case and stay; fast mode without
+ * findAll returns the EAN-13 beside them first.
  *
  * <p>The photographs are copied under {@code src/test/resources/artelab} with the
  * Arte-Lab readme (CC BY 3.0), so this runs without the {@code datasets} submodule.
@@ -87,11 +88,21 @@ class ArteLabFalsePositiveTest {
         assertTrue(exact || upcA, relative + " expected " + label + " got " + hit.text());
     }
 
+    /**
+     * The printed Data Matrix is a real symbol: with findAll it is read beside the labelled EAN-13,
+     * which fast mode without findAll returns first, as it reads the EAN/UPC of the original before
+     * the matrix symbols.
+     */
     private static void assertDataMatrix(String relative, String text) throws IOException {
+        String label = Files.readString(ROOT.resolve(relative + ".txt")).trim();
         BufferedImage image = ImageIO.read(ROOT.resolve(relative).toFile());
-        List<BarcodeHit> hits = new BarcodeReader().read(image, ReadOptions.fast());
+        BarcodeReader reader = new BarcodeReader();
+        List<BarcodeHit> all = reader.read(image, ReadOptions.fast().findAll(true));
+        assertTrue(all.stream().anyMatch(hit -> hit.symbology() == Symbology.DATA_MATRIX && hit.text().equals(text)),
+                relative + " " + all);
+        List<BarcodeHit> hits = reader.read(image, ReadOptions.fast());
         assertEquals(1, hits.size(), relative);
-        assertEquals(Symbology.DATA_MATRIX, hits.get(0).symbology(), relative);
-        assertEquals(text, hits.get(0).text(), relative);
+        assertEquals(Symbology.EAN_13, hits.get(0).symbology(), relative);
+        assertEquals(label, hits.get(0).text(), relative);
     }
 }

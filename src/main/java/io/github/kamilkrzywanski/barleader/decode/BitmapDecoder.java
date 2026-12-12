@@ -97,7 +97,7 @@ public final class BitmapDecoder {
             return List.of();
         }
         return read(new GrayLuminanceSource(luma), toSource, attempt, rotationDegrees, confidence, symbologies, binary, findAll,
-                addOn, linearRows, null);
+                addOn, linearRows, null, false);
     }
 
     public static List<BarcodeHit> read(
@@ -125,7 +125,7 @@ public final class BitmapDecoder {
             boolean findAll,
             EanAddOn addOn
     ) {
-        return read(source, toSource, attempt, rotationDegrees, confidence, symbologies, binary, findAll, addOn, null, null);
+        return read(source, toSource, attempt, rotationDegrees, confidence, symbologies, binary, findAll, addOn, null, null, false);
     }
 
     /**
@@ -145,7 +145,30 @@ public final class BitmapDecoder {
             EanAddOn addOn,
             Consumer<List<Runnable>> runAll
     ) {
-        return read(source, toSource, attempt, rotationDegrees, confidence, symbologies, binary, findAll, addOn, null, runAll);
+        return read(source, toSource, attempt, rotationDegrees, confidence, symbologies, binary, findAll, addOn, null, runAll, false);
+    }
+
+    /**
+     * {@link #read(GrayLuminanceSource, PixelMap, String, int, double, Set, boolean, boolean, EanAddOn, Consumer)}
+     * with the EAN/UPC reader first when {@code retailFirst} and not {@code findAll}: the matrix
+     * detectors, PDF417 and the other row readers then run only when it reads nothing, and the attempt
+     * returns an EAN or UPC before a matrix symbol the same pixels hold. The other readers keep their order.
+     */
+    public static List<BarcodeHit> read(
+            GrayLuminanceSource source,
+            PixelMap toSource,
+            String attempt,
+            int rotationDegrees,
+            double confidence,
+            Set<Symbology> symbologies,
+            boolean binary,
+            boolean findAll,
+            EanAddOn addOn,
+            Consumer<List<Runnable>> runAll,
+            boolean retailFirst
+    ) {
+        return read(source, toSource, attempt, rotationDegrees, confidence, symbologies, binary, findAll, addOn, null, runAll,
+                retailFirst && !findAll);
     }
 
     private static List<BarcodeHit> read(
@@ -159,7 +182,8 @@ public final class BitmapDecoder {
             boolean findAll,
             EanAddOn addOn,
             boolean[] linearRows,
-            Consumer<List<Runnable>> runAll
+            Consumer<List<Runnable>> runAll,
+            boolean retailFirst
     ) {
         if ((!wantsOwned(symbologies) && !MatrixReader.wants(symbologies))
                 || source.getWidth() < 2
@@ -185,11 +209,18 @@ public final class BitmapDecoder {
         );
         if (runAll != null) {
             return sideBySide(byPriority, source, toSource, attempt, rotationDegrees, confidence, symbologies, binary, findAll,
-                    addOn, linearRows, runAll);
+                    addOn, linearRows, runAll, retailFirst);
         }
         // Without findAll one attempt returns one symbol, so the readers after the first hit do not run.
         if (!findAll) {
-            for (Supplier<List<BarcodeHit>> reader : byPriority) {
+            List<Supplier<List<BarcodeHit>>> order = byPriority;
+            if (retailFirst) {
+                order = new ArrayList<>(byPriority.size());
+                order.add(byPriority.get(3));
+                order.addAll(byPriority.subList(0, 3));
+                order.addAll(byPriority.subList(4, byPriority.size()));
+            }
+            for (Supplier<List<BarcodeHit>> reader : order) {
                 List<BarcodeHit> hits = reader.get();
                 if (!hits.isEmpty()) {
                     return List.of(hits.get(0));
@@ -223,7 +254,8 @@ public final class BitmapDecoder {
             boolean findAll,
             EanAddOn addOn,
             boolean[] linearRows,
-            Consumer<List<Runnable>> runAll
+            Consumer<List<Runnable>> runAll,
+            boolean retailFirst
     ) {
         BinaryBitmap rows = bitmap(source, binary).restrictRows(linearRows);
         List<Supplier<List<BarcodeHit>>> rowReaders = List.of(
@@ -238,9 +270,13 @@ public final class BitmapDecoder {
         List<List<BarcodeHit>> matrixRead = new ArrayList<>(3);
         List<List<BarcodeHit>> rowsRead = new ArrayList<>(rowReaders.size());
         java.util.concurrent.atomic.AtomicBoolean matrixFound = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean retailFound = new java.util.concurrent.atomic.AtomicBoolean();
         runAll.accept(List.of(
                 () -> {
                     for (Supplier<List<BarcodeHit>> reader : matrixReaders) {
+                        if (retailFirst && retailFound.get()) {
+                            return;
+                        }
                         List<BarcodeHit> hits = reader.get();
                         matrixRead.add(hits);
                         if (!findAll && !hits.isEmpty()) {
@@ -251,18 +287,27 @@ public final class BitmapDecoder {
                 },
                 () -> {
                     for (Supplier<List<BarcodeHit>> reader : rowReaders) {
-                        if (matrixFound.get()) {
+                        // with retailFirst the EAN/UPC reader, the first, runs whatever the matrix readers found
+                        if ((!retailFirst || !rowsRead.isEmpty()) && matrixFound.get()) {
                             return;
                         }
                         List<BarcodeHit> hits = reader.get();
                         rowsRead.add(hits);
                         if (!findAll && !hits.isEmpty()) {
+                            retailFound.set(rowsRead.size() == 1);
                             return;
                         }
                     }
                 }));
-        List<List<BarcodeHit>> read = new ArrayList<>(matrixRead);
-        read.addAll(rowsRead);
+        List<List<BarcodeHit>> read = new ArrayList<>();
+        if (retailFirst) {
+            read.addAll(rowsRead.subList(0, Math.min(1, rowsRead.size())));
+            read.addAll(matrixRead);
+            read.addAll(rowsRead.subList(Math.min(1, rowsRead.size()), rowsRead.size()));
+        } else {
+            read.addAll(matrixRead);
+            read.addAll(rowsRead);
+        }
         List<BarcodeHit> all = new ArrayList<>();
         for (List<BarcodeHit> hits : read) {
             if (!findAll && !hits.isEmpty()) {
