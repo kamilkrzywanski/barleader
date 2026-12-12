@@ -124,8 +124,8 @@ final class Scan {
             Symbology.UPC_E, Symbology.CODE_39, Symbology.CODE_93, Symbology.CODE_128, Symbology.ITF, Symbology.CODABAR);
     /** {@link BarStrips} of the image, found once for the readers and for {@link Code128Fit}. */
     private List<LinearBand.Crop> barStrips;
-    /** The profiles of {@link #barStrips} the fits share ({@link #stripBands}). */
-    private StripBands[] stripBands;
+    /** The profiles of {@link #barStrips} the fits share, each made when a fit first asks ({@link #stripBands}). */
+    private AtomicReferenceArray<StripBands> stripBands;
     /** The crops of {@link BarSegments}, found once ({@link #segments}). */
     private List<LinearBand.Crop> segments;
     /** The matrix of the 2D traces ({@link #trace}), and the image it is of. */
@@ -1402,19 +1402,26 @@ final class Scan {
     private List<LinearBand.Crop> barStrips(GrayU8 gray) {
         if (barStrips == null) {
             List<LinearBand.Crop> strips = BarStrips.find(gray, MAX_FIT_STRIPS, fanout);
-            StripBands[] bands = new StripBands[strips.size()];
-            for (int i = 0; i < bands.length; i++) {
-                bands[i] = new StripBands(strips.get(i).image());
-            }
-            stripBands = bands;
+            stripBands = new AtomicReferenceArray<>(strips.size());
             barStrips = strips;
         }
         return barStrips;
     }
 
-    /** The profiles of strip {@code index} of {@link #barStrips}, which both fits read. */
+    /**
+     * The profiles of strip {@code index} of {@link #barStrips}, which both fits read: made, and the
+     * strip sampled, by the first fit that asks, and the same for the other, even side by side.
+     */
     private StripBands stripBands(int index) {
-        return stripBands[index];
+        StripBands bands = stripBands.get(index);
+        if (bands == null) {
+            StripBands made = new StripBands(barStrips.get(index).image());
+            bands = stripBands.compareAndExchange(index, null, made);
+            if (bands == null) {
+                bands = made;
+            }
+        }
+        return bands;
     }
 
     /** How far, as a share of its length, a band read may lie from a read code's line to be that code. */

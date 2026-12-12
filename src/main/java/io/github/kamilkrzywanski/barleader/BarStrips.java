@@ -38,8 +38,9 @@ final class BarStrips {
     }
 
     /**
-     * {@link #find(GrayU8, int)} with the blocks measured in bands of block rows and the first
-     * strips sampled side by side on {@code fanout}: the same strips.
+     * {@link #find(GrayU8, int)} with the blocks measured in bands of block rows side by side on
+     * {@code fanout}: the same strips. Each samples its pixels when they are first asked for
+     * ({@link LinearBand.Crop#image()}); its size and map are known at once.
      */
     static List<LinearBand.Crop> find(GrayU8 gray, int limit, Fanout fanout) {
         int columns = gray.width / BLOCK;
@@ -106,20 +107,14 @@ final class BarStrips {
             }
         }
         regions.sort((a, b) -> Double.compare(b.weight, a.weight));
-        // The first strips side by side, and the next ones after them only while some were empty.
-        LinearBand.Crop[] first = new LinearBand.Crop[Math.min(limit, regions.size())];
-        List<Runnable> sampled = new ArrayList<>(first.length);
-        for (int k = 0; k < first.length; k++) {
-            int index = k;
-            sampled.add(() -> first[index] = strip(gray, regions.get(index)));
-        }
-        fanout.runAll(sampled);
+        // A region makes no strip only for its size, so the strips are known before any is sampled;
+        // each samples its pixels when a read first asks for them.
         List<LinearBand.Crop> strips = new ArrayList<>();
         for (int k = 0; k < regions.size(); k++) {
             if (strips.size() >= limit) {
                 break;
             }
-            LinearBand.Crop strip = k < first.length ? first[k] : strip(gray, regions.get(k));
+            LinearBand.Crop strip = strip(gray, regions.get(k));
             if (strip != null) {
                 strip.strength = regions.get(k).weight;
                 strips.add(strip);
@@ -211,13 +206,41 @@ final class BarStrips {
         double originX = alongMin * ux - acrossMin * uy;
         double originY = alongMin * uy + acrossMin * ux;
         PixelMap toSource = (x, y) -> new ImagePoint(originX + ux * x - uy * y, originY + uy * x + ux * y);
-        GrayU8 image = new GrayU8(width, height);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                image.set(x, y, LinearBand.bilinear(gray, originX + ux * x - uy * y, originY + uy * x + ux * y));
-            }
+        if (width < 1 || height < 1) {
+            // as GrayU8 refused such a strip when it was sampled at once
+            throw new IllegalArgumentException("image must be at least 1x1");
         }
         int degrees = (int) Math.round(Math.toDegrees(region.angle));
-        return new LinearBand.Crop(image, toSource, Math.floorMod(degrees, 360));
+        return new LinearBand.Crop(width, height, () -> sample(gray, width, height, originX, originY, ux, uy),
+                toSource, Math.floorMod(degrees, 360));
+    }
+
+    /** The pixels of a strip of {@link #strip}: its pixel (x, y) samples the frame where its map puts it. */
+    static GrayU8 sample(GrayU8 gray, int width, int height, double originX, double originY, double ux, double uy) {
+        GrayU8 image = new GrayU8(width, height);
+        byte[] out = image.data;
+        byte[] data = gray.data;
+        int start = gray.startIndex;
+        int stride = gray.stride;
+        int frameWidth = gray.width;
+        int frameHeight = gray.height;
+        // A strip pixel samples the frame at (originX + ux * x) - uy * y and (originY + uy * x) + ux * y,
+        // the sums of toSource in their order: the terms along x are the same for every row.
+        double[] alongX = new double[width];
+        double[] alongY = new double[width];
+        for (int x = 0; x < width; x++) {
+            alongX[x] = originX + ux * x;
+            alongY[x] = originY + uy * x;
+        }
+        for (int y = 0; y < height; y++) {
+            double acrossX = uy * y;
+            double acrossY = ux * y;
+            int row = y * width;
+            for (int x = 0; x < width; x++) {
+                out[row + x] = (byte) LinearBand.bilinear(data, start, stride, frameWidth, frameHeight,
+                        alongX[x] - acrossX, alongY[x] + acrossY);
+            }
+        }
+        return image;
     }
 }
