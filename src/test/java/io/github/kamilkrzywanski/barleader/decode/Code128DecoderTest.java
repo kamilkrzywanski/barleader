@@ -166,7 +166,7 @@ class Code128DecoderTest {
 
     /** The only requested format is Code 128, so ZXing's format set for this call is empty. */
     @Test
-    void readsARenderedSymbolOnTheScanPath() throws Exception {
+    void readsARenderedSymbolOnTheScanPath() {
         BitMatrix modules = new Code128Writer().encode("CODE-128", BarcodeFormat.CODE_128, 460, 140);
         EnumSet<Symbology> requested = EnumSet.of(Symbology.CODE_128);
         List<BarcodeHit> hits = BitmapDecoder.read(

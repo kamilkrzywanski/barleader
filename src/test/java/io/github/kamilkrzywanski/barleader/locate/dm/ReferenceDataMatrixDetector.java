@@ -23,7 +23,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Data Matrix localization ported from zxing-cpp 3.1.1 {@code DMDetector.cpp}
+ * {@link DataMatrixDetector} as it was before its edge walk read the array directly and its history
+ * was kept per thread: the reference {@link DataMatrixSameGridsTest} compares it with.
+ *
+ * <p>Data Matrix localization ported from zxing-cpp 3.1.1 {@code DMDetector.cpp}
  * ({@code DetectPure}, the edge-tracing {@code DetectNew} path, and the
  * white-rectangle {@code DetectOld} fallback).
  *
@@ -34,10 +37,6 @@ import java.util.List;
  * {@link LocalGrid} finds, so a symbol that does not lie flat still samples. When at
  * least one side is 42 modules or smaller, the symbol also gets the timing-pattern
  * lookup table.
- */
-/**
- * {@link DataMatrixDetector} as it was before its edge walk read the array directly and its history
- * was kept per thread: the reference {@link DataMatrixSameGridsTest} compares it with.
  */
 final class ReferenceDataMatrixDetector {
     private static final int MIN_SYMBOL_PIXELS = 16;
@@ -591,10 +590,6 @@ final class ReferenceDataMatrixDetector {
 
     /** Modules {@code [x0, x1) × [y0, y1)} and the transform that samples them, zxing-cpp's {@code ROI}. */
     private record Roi(int x0, int x1, int y0, int y1, Warp mod2Pix) {
-    }
-
-    static Grid sample(Bits image, int width, int height, Warp mod2Pix) {
-        return sample(image, width, height, List.of(new Roi(0, width, 0, height, mod2Pix)));
     }
 
     /** {@code SampleGrid} over regions of interest. */

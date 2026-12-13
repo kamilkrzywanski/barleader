@@ -75,7 +75,7 @@ class AztecDecoderTest {
      * count. The text is the UTF-8 payload. Layer counts are not asserted.
      */
     @Test
-    void readsTheOfficialUtf8WriterPayload() throws Exception {
+    void readsTheOfficialUtf8WriterPayload() {
         String text = "\u20ac 1 sample data.";
         for (int percent : new int[] {25, 100, 300, 500}) {
             assertEquals(text, ours(Encoder.encode(text, percent, 0, StandardCharsets.UTF_8)), "ecc " + percent);
@@ -88,14 +88,14 @@ class AztecDecoderTest {
      * Layer counts are not asserted.
      */
     @Test
-    void readsTheOfficialDefaultWriterPayload() throws Exception {
+    void readsTheOfficialDefaultWriterPayload() {
         String text = "In ut magna vel mauris malesuada";
         assertEquals(text, ours(Encoder.encode(text)));
     }
 
     /** Four border modules flipped. Both decoders must still return the payload. */
     @Test
-    void agreesWithZxingAfterFourBorderFlips() throws Exception {
+    void agreesWithZxingAfterFourBorderFlips() {
         for (int layers : new int[]{1, -1, 4, 5, 12}) {
             AztecCode code = Encoder.encode("A", 33, layers);
             BitMatrix matrix = code.getMatrix();
@@ -111,7 +111,7 @@ class AztecDecoderTest {
     }
 
     @Test
-    void rejectsADestroyedMatrix() throws Exception {
+    void rejectsADestroyedMatrix() {
         AztecCode code = Encoder.encode("AZTEC-FLAT");
         BitMatrix matrix = code.getMatrix();
         for (int y = 0; y < matrix.getHeight(); y++) {

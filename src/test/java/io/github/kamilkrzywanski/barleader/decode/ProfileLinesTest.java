@@ -10,6 +10,7 @@ import java.util.EnumSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProfileLinesTest {
@@ -146,7 +147,7 @@ class ProfileLinesTest {
             assertEquals(sampler.samples() - 1, sum, 0.01f, "cut " + cut);
             // 30 bars and 29 spaces of the symbol, and the white before and after it.
             assertEquals(61, sampler.runCount(), "cut " + cut);
-            assertTrue(!sampler.firstBlack());
+            assertFalse(sampler.firstBlack());
         }
     }
 }

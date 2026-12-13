@@ -1,6 +1,5 @@
 package io.github.kamilkrzywanski.barleader.image;
 
-import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import org.junit.jupiter.api.Test;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 

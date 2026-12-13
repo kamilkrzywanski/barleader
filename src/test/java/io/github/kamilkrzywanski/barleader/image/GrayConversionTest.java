@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * {@link GrayImages#convert} and {@link GrayImages#channels} read common rasters straight from the
+ * {@link GrayImages#convert} and {@link GrayImages#channels(BufferedImage)} read common rasters straight from the
  * array behind them instead of through {@code getRGB}. Both grays must stay byte for byte what the
  * per-pixel paths produced: the ladder gray from {@code getRGB}, and the ZXing luminance from
  * {@code BufferedImageLuminanceSource}; and the planes the brightest and darkest channel of
@@ -153,7 +153,7 @@ class GrayConversionTest {
 
     /** Bands of rows converted side by side give the same grays as the image in one band, the odd colour model included. */
     @Test
-    void bandsSideBySideConvertAsOneBand() throws Exception {
+    void bandsSideBySideConvertAsOneBand() {
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
         try {
             java.util.function.Consumer<java.util.List<Runnable>> runAll = tasks -> {
@@ -204,7 +204,7 @@ class GrayConversionTest {
     }
 
     /**
-     * The planes of {@link GrayImages#channels} from {@code getRGB} per pixel: the brightest and the
+     * The planes of {@link GrayImages#channels(BufferedImage)} from {@code getRGB} per pixel: the brightest and the
      * darkest channel, or null when fewer than 2% of the pixels spread their channels more than 40.
      */
     private static void assertSameChannels(BufferedImage image, String label) {

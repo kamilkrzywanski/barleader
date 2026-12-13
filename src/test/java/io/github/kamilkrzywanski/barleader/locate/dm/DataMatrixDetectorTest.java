@@ -68,7 +68,7 @@ class DataMatrixDetectorTest {
     }
 
     /** {@code columns} by {@code rows} Data Matrix symbols on a speckled page, every other one turned. */
-    private static GrayU8 page(java.util.Random random, int columns, int rows) throws Exception {
+    private static GrayU8 page(java.util.Random random, int columns, int rows) {
         int cell = 150;
         GrayU8 gray = new GrayU8(columns * cell + 40, rows * cell + 40);
         for (int i = 0; i < gray.data.length; i++) {

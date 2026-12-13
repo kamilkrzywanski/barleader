@@ -235,9 +235,7 @@ class Pdf417ScanningDecoderTest {
         boolean[][] out = new boolean[image.length][image[0].length + shift + 1];
         for (int y = 0; y < image.length; y++) {
             int dx = y / 3;
-            for (int x = 0; x < image[0].length; x++) {
-                out[y][x + dx] = image[y][x];
-            }
+            System.arraycopy(image[y], 0, out[y], dx, image[0].length);
         }
         return out;
     }

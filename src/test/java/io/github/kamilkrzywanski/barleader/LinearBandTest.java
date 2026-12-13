@@ -32,7 +32,7 @@ class LinearBandTest {
 
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void tiltedEanOnClutterIsReadFromTheBand() throws Exception {
+    void tiltedEanOnClutterIsReadFromTheBand() {
         Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
         hints.put(EncodeHintType.MARGIN, 2);
         // Width 180 at 36° with a 28 px plate is the cell the angle ladder misses.

@@ -26,7 +26,7 @@ class SourceCheckTest {
     }
 
     /** The outline of the symbol in {@link #symbol}: its first row from guard to guard, then its last row back. */
-    private static double[] outline(GrayU8 image) {
+    private static double[] outline() {
         int bars = new EAN13Writer().encode(TEXT, BarcodeFormat.EAN_13, 1, 1).getWidth();
         // The writer's row holds the quiet zones too: the 95 modules lie in its middle.
         double left = 40 + (bars - 95) / 2.0 * 3;
@@ -36,7 +36,7 @@ class SourceCheckTest {
     @Test
     void linesOfTheFrameThatReadAnotherTextContradictARead() {
         GrayU8 image = symbol();
-        double[] outline = outline(image);
+        double[] outline = outline();
         assertFalse(SourceCheck.contradicted(image, outline, TEXT));
         // The frame shows 5901234123457 on every line: a read of another text there is contradicted.
         assertTrue(SourceCheck.contradicted(image, outline, "4006381333931"));
@@ -54,7 +54,7 @@ class SourceCheckTest {
     @Test
     void thePixelsFollowTheModulesOfTheTextTheyShow() {
         GrayU8 image = symbol();
-        double[] outline = outline(image);
+        double[] outline = outline();
         assertTrue(SourceCheck.agrees(image, outline, TEXT));
         assertFalse(SourceCheck.agrees(image, outline, "4006381333931"));
         double[] turned = {outline[4], outline[5], outline[6], outline[7], outline[0], outline[1], outline[2], outline[3]};
@@ -74,7 +74,7 @@ class SourceCheckTest {
         java.util.Arrays.fill(flat.data, (byte) 180);
         assertFalse(SourceCheck.contradicted(flat, new double[]{60, 40, 340, 40, 340, 120, 60, 120}, TEXT));
         GrayU8 image = symbol();
-        double[] outline = outline(image);
+        double[] outline = outline();
         double[] half = {outline[0], outline[1], outline[0] + 150, outline[3], outline[0] + 150, outline[5], outline[6], outline[7]};
         assertFalse(SourceCheck.contradicted(image, half, "4006381333931"));
     }

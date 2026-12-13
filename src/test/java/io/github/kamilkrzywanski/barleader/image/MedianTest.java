@@ -7,7 +7,7 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
-/** {@link GrayImages#median3} against the plain definition: sort the nine clamped neighbours, take the fifth. */
+/** {@link GrayImages#median3(GrayU8)} against the plain definition: sort the nine clamped neighbours, take the fifth. */
 class MedianTest {
     @Test
     void matchesSortingTheNineNeighbours() {

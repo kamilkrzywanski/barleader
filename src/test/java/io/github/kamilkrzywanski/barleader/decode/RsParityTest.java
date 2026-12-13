@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class RsParityTest {
     @Test
-    void correctsTheOfficialPdf417Vector() throws Exception {
+    void correctsTheOfficialPdf417Vector() {
         int ecc = PDF417_WITH_EC.length - PDF417_DATA.length;
         assertArrayEquals(PDF417_DATA, Arrays.copyOf(PDF417_WITH_EC, PDF417_DATA.length));
         int[] clean = PDF417_WITH_EC.clone();

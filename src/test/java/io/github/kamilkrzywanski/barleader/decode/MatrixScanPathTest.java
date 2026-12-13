@@ -120,7 +120,7 @@ class MatrixScanPathTest {
         }
     }
 
-    private static void assertMatrix(BitMatrix modules, Symbology symbology, String text) throws Exception {
+    private static void assertMatrix(BitMatrix modules, Symbology symbology, String text) {
         EnumSet<Symbology> requested = EnumSet.of(symbology);
         List<BarcodeHit> hits = BitmapDecoder.read(
                 ZxingLuminance.of(MatrixToImageWriter.toBufferedImage(modules)),

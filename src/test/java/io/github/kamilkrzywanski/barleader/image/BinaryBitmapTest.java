@@ -107,7 +107,7 @@ class BinaryBitmapTest {
      * are and are not multiples of a block.
      */
     @Test
-    void hybridMatrixInBandsIsTheSameMatrix() throws Exception {
+    void hybridMatrixInBandsIsTheSameMatrix() {
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
         try {
             java.util.function.Consumer<java.util.List<Runnable>> runAll = tasks -> {

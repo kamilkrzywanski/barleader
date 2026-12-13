@@ -97,7 +97,7 @@ class DataMatrixSameGridsTest {
     }
 
     @Test
-    void synthesizedSymbolsAtAnglesAndScales() throws Exception {
+    void synthesizedSymbolsAtAnglesAndScales() {
         Random random = new Random(29);
         int symbols = 0;
         for (int k = 0; k < 40; k++) {
