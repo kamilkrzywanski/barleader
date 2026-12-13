@@ -136,27 +136,23 @@ final class Pdf417ScanningDecoder {
         }
         int minWidth = minCodewordWidth(points);
         int maxWidth = maxCodewordWidth(points);
-        Column left = null;
-        Column right = null;
+        Column left = points[4] == null ? null : indicator(image, box, points[4], true, minWidth, maxWidth);
+        Column right = points[6] == null ? null : indicator(image, box, points[6], false, minWidth, maxWidth);
         Detection detection = new Detection();
-        for (int pass = 0; pass < 2; pass++) {
-            if (points[4] != null) {
-                left = indicator(image, box, points[4], true, minWidth, maxWidth);
-            }
-            if (points[6] != null) {
-                right = indicator(image, box, points[6], false, minWidth, maxWidth);
-            }
+        if (!detection.merge(left, right)) {
+            return null;
+        }
+        BoundingBox merged = detection.box;
+        if (merged != null && (merged.minY < box.minY || merged.maxY > box.maxY)) {
+            // The row indicators reach past the box: read them once more in the box they span.
+            box = merged;
+            left = points[4] == null ? null : indicator(image, box, points[4], true, minWidth, maxWidth);
+            right = points[6] == null ? null : indicator(image, box, points[6], false, minWidth, maxWidth);
             if (!detection.merge(left, right)) {
                 return null;
             }
-            BoundingBox merged = detection.box;
-            if (pass == 0 && merged != null && (merged.minY < box.minY || merged.maxY > box.maxY)) {
-                box = merged;
-            } else {
-                detection.box = box;
-                break;
-            }
         }
+        detection.box = box;
         int lastColumn = detection.meta.columns + 1;
         detection.columns[0] = left;
         detection.columns[lastColumn] = right;
