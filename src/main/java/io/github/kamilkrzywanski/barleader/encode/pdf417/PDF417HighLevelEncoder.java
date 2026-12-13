@@ -163,7 +163,7 @@ final class PDF417HighLevelEncoder {
         }
 
         if (encoding == null && !autoECI) {
-            checkCharset(msg, 255, "Consider specifying EncodeHintType.PDF417_AUTO_ECI and/or EncodeTypeHint.CHARACTER_SET");
+            checkLatin1(msg);
         }
 
         //the codewords 0..928 are encoded as Unicode characters
@@ -226,14 +226,14 @@ final class PDF417HighLevelEncoder {
                         if (autoECI) {
                             encodeMultiECIBinary(input, p, 1, TEXT_COMPACTION, sb);
                         } else {
-                            encodeBinary(bytes, 0, 1, TEXT_COMPACTION, sb);
+                            encodeBinary(bytes, 1, TEXT_COMPACTION, sb);
                         }
                     } else {
                         //Mode latch performed by encodeBinary()
                         if (autoECI) {
                             encodeMultiECIBinary(input, p, p + b, encodingMode, sb);
                         } else {
-                            encodeBinary(bytes, 0, bytes.length, encodingMode, sb);
+                            encodeBinary(bytes, bytes.length, encodingMode, sb);
                         }
                         encodingMode = BYTE_COMPACTION;
                         textSubMode = SUBMODE_ALPHA; //Reset after latch
@@ -247,18 +247,17 @@ final class PDF417HighLevelEncoder {
     }
 
     /**
-     * Check if input is only made of characters between 0 and the upper limit
+     * Check if input is only made of characters between 0 and 255, which the default encoding holds.
      *
-     * @param input        the input
-     * @param max          the upper limit for charset
-     * @param errorMessage the message to explain the error
+     * @param input the input
      * @throws IllegalArgumentException exception highlighting the offending character and a suggestion to avoid the error
      */
-    private static void checkCharset(String input, int max, String errorMessage) {
+    private static void checkLatin1(String input) {
         for (int i = 0; i < input.length(); i++) {
-            if (input.charAt(i) > max) {
+            if (input.charAt(i) > 255) {
                 throw new IllegalArgumentException("Non-encodable character detected: " + input.charAt(i) + " (Unicode: " +
-                        (int) input.charAt(i) + ") at position #" + i + " - " + errorMessage);
+                        (int) input.charAt(i) + ") at position #" + i
+                        + " - Consider specifying EncodeHintType.PDF417_AUTO_ECI and/or EncodeTypeHint.CHARACTER_SET");
             }
         }
     }
@@ -428,7 +427,7 @@ final class PDF417HighLevelEncoder {
             } else {
                 //encode the segment
                 encodeBinary(subBytes(input, localStart, localEnd),
-                        0, localCount, localStart == startpos ? startmode : BYTE_COMPACTION, sb);
+                        localCount, localStart == startpos ? startmode : BYTE_COMPACTION, sb);
                 localStart = localEnd;
             }
         }
@@ -448,14 +447,12 @@ final class PDF417HighLevelEncoder {
      * chapter 4.4.3. The Unicode characters will be converted to binary using the cp437
      * codepage.
      *
-     * @param bytes     the message converted to a byte array
-     * @param startpos  the start position within the message
+     * @param bytes     the message converted to a byte array, from its first byte
      * @param count     the number of bytes to encode
      * @param startmode the mode from which this method starts
      * @param sb        receives the encoded codewords
      */
     private static void encodeBinary(byte[] bytes,
-                                     int startpos,
                                      int count,
                                      int startmode,
                                      StringBuilder sb) {
@@ -469,11 +466,11 @@ final class PDF417HighLevelEncoder {
             }
         }
 
-        int idx = startpos;
+        int idx = 0;
         // Encode sixpacks
         if (count >= 6) {
             char[] chars = new char[5];
-            while ((startpos + count - idx) >= 6) {
+            while ((count - idx) >= 6) {
                 long t = 0;
                 for (int i = 0; i < 6; i++) {
                     t <<= 8;
@@ -490,7 +487,7 @@ final class PDF417HighLevelEncoder {
             }
         }
         //Encode rest (remaining n<5 bytes if any)
-        for (int i = idx; i < startpos + count; i++) {
+        for (int i = idx; i < count; i++) {
             int ch = bytes[i] & 0xff;
             sb.append((char) ch);
         }
