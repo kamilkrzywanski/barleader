@@ -40,7 +40,6 @@ public final class RegionLocalizer {
             GrayU8 gray,
             PixelMap toSource,
             Set<Symbology> wanted,
-            boolean fiducials,
             boolean quadrilaterals,
             Sink sink
     ) {

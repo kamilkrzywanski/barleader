@@ -613,7 +613,7 @@ final class Scan {
                     index++;
                 }
             }
-            locate(gray, false, true);
+            locate(gray, true);
         }
         if ((hits.isEmpty() || options.findAll()) && !stop()) {
             GrayU8 inverted = GrayImages.invert(gray);
@@ -698,7 +698,7 @@ final class Scan {
                 }
             }
         }));
-        steps.add(logging(() -> locate(gray, false, true)));
+        steps.add(logging(() -> locate(gray, true)));
         tailCounts = new java.util.concurrent.atomic.AtomicIntegerArray(steps.size());
         for (int i = 0; i < steps.size(); i++) {
             tailCounts.set(i, -1);
@@ -2550,11 +2550,11 @@ final class Scan {
         return mapped;
     }
 
-    private void locate(GrayU8 gray, boolean fiducials, boolean quadrilaterals) {
+    private void locate(GrayU8 gray, boolean quadrilaterals) {
         if (stop()) {
             return;
         }
-        localizer.localize(gray, PixelMap.IDENTITY, symbologies, fiducials, quadrilaterals, new RegionLocalizer.Sink() {
+        localizer.localize(gray, PixelMap.IDENTITY, symbologies, quadrilaterals, new RegionLocalizer.Sink() {
             @Override
             public boolean open() {
                 return !stop();
@@ -2613,18 +2613,6 @@ final class Scan {
      * One decode that does not touch the attempt counter. {@code null} means the image is
      * too small to be an attempt, matching {@link #tryGray}.
      */
-    private List<BarcodeHit> readImage(
-            GrayU8 image,
-            PixelMap toSource,
-            String attempt,
-            int degrees,
-            boolean globalBinarizer,
-            double confidence,
-            boolean multi
-    ) {
-        return readImage(image, toSource, attempt, degrees, globalBinarizer, symbologies, confidence, multi);
-    }
-
     private List<BarcodeHit> readImage(
             GrayU8 image,
             PixelMap toSource,

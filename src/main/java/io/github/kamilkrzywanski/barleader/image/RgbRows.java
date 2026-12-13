@@ -27,7 +27,6 @@ final class RgbRows {
     private final int width;
     private final Layout layout;
     private final int[] grayToArgb;
-    private int[] intRow;
     private byte[] byteRow;
 
     RgbRows(BufferedImage image) {

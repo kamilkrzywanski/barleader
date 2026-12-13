@@ -29,7 +29,6 @@ public final class FourStateReader {
     private static final int FULL = 3;
     private static final int ASCENDER = 2;
     private static final int DESCENDER = 1;
-    private static final int TRACKER = 0;
     /** RM4SCC characters in the order of their value, row of the top half times six plus its bottom half. */
     private static final String ROYAL = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     /** The six 2-of-4 halves of an RM4SCC character, the first bar the highest bit. */
