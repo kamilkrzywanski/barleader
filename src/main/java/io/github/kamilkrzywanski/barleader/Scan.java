@@ -144,7 +144,10 @@ final class Scan {
     private volatile List<double[]> linearRegions;
     /** The attempts of the step this thread runs as a job of aggressive mode's own steps ({@link #readTailSideBySide}), or null. */
     private final ThreadLocal<StepLog> logged = new ThreadLocal<>();
-    /** Set once those steps are taken no further: a step still running then makes no more attempts. */
+    /**
+     * Set once those steps are taken no further: a step still running then makes no more attempts.
+     * Only the calling thread writes it, as it checks and replays the steps in order; the jobs read it.
+     */
     private volatile boolean tailStopped;
     /** How many attempts each of those steps logged once it finished, -1 before; and how many were left when they started. */
     private java.util.concurrent.atomic.AtomicIntegerArray tailCounts;
@@ -3231,7 +3234,10 @@ final class Scan {
         }
     }
 
-    /** What the jobs of {@link #readMissed} can skip: the traces once no attempt is left, deblurring when none was. */
+    /**
+     * What the jobs of {@link #readMissed} can skip: the traces once no attempt is left, deblurring when none was.
+     * Only the calling thread writes it, as it takes the results of the jobs in order; the jobs read it.
+     */
     private volatile int missedOff;
     private static final int OFF_TRACES = 1;
     private static final int OFF_DEBLUR = 2;
