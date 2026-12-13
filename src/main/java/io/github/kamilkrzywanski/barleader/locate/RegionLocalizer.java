@@ -40,7 +40,6 @@ public final class RegionLocalizer {
             GrayU8 gray,
             PixelMap toSource,
             Set<Symbology> wanted,
-            boolean quadrilaterals,
             Sink sink
     ) {
         GrayU8 work = gray;
@@ -54,7 +53,7 @@ public final class RegionLocalizer {
                 workToSource = smaller.toSource().before(toSource);
             }
         }
-        if (sink.open() && quadrilaterals) {
+        if (sink.open()) {
             detectQuads(work, workToSource, wanted, sink);
         }
     }

@@ -25,7 +25,7 @@ class RegionLocalizerTest {
                 .orElseThrow();
         GrayU8 gray = GrayImages.from(sample.image());
         List<BarcodeHit> hits = new ArrayList<>();
-        new RegionLocalizer().localize(gray, PixelMap.IDENTITY, Symbology.defaults(), true, new RegionLocalizer.Sink() {
+        new RegionLocalizer().localize(gray, PixelMap.IDENTITY, Symbology.defaults(), new RegionLocalizer.Sink() {
             @Override
             public boolean open() {
                 return hits.stream().noneMatch(hit -> "DM-SKEW".equals(hit.text()));

@@ -616,7 +616,7 @@ final class Scan {
                     index++;
                 }
             }
-            locate(gray, true);
+            locate(gray);
         }
         if ((hits.isEmpty() || options.findAll()) && !stop()) {
             GrayU8 inverted = GrayImages.invert(gray);
@@ -701,7 +701,7 @@ final class Scan {
                 }
             }
         }));
-        steps.add(logging(() -> locate(gray, true)));
+        steps.add(logging(() -> locate(gray)));
         tailCounts = new java.util.concurrent.atomic.AtomicIntegerArray(steps.size());
         for (int i = 0; i < steps.size(); i++) {
             tailCounts.set(i, -1);
@@ -2550,11 +2550,11 @@ final class Scan {
         return mapped;
     }
 
-    private void locate(GrayU8 gray, boolean quadrilaterals) {
+    private void locate(GrayU8 gray) {
         if (stop()) {
             return;
         }
-        localizer.localize(gray, PixelMap.IDENTITY, symbologies, quadrilaterals, new RegionLocalizer.Sink() {
+        localizer.localize(gray, PixelMap.IDENTITY, symbologies, new RegionLocalizer.Sink() {
             @Override
             public boolean open() {
                 return !stop();
