@@ -110,13 +110,13 @@ final class BarStrips {
         // A region makes no strip only for its size, so the strips are known before any is sampled;
         // each samples its pixels when a read first asks for them.
         List<LinearBand.Crop> strips = new ArrayList<>();
-        for (int k = 0; k < regions.size(); k++) {
+        for (Region region : regions) {
             if (strips.size() >= limit) {
                 break;
             }
-            LinearBand.Crop strip = strip(gray, regions.get(k));
+            LinearBand.Crop strip = strip(gray, region);
             if (strip != null) {
-                strip.strength = regions.get(k).weight;
+                strip.strength = region.weight;
                 strips.add(strip);
             }
         }

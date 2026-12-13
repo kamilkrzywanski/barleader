@@ -7,6 +7,7 @@ package io.github.kamilkrzywanski.barleader.retail;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -331,7 +332,7 @@ final class RunWindows {
     }
 
     private static void finish(Reads out) {
-        out.symbols.sort((a, b) -> Double.compare(a.left(), b.left()));
+        out.symbols.sort(Comparator.comparingDouble(Read::left));
         if (out.symbols.size() > MAX_SYMBOLS) {
             out.symbols = new ArrayList<>(out.symbols.subList(0, MAX_SYMBOLS));
         }

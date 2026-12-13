@@ -423,7 +423,7 @@ final class AztecDecoder {
                     text.append(decode(position, end, encodings.get(i)[0]));
                 }
             }
-            return text.length() == 0 ? null : text.toString();
+            return text.isEmpty() ? null : text.toString();
         }
 
         private String decode(int from, int to, int eci) {

@@ -675,10 +675,9 @@ final class DataBarDecoder {
 
         @Override
         public boolean equals(Object other) {
-            if (!(other instanceof Character)) {
+            if (!(other instanceof Character that)) {
                 return false;
             }
-            Character that = (Character) other;
             return value == that.value && checksum == that.checksum;
         }
 
@@ -710,10 +709,9 @@ final class DataBarDecoder {
 
         @Override
         public boolean equals(Object other) {
-            if (!(other instanceof Pair)) {
+            if (!(other instanceof Pair that)) {
                 return false;
             }
-            Pair that = (Pair) other;
             return finder == that.finder && left.equals(that.left) && right.equals(that.right);
         }
 

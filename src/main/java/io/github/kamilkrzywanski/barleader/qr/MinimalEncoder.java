@@ -17,23 +17,23 @@ import java.util.List;
  * Encodes a text in the fewest bits: segments of several modes, and ECI switches where the text needs
  * several character sets.
  *
- * Algorithm:
+ * <p>Algorithm:
  *
- * The eleventh commandment was "Thou Shalt Compute" or "Thou Shalt Not Compute" - I forget which (Alan Perilis).
+ * <p>The eleventh commandment was "Thou Shalt Compute" or "Thou Shalt Not Compute" - I forget which (Alan Perilis).
  *
- * This implementation computes. As an alternative, the QR-Code specification suggests heuristics like this one:
+ * <p>This implementation computes. As an alternative, the QR-Code specification suggests heuristics like this one:
  *
- * If initial input data is in the exclusive subset of the Alphanumeric character set AND if there are less than
+ * <p>If initial input data is in the exclusive subset of the Alphanumeric character set AND if there are less than
  * [6,7,8] characters followed by data from the remainder of the 8-bit byte character set, THEN select the 8-
  * bit byte mode ELSE select Alphanumeric mode;
  *
- * This is probably right for 99.99% of cases but there is at least this one counter example: The string "AAAAAAa"
+ * <p>This is probably right for 99.99% of cases but there is at least this one counter example: The string "AAAAAAa"
  * encodes 2 bits smaller as ALPHANUMERIC(AAAAAA), BYTE(a) than by encoding it as BYTE(AAAAAAa).
  * Perhaps that is the only counter example but without having proof, it remains unclear.
  *
- * ECI switching:
+ * <p>ECI switching:
  *
- * In multi language content the algorithm selects the most compact representation using ECI modes.
+ * <p>In multi language content the algorithm selects the most compact representation using ECI modes.
  * For example the most compact representation of the string "\u0150\u015C" (O-double-acute, S-circumflex) is
  * ECI(UTF-8), BYTE(\u0150\u015C) while prepending one or more times the same leading character as in
  * "\u0150\u0150\u015C", the most compact representation uses two ECIs so that the string is encoded as
@@ -140,15 +140,11 @@ final class MinimalEncoder {
     }
 
     static QrVersion getVersion(VersionSize versionSize) {
-        switch (versionSize) {
-            case SMALL:
-                return QrVersion.of(9);
-            case MEDIUM:
-                return QrVersion.of(26);
-            case LARGE:
-            default:
-                return QrVersion.of(40);
-        }
+        return switch (versionSize) {
+            case SMALL -> QrVersion.of(9);
+            case MEDIUM -> QrVersion.of(26);
+            case LARGE -> QrVersion.of(40);
+        };
     }
 
     static boolean isNumeric(char c) {
@@ -164,33 +160,28 @@ final class MinimalEncoder {
     }
 
     boolean canEncode(QrMode mode, char c) {
-        switch (mode) {
-            case KANJI: return isDoubleByteKanji(c);
-            case ALPHANUMERIC: return isAlphanumeric(c);
-            case NUMERIC: return isNumeric(c);
-            case BYTE: return true; // any character can be encoded as byte(s). Up to the caller to manage splitting into
-                                                            // multiple bytes when String.getBytes(Charset) return more than one byte.
-            default:
-                return false;
-        }
+        return switch (mode) {
+            case KANJI -> isDoubleByteKanji(c);
+            case ALPHANUMERIC -> isAlphanumeric(c);
+            case NUMERIC -> isNumeric(c);
+            // Any character can be encoded as bytes. Up to the caller to manage splitting into
+            // multiple bytes when String.getBytes(Charset) returns more than one byte.
+            case BYTE -> true;
+            default -> false;
+        };
     }
 
     static int getCompactedOrdinal(QrMode mode) {
         if (mode == null) {
             return 0;
         }
-        switch (mode) {
-            case KANJI:
-                return 0;
-            case ALPHANUMERIC:
-                return 1;
-            case NUMERIC:
-                return 2;
-            case BYTE:
-                return 3;
-            default:
-                throw new IllegalStateException("Illegal mode " + mode);
-        }
+        return switch (mode) {
+            case KANJI -> 0;
+            case ALPHANUMERIC -> 1;
+            case NUMERIC -> 2;
+            case BYTE -> 3;
+            default -> throw new IllegalStateException("Illegal mode " + mode);
+        };
     }
 
     void addEdge(Edge[][][] edges, int position, Edge edge) {
@@ -484,19 +475,18 @@ final class MinimalEncoder {
             int lowerLimit;
             int upperLimit;
             switch (getVersionSize(version)) {
-                case SMALL:
+                case SMALL -> {
                     lowerLimit = 1;
                     upperLimit = 9;
-                    break;
-                case MEDIUM:
+                }
+                case MEDIUM -> {
                     lowerLimit = 10;
                     upperLimit = 26;
-                    break;
-                case LARGE:
-                default:
+                }
+                default -> {
                     lowerLimit = 27;
                     upperLimit = 40;
-                    break;
+                }
             }
             int size = getSize(version);
             // increase version if needed

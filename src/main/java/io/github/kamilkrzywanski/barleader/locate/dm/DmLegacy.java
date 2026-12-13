@@ -38,7 +38,7 @@ final class DmLegacy {
                 edge(image, points, 1, 3),
                 edge(image, points, 2, 3)
         };
-        java.util.Arrays.sort(edges, (left, right) -> Integer.compare(left.transitions, right.transitions));
+        java.util.Arrays.sort(edges, java.util.Comparator.comparingInt(edge -> edge.transitions));
         Edge sideOne = edges[0];
         Edge sideTwo = edges[1];
         // At most two corruptions inside the solid L. A noisier pair is not this locator.

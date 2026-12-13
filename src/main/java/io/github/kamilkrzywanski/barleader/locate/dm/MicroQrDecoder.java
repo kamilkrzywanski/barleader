@@ -365,10 +365,7 @@ final class MicroQrDecoder {
             }
             count -= 2;
         }
-        if (count == 1 && !appendAlpha(text, bits.read(6))) {
-            return false;
-        }
-        return true;
+        return count != 1 || appendAlpha(text, bits.read(6));
     }
 
     private static boolean appendAlpha(StringBuilder text, int index) {

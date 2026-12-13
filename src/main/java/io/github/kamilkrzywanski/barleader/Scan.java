@@ -1872,9 +1872,6 @@ final class Scan {
                     0.70,
                     false
             );
-            if (stop()) {
-                return;
-            }
         }
     }
 

@@ -8,6 +8,7 @@ import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -437,7 +438,7 @@ public final class EanFit {
         for (int i = 0; i < order.length; i++) {
             order[i] = i;
         }
-        Arrays.sort(order, (i, j) -> Double.compare(values[i], values[j]));
+        Arrays.sort(order, Comparator.comparingDouble(i -> values[i]));
         int[] out = new int[Math.min(count, order.length)];
         for (int i = 0; i < out.length; i++) {
             out[i] = order[i];

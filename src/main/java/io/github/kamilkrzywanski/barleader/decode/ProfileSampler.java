@@ -31,7 +31,7 @@ final class ProfileSampler {
     private float[] blurred = new float[0];
     private float[] next = new float[0];
     private float[] widths = new float[0];
-    private float[][] envelope = new float[4][0];
+    private final float[][] envelope = new float[4][0];
     private int[] extremaAt = new int[0];
     private float[] extrema = new float[0];
     private float[] edges = new float[64];
