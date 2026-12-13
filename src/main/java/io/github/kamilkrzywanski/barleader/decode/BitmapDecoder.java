@@ -1031,7 +1031,6 @@ public final class BitmapDecoder {
     private static boolean separatedEanRows(BinaryBitmap image, String text, int scale) {
         int count = 0;
         int first = -1;
-        int last = -1;
         for (int y = 0; y < image.getHeight(); y++) {
             int[] runs = image.runs(y, false, scale);
             if (runs == null) {
@@ -1044,8 +1043,7 @@ public final class BitmapDecoder {
             if (first < 0) {
                 first = y;
             }
-            last = y;
-            if (count >= 4 || last - first >= 8) {
+            if (count >= 4 || y - first >= 8) {
                 return true;
             }
         }

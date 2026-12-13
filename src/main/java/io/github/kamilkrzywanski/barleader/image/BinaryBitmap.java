@@ -322,7 +322,7 @@ public final class BinaryBitmap {
             runs[count++] = position - previous;
             previous = position;
         }
-        runs[count++] = Math.max(1, width * scale - previous);
+        runs[count] = Math.max(1, width * scale - previous);
         return runs;
     }
 
