@@ -461,7 +461,7 @@ final class DmDecoder {
     static Decoded decodeStreamContent(byte[] raw) {
         try {
             Decoded decoded = parse(raw);
-            if (decoded == null || decoded.text() == null || decoded.text().isEmpty()) {
+            if (decoded.text() == null || decoded.text().isEmpty()) {
                 return null;
             }
             return decoded;
@@ -518,9 +518,8 @@ final class DmDecoder {
                         int value = oneByte - 130;
                         content.appendByte('0' + value / 10);
                         content.appendByte('0' + value % 10);
-                    } else if (oneByte == 254 && bits.available() == 0) {
-                        // Encoders that unlatch to ASCII with the final codeword.
-                    } else if (oneByte >= 242) {
+                    } else if (oneByte != 254 || bits.available() != 0) {
+                        // 242 to 255. A final 254 passes: encoders that unlatch to ASCII with the last codeword.
                         fail();
                     }
                 }

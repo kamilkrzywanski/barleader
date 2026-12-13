@@ -30,7 +30,6 @@ final class CodabarScanner {
     }
 
     private static Found scan(BinaryBitmap image) {
-        int width = image.getWidth();
         int height = image.getHeight();
         int rowStep = Math.max(1, height >> 8);
         int middle = height / 2;

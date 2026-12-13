@@ -392,8 +392,7 @@ public final class QrDetector {
         }
         int moduleSize = (int) (top.dim == left.dim ? (top.ms + left.ms) / 2.0 : best.ms) + 1;
         P bottomRight = new P(-1, -1);
-        double offsetX = 3;
-        double offsetY = 3;
+        double cornerOffset = 3;
         boolean bottomRightFound = false;
         Line blOuter = traceLine(image, fp.bl, fp.tl, 2);
         Line blInner = traceLine(image, fp.bl, fp.tl, 3);
@@ -418,10 +417,9 @@ public final class QrDetector {
         if (!image.isIn(bottomRight)
                 || QrConcentric.fitSquare(image, fp.bl.x, fp.bl.y, (int) fp.bl.size, 2, false) == null) {
             bottomRight = new P(fp.tr.x - fp.tl.x + fp.bl.x, fp.tr.y - fp.tl.y + fp.bl.y);
-            offsetX = 0;
-            offsetY = 0;
+            cornerOffset = 0;
         }
-        Warp warp = mod2Pix(dimension, offsetX, offsetY, fp.tl, fp.tr, bottomRight, fp.bl);
+        Warp warp = mod2Pix(dimension, cornerOffset, cornerOffset, fp.tl, fp.tr, bottomRight, fp.bl);
         List<Grid> grids = new ArrayList<>(2);
         if (dimension >= 45) {
             QrVersion version = readVersion(image, dimension, warp);
@@ -434,7 +432,7 @@ public final class QrDetector {
             }
             if (version.dimension() != dimension) {
                 dimension = version.dimension();
-                warp = mod2Pix(dimension, offsetX, offsetY, fp.tl, fp.tr, bottomRight, fp.bl);
+                warp = mod2Pix(dimension, cornerOffset, cornerOffset, fp.tl, fp.tr, bottomRight, fp.bl);
             }
             Grid aligned = sampleAligned(image, dimension, moduleSize, warp, version, fp);
             if (aligned != null) {
@@ -449,7 +447,7 @@ public final class QrDetector {
         int finalDimension = dimension;
         Warp finalWarp = warp;
         later.add(() -> sampleRefined(image, finalDimension, finalWarp));
-        boolean offset = offsetX != 0 || offsetY != 0;
+        boolean offset = cornerOffset != 0;
         boolean lowResolution = !(blOuter.highRes() && blInner.highRes() && trOuter.highRes() && trInner.highRes());
         if (!bottomRightFound && ((dimension == 21 && offset) || (tilt(fp) < 1.1 && lowResolution))) {
             P extrapolated = new P(fp.tr.x - fp.tl.x + fp.bl.x, fp.tr.y - fp.tl.y + fp.bl.y);

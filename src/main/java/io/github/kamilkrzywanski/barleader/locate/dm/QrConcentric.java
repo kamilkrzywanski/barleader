@@ -51,28 +51,25 @@ final class QrConcentric {
         int range = width * 2;
         int minSpread = image.width;
         int maxSpread = 0;
-        int maxError = 0;
         for (int[] direction : new int[][]{{0, 1}, {1, 0}}) {
             cursor.dx = direction[0];
             cursor.dy = direction[1];
             int spread = QrCursor.checkSymmetric(cursor, range, true);
-            if (spread != 0) {
-                minSpread = Math.min(minSpread, spread);
-                maxSpread = Math.max(maxSpread, spread);
-            } else if (--maxError < 0) {
+            if (spread == 0) {
                 return null;
             }
+            minSpread = Math.min(minSpread, spread);
+            maxSpread = Math.max(maxSpread, spread);
         }
         for (int[] direction : new int[][]{{1, 1}, {1, -1}}) {
             cursor.dx = direction[0];
             cursor.dy = direction[1];
             int spread = QrCursor.checkSymmetric(cursor, range, false);
-            if (spread != 0) {
-                minSpread = Math.min(minSpread, spread);
-                maxSpread = Math.max(maxSpread, spread);
-            } else if (--maxError < 0) {
+            if (spread == 0) {
                 return null;
             }
+            minSpread = Math.min(minSpread, spread);
+            maxSpread = Math.max(maxSpread, spread);
         }
         if (maxSpread > 5 * minSpread) {
             return null;

@@ -367,7 +367,7 @@ public final class AztecDetector {
                 dst[i] = found != null ? found : mod2Pix.apply(src[i]);
             }
             mod2Pix = Warp.between(src, dst);
-            if (mod2Pix == null || !mod2Pix.valid()) {
+            if (!mod2Pix.valid()) {
                 return null;
             }
         }

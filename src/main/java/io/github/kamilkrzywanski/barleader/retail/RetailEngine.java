@@ -443,7 +443,7 @@ public final class RetailEngine {
         boolean multiple = multiple(seen);
         int cap = multiple ? 192 : confident ? 10 : strong ? 16 : MAX_PATHS;
         for (Candidate c : all) {
-            c.limit = !multiple && !strong ? Math.min(cap, c.guardPass > 0 ? 512 : 64) : cap;
+            c.limit = !multiple && !strong && c.guardPass <= 0 ? 64 : cap;
             enter(c);
             c.plan = plan(c);
         }
