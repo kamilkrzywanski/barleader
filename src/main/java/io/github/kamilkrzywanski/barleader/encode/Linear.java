@@ -34,22 +34,6 @@ public final class Linear {
         return numAdded;
     }
 
-    /** The modules of a sequence of element widths, starting with a bar. */
-    static boolean[] modules(int[] widths, int count) {
-        int total = 0;
-        for (int i = 0; i < count; i++) {
-            total += widths[i];
-        }
-        boolean[] modules = new boolean[total];
-        int pos = 0;
-        for (int i = 0; i < count; i++) {
-            for (int j = 0; j < widths[i]; j++) {
-                modules[pos++] = i % 2 == 0;
-            }
-        }
-        return modules;
-    }
-
     public static void checkNumeric(String contents) {
         for (int i = 0; i < contents.length(); i++) {
             char c = contents.charAt(i);

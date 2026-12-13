@@ -47,10 +47,6 @@ final class State {
         return mode;
     }
 
-    Token getToken() {
-        return token;
-    }
-
     int getBinaryShiftByteCount() {
         return binaryShiftByteCount;
     }

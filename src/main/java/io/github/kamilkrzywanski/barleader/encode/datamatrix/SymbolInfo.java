@@ -51,8 +51,6 @@ public class SymbolInfo {
             new DataMatrixSymbolInfo144(),
     };
 
-    private static SymbolInfo[] symbols = PROD_SYMBOLS;
-
     private final boolean rectangular;
     private final int dataCapacity;
     private final int errorCodewords;
@@ -61,15 +59,6 @@ public class SymbolInfo {
     private final int dataRegions;
     private final int rsBlockData;
     private final int rsBlockError;
-
-    /**
-     * Overrides the symbol info set used by this class. Used for testing purposes.
-     *
-     * @param override the symbol info set to use
-     */
-    public static void overrideSymbolSet(SymbolInfo[] override) {
-        symbols = override;
-    }
 
     public SymbolInfo(boolean rectangular, int dataCapacity, int errorCodewords,
                       int matrixWidth, int matrixHeight, int dataRegions) {
@@ -90,30 +79,12 @@ public class SymbolInfo {
         this.rsBlockError = rsBlockError;
     }
 
-    public static SymbolInfo lookup(int dataCodewords) {
-        return lookup(dataCodewords, SymbolShapeHint.FORCE_NONE, true);
-    }
-
-    public static SymbolInfo lookup(int dataCodewords, SymbolShapeHint shape) {
-        return lookup(dataCodewords, shape, true);
-    }
-
-    public static SymbolInfo lookup(int dataCodewords, boolean allowRectangular, boolean fail) {
-        SymbolShapeHint shape = allowRectangular
-                ? SymbolShapeHint.FORCE_NONE : SymbolShapeHint.FORCE_SQUARE;
-        return lookup(dataCodewords, shape, fail);
-    }
-
-    private static SymbolInfo lookup(int dataCodewords, SymbolShapeHint shape, boolean fail) {
-        return lookup(dataCodewords, shape, null, null, fail);
-    }
-
     public static SymbolInfo lookup(int dataCodewords,
                                     SymbolShapeHint shape,
                                     Dimension minSize,
                                     Dimension maxSize,
                                     boolean fail) {
-        for (SymbolInfo symbol : symbols) {
+        for (SymbolInfo symbol : PROD_SYMBOLS) {
             if (shape == SymbolShapeHint.FORCE_SQUARE && symbol.rectangular) {
                 continue;
             }
@@ -188,10 +159,6 @@ public class SymbolInfo {
 
     public final int getSymbolHeight() {
         return getSymbolDataHeight() + (getVerticalDataRegions() * 2);
-    }
-
-    public int getCodewordCount() {
-        return dataCapacity + errorCodewords;
     }
 
     public int getInterleavedBlockCount() {

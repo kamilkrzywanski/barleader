@@ -32,10 +32,6 @@ public final class BlackMatrix {
         return rows[y][x];
     }
 
-    void set(int x, int y) {
-        rows[y][x] = true;
-    }
-
     /** Copies row {@code y} into {@code out}, from {@code offset}. */
     public void copyRow(int y, boolean[] out, int offset) {
         System.arraycopy(rows[y], 0, out, offset, width);

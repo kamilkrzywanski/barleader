@@ -140,21 +140,12 @@ public final class QrVersion {
             this.dataCodewords = dataCodewords;
         }
 
-        public int ecCodewordsPerBlock() {
-            return ecCodewordsPerBlock;
-        }
-
         public int numBlocks() {
             return numBlocks;
         }
 
         public int totalEcCodewords() {
             return ecCodewordsPerBlock * numBlocks;
-        }
-
-        /** Data codewords of all blocks together. */
-        public int dataCodewords() {
-            return dataCodewords;
         }
     }
 }

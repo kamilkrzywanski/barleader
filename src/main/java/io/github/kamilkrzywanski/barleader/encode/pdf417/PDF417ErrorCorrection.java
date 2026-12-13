@@ -132,32 +132,6 @@ final class PDF417ErrorCorrection {
     }
 
     /**
-     * Returns the recommended minimum error correction level as described in annex E of
-     * ISO/IEC 15438:2001(E).
-     *
-     * @param n the number of data codewords
-     * @return the recommended minimum error correction level
-     */
-    static int getRecommendedMinimumErrorCorrectionLevel(int n) {
-        if (n <= 0) {
-            throw new IllegalArgumentException("n must be > 0");
-        }
-        if (n <= 40) {
-            return 2;
-        }
-        if (n <= 160) {
-            return 3;
-        }
-        if (n <= 320) {
-            return 4;
-        }
-        if (n <= 863) {
-            return 5;
-        }
-        throw new IllegalArgumentException("No recommendation possible");
-    }
-
-    /**
      * Generates the error correction codewords according to 4.10 in ISO/IEC 15438:2001(E).
      *
      * @param dataCodewords        the data codewords

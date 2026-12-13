@@ -131,12 +131,10 @@ public final class TraceMatrix {
         return width < 11 || height < 11 || !atLeast(11) ? List.of() : AztecDetector.read(bits, centres());
     }
 
-    /** The Data Matrix symbols, as {@link DataMatrixDetector#read(GrayU8)} reads them. */
-    public List<DataMatrixDetector.Found> dataMatrix() {
-        return DataMatrixDetector.read(bits);
-    }
-
-    /** {@link #dataMatrix()} with the directions of the edge trace side by side when {@code runAll} is not null. */
+    /**
+     * The Data Matrix symbols, as {@link DataMatrixDetector#read(GrayU8)} reads them, with the directions
+     * of the edge trace side by side when {@code runAll} is not null.
+     */
     public List<DataMatrixDetector.Found> dataMatrix(java.util.function.Consumer<List<Runnable>> runAll) {
         return DataMatrixDetector.read(bits, runAll);
     }

@@ -98,36 +98,9 @@ public final class HighLevelEncoder {
 
     /**
      * Performs message encoding of a DataMatrix message using the algorithm described in annex P
-     * of ISO/IEC 16022:2000(E).
-     *
-     * @param msg the message
-     * @return the encoded message (the char values range from 0 to 255)
-     */
-    public static String encodeHighLevel(String msg) {
-        return encodeHighLevel(msg, SymbolShapeHint.FORCE_NONE, null, null, false);
-    }
-
-    /**
-     * Performs message encoding of a DataMatrix message using the algorithm described in annex P
-     * of ISO/IEC 16022:2000(E).
-     *
-     * @param msg     the message
-     * @param shape   requested shape. May be {@code SymbolShapeHint.FORCE_NONE},
-     *                {@code SymbolShapeHint.FORCE_SQUARE} or {@code SymbolShapeHint.FORCE_RECTANGLE}.
-     * @param minSize the minimum symbol size constraint or null for no constraint
-     * @param maxSize the maximum symbol size constraint or null for no constraint
-     * @return the encoded message (the char values range from 0 to 255)
-     */
-    public static String encodeHighLevel(String msg,
-                                         SymbolShapeHint shape,
-                                         Dimension minSize,
-                                         Dimension maxSize) {
-        return encodeHighLevel(msg, shape, minSize, maxSize, false);
-    }
-
-    /**
-     * Performs message encoding of a DataMatrix message using the algorithm described in annex P
-     * of ISO/IEC 16022:2000(E).
+     * of ISO/IEC 16022:2000(E). {@code gs1} starts the message with FNC1 instead of looking for a
+     * macro header, as Barcode-Lib4J 3.2.0 writes GS1 Data Matrix outside the minimal encoder
+     * (Apache License 2.0, Copyright 2025 Viktor Wedel).
      *
      * @param msg      the message
      * @param shape    requested shape. May be {@code SymbolShapeHint.FORCE_NONE},
@@ -135,17 +108,8 @@ public final class HighLevelEncoder {
      * @param minSize  the minimum symbol size constraint or null for no constraint
      * @param maxSize  the maximum symbol size constraint or null for no constraint
      * @param forceC40 enforce C40 encoding
+     * @param gs1      start the message with FNC1, as a GS1 message
      * @return the encoded message (the char values range from 0 to 255)
-     */
-    public static String encodeHighLevel(String msg, SymbolShapeHint shape, Dimension minSize, Dimension maxSize,
-                                         boolean forceC40) {
-        return encodeHighLevel(msg, shape, minSize, maxSize, forceC40, false);
-    }
-
-    /**
-     * As {@link #encodeHighLevel(String, SymbolShapeHint, Dimension, Dimension, boolean)}; {@code gs1}
-     * starts the message with FNC1 instead of looking for a macro header, as Barcode-Lib4J 3.2.0
-     * writes GS1 Data Matrix outside the minimal encoder (Apache License 2.0, Copyright 2025 Viktor Wedel).
      */
     public static String encodeHighLevel(String msg, SymbolShapeHint shape, Dimension minSize, Dimension maxSize,
                                          boolean forceC40, boolean gs1) {

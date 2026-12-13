@@ -34,18 +34,6 @@ public class DefaultPlacement {
         Arrays.fill(this.bits, (byte) -1); //Initialize with "not set" value
     }
 
-    final int getNumrows() {
-        return numrows;
-    }
-
-    final int getNumcols() {
-        return numcols;
-    }
-
-    final byte[] getBits() {
-        return bits;
-    }
-
     public final boolean getBit(int col, int row) {
         return bits[row * numcols + col] == 1;
     }
