@@ -106,7 +106,7 @@ public final class HitCollector {
      * threshold or the frame turned by 180 degrees, read a second text from the bars of a symbol
      * already read on 49 snapshot images, 38 of which the frame decides: an EAN-13 with the right half of the first and another
      * left half, or a UPC-E with other digits. Each text is drawn in its own layout along the scan
-     * line of each hit ({@link SourceCheck#fit}): negative when the frame follows the text of
+     * line of each hit ({@link SourceCheck#fit(GrayU8, double[], String)}): negative when the frame follows the text of
      * {@code existing} more closely on both lines by {@link #CLEARER}, positive when it follows
      * that of {@code hit}. Zero when the lines are not of one symbol ({@link #sameBars}), the texts
      * are one, or the frame does not say which; then both stay as before, as two symbols printed

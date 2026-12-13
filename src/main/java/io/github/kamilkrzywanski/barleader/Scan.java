@@ -124,11 +124,11 @@ final class Scan {
             Symbology.UPC_E, Symbology.CODE_39, Symbology.CODE_93, Symbology.CODE_128, Symbology.ITF, Symbology.CODABAR);
     /** {@link BarStrips} of the image, found once for the readers and for {@link Code128Fit}. */
     private List<LinearBand.Crop> barStrips;
-    /** The profiles of {@link #barStrips} the fits share, each made when a fit first asks ({@link #stripBands}). */
+    /** The profiles of {@link #barStrips} the fits share, each made when a fit first asks ({@link #stripBands(int)}). */
     private AtomicReferenceArray<StripBands> stripBands;
-    /** The crops of {@link BarSegments}, found once ({@link #segments}). */
+    /** The crops of {@link BarSegments}, found once ({@link #segments(GrayU8, int)}). */
     private List<LinearBand.Crop> segments;
-    /** The matrix of the 2D traces ({@link #trace}), and the image it is of. */
+    /** The matrix of the 2D traces ({@link #trace(GrayU8)}), and the image it is of. */
     private TraceMatrix trace;
     private GrayU8 traced;
     /** Whether {@link #matrixEvidence} ran, and what it found. */
@@ -140,7 +140,7 @@ final class Scan {
     /** The QR finder rings and the Aztec bullseyes {@link #matrixEvidence} saw, as x, y and size in the frame's pixels. */
     private List<double[]> qrRings = List.of();
     private List<double[]> aztecRings = List.of();
-    /** Where the linear readers of the whole-frame variants read ({@link #linearRegions}). */
+    /** Where the linear readers of the whole-frame variants read ({@link #linearRegions(GrayU8)}). */
     private volatile List<double[]> linearRegions;
     /** The attempts of the step this thread runs as a job of aggressive mode's own steps ({@link #readTailSideBySide}), or null. */
     private final ThreadLocal<StepLog> logged = new ThreadLocal<>();
@@ -1268,17 +1268,6 @@ final class Scan {
         );
     }
 
-    /**
-     * The band crops of {@link LinearBand#find(GrayU8, Fanout, boolean)} at its coarse grid, each read
-     * as it is and stretched. On all of BarBeR's labelled codes this reads 3,909 instead of 3,787 in
-     * fast mode, and Arte-Lab 287 instead of 248 of 430, with no new text that matches no label. A
-     * photo without a code then takes about twice as long, still under a third of aggressive mode.
-     *
-     * <p>When every crop misses, each is read again through Otsu and a local mean, for the longer
-     * symbologies only: 48 more of BarBeR's labels, one wrong EAN-13. With UPC-E and EAN-8 these
-     * reads had returned six wrong texts in 69, mostly a short code inside a longer one, so those
-     * two stay with aggressive mode.
-     */
     /**
      * Code 128 with modules of about a pixel, fitted on the strips of {@link BarStrips}, as the last
      * step of a read that found nothing, or with findAll also beside what it found, such as a
@@ -3888,10 +3877,6 @@ final class Scan {
         return formats;
     }
 
-    /**
-     * Runs every job, then counts results in submission order. A hit, the attempt cap,
-     * or the deadline discards the jobs that follow, including ones already running.
-     */
     /**
      * Independent attempts, accepted in list order. A hit, the attempt cap or the deadline stops
      * the rest from being accepted. An attempt that could not run (too small an image) is not counted.

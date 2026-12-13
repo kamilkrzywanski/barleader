@@ -13,7 +13,7 @@ import java.awt.image.Raster;
 import java.awt.image.SinglePixelPackedSampleModel;
 
 /**
- * The grays of {@link GrayImages#convert} and the planes of {@link GrayImages#channels}, read straight
+ * The grays of {@link GrayImages#convert} and the planes of {@link GrayImages#channels(BufferedImage)}, read straight
  * from the array behind the raster of an image in one of the layouts {@link RgbRows} reads row by row,
  * in one pass. {@link RgbRows} copies each row out of the raster first, which for
  * {@code TYPE_3BYTE_BGR} reorders the bytes pixel by pixel, packs them into ARGB ints, and each gray
@@ -240,7 +240,7 @@ final class DirectGray {
     }
 
     /**
-     * The planes of {@link GrayImages#channels} into {@code bright} and {@code dark}; returns how many
+     * The planes of {@link GrayImages#channels(BufferedImage)} into {@code bright} and {@code dark}; returns how many
      * pixels spread their channels more than {@code coloured}. Not for a gray image.
      */
     long channels(int width, int height, byte[] bright, byte[] dark, int coloured) {

@@ -127,10 +127,6 @@ public final class TextDecoder {
         };
     }
 
-    /**
-     * {@link #decode}, except an ECI this class does not know is read as ISO-8859-1.
-     * That is the decoder policy. ECI -1 stays binary, which has the same repertoire.
-     */
     /** ECI 3, ISO-8859-1. */
     public static final int ECI_ISO_8859_1 = 3;
     /** ECI 20, Shift_JIS. */

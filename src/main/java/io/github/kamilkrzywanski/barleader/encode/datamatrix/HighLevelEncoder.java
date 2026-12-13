@@ -29,18 +29,6 @@ public final class HighLevelEncoder {
      */
     static final char LATCH_TO_BASE256 = 231;
     /**
-     * FNC1 Codeword
-     */
-    //private static final char FNC1 = 232;
-    /**
-     * Structured Append Codeword
-     */
-    //private static final char STRUCTURED_APPEND = 233;
-    /**
-     * Reader Programming
-     */
-    //private static final char READER_PROGRAMMING = 234;
-    /**
      * Upper Shift
      */
     static final char UPPER_SHIFT = 235;
@@ -64,10 +52,6 @@ public final class HighLevelEncoder {
      * mode latch to EDIFACT encodation mode
      */
     static final char LATCH_TO_EDIFACT = 240;
-    /**
-     * ECI character (Extended Channel Interpretation)
-     */
-    //private static final char ECI = 241;
 
     /**
      * Unlatch from C40 encodation
@@ -79,13 +63,13 @@ public final class HighLevelEncoder {
     static final char X12_UNLATCH = 254;
 
     /**
-     * 05 Macro header
-     */
-    /**
      * FNC1 in first position: a GS1 message.
      */
     private static final char FNC1 = 232;
 
+    /**
+     * 05 Macro header
+     */
     static final String MACRO_05_HEADER = "[)>\u001E05\u001D";
     /**
      * 06 Macro header

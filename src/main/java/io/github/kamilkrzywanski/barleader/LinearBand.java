@@ -293,7 +293,6 @@ final class LinearBand {
         return distance > 90.0 ? 180.0 - distance : distance;
     }
 
-    /** Highest run. Ties keep the earlier candidate, matching a stable sort of that list. */
     /**
      * {@link #pick} with a limit of one, without sorting a copy: the first band of the highest score,
      * which the stable sort put first; null for no band.
