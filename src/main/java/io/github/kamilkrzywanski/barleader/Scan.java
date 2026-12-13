@@ -1291,15 +1291,26 @@ final class Scan {
                 this::added);
     }
 
-    /** {@link #tryCode128Fit} on each strip, side by side, a fit beside {@code before} only as {@link #besideHits} lets it. */
+    /**
+     * {@link #tryCode128Fit} on each strip, side by side, a fit beside {@code before} only as
+     * {@link #besideHits} lets it. A strip under a read of {@code before} the frame confirms, as
+     * {@link #everythingRead} asks one to lie, is not fitted: the fits of findAll took a tenth of
+     * its CPU time on our sets, more than half of it on strips across codes read, and without
+     * those each of the 9643 images read the same hits, in the same places and from the same
+     * attempts.
+     */
     private List<Callable<BarcodeHit>> code128Fits(GrayU8 gray, List<BarcodeHit> before) {
         if (noCrops(gray)) {
             return List.of();
         }
         List<LinearBand.Crop> strips = barStrips(gray);
+        List<BarcodeHit> read = before.isEmpty() ? List.of() : covering(before, gray);
         List<Callable<BarcodeHit>> fits = new ArrayList<>(strips.size());
         for (int i = 0; i < strips.size(); i++) {
             int index = i;
+            if (anyCovers(read, strips.get(i))) {
+                continue;
+            }
             fits.add(() -> {
                 Code128Fit.Found found = Code128Fit.read(stripBands(index), within());
                 return found == null || !before.isEmpty() && !besideHits(found.text(), before)
@@ -3367,15 +3378,7 @@ final class Scan {
             List<LinearBand.Crop> boxes = new ArrayList<>(counted(segments(gray, 16)));
             boxes.addAll(counted(barStrips(gray)));
             for (LinearBand.Crop box : boxes) {
-                double[] quad = quad(box);
-                boolean covered = false;
-                for (BarcodeHit hit : read) {
-                    if (covers(hit, quad)) {
-                        covered = true;
-                        break;
-                    }
-                }
-                if (!covered) {
+                if (!anyCovers(read, box)) {
                     return false;
                 }
             }
@@ -3542,6 +3545,20 @@ final class Scan {
             out[2 * i + 1] = cy + (c.get(i).y() - cy) * 1.15;
         }
         return out;
+    }
+
+    /** Whether one of {@code read} covers {@code box} ({@link #covers}). */
+    private static boolean anyCovers(List<BarcodeHit> read, LinearBand.Crop box) {
+        if (read.isEmpty()) {
+            return false;
+        }
+        double[] quad = quad(box);
+        for (BarcodeHit hit : read) {
+            if (covers(hit, quad)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
