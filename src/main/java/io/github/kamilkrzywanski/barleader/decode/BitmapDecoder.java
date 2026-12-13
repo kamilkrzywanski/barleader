@@ -942,7 +942,7 @@ public final class BitmapDecoder {
                 continue;
             }
             int span = entry.getValue()[2] - entry.getValue()[1];
-            if (span >= 8 && span > hitSpan) {
+            if (span >= 8) {
                 return true;
             }
         }

@@ -382,7 +382,7 @@ public final class TextDecoder {
                 i += 2;
                 continue;
             }
-            if (c1 >= 0xF0 && c1 <= 0xF9) {
+            if (c1 >= 0xF0) {
                 int code = 0xE000 + 188 * (c1 - 0xF0) + c2 - 0x40 - (c2 > 0x7F ? 1 : 0);
                 text.append((char) code);
                 i += 2;

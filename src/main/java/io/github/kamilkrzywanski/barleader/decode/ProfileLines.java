@@ -620,8 +620,7 @@ public final class ProfileLines {
     private void appendConfirmed(boolean recovery, List<Found> reads, List<Found> near) {
         double height = height();
         for (Observation o : observations) {
-            int required = 2;
-            int confirmation = recovery ? Math.max(required, o.dense ? 4 : 3) : required;
+            int confirmation = recovery ? (o.dense ? 4 : 3) : 2;
             if (o.support < confirmation || recovery && (o.last - o.first) * height < o.minSpan) {
                 continue;
             }

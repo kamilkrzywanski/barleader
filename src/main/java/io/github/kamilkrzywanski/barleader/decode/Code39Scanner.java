@@ -32,7 +32,6 @@ final class Code39Scanner {
 
     /** {@code scale} 1 reads the whole-pixel runs, another scale the runs with edges in {@code 1 / scale} pixel. */
     private static Found scan(BinaryBitmap image, int scale) {
-        int width = image.getWidth();
         int height = image.getHeight();
         int rowStep = Math.max(1, height >> 8);
         int middle = height / 2;

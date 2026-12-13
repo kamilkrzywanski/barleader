@@ -106,7 +106,7 @@ final class RunEan {
                 float error = 0f;
                 boolean ok = true;
                 float[] fit = new float[1];
-                for (int i = 0; i < count && ok; i++) {
+                for (int i = 0; i < count; i++) {
                     if (count != 6 && i == count / 2) {
                         at += 5;
                     }

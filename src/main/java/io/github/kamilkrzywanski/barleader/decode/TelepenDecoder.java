@@ -62,7 +62,7 @@ final class TelepenDecoder {
         }
         View row = View.of(runs);
         int minSize = 2 * 12 + 16 / 3;
-        View guard = findGuard(row, Math.max(minSize, PREFIX.length));
+        View guard = findGuard(row, minSize);
         if (guard == null) {
             return null;
         }

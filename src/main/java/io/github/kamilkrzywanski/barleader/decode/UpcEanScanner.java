@@ -113,7 +113,6 @@ final class UpcEanScanner {
      * of two: a symbol counts once two scan lines agree.
      */
     static boolean seenOnAnotherRow(BinaryBitmap image, Set<Symbology> symbologies, Found found, boolean everyGuard) {
-        int width = image.getWidth();
         int height = image.getHeight();
         int rowStep = Math.max(1, height >> 8);
         int middle = height / 2;

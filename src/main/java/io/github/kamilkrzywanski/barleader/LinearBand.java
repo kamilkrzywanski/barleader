@@ -146,9 +146,6 @@ final class LinearBand {
             return null;
         }
         int window = Math.min(360, gray.width / 2);
-        if (window < 80) {
-            return null;
-        }
         int best = -1;
         int bestX = 0;
         int y0 = Math.max(0, gray.height / 5);

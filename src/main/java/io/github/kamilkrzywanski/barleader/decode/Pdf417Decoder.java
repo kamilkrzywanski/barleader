@@ -250,7 +250,7 @@ final class Pdf417Decoder {
         }
         int rowCount = 3 * rows0 + rows1 + 1;
         int columnCount = columns;
-        if (rowCount < 3 || rowCount > MAX_ROWS || columnCount < 1 || columnCount > 30 || level < 0 || level > 8) {
+        if (rowCount < 3 || rowCount > MAX_ROWS || columnCount < 1 || columnCount > 30 || level > 8) {
             return null;
         }
         int numEc = 1 << (level + 1);

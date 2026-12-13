@@ -792,7 +792,7 @@ final class Pdf417ScanningDecoder {
 
         Decoded decodeText() {
             BarcodeValue[][] matrix = matrix();
-            if (matrix == null || !adjustCount(matrix)) {
+            if (!adjustCount(matrix)) {
                 return null;
             }
             int rows = meta.rows();
