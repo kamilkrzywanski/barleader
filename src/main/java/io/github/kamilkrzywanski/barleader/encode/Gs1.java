@@ -387,7 +387,7 @@ public final class Gs1 {
 
     private static class AI {
 
-        private static Map<Integer,DateTimeFormatter> dateTimeFormatters = Map.of(
+        private static final Map<Integer,DateTimeFormatter> dateTimeFormatters = Map.of(
 
             // AI 11, 12, 13, 15, 16, 17, 7006
             6,    new DateTimeFormatterBuilder().parseStrict().appendPattern("uuMMdd")     // YYMMDD
@@ -464,7 +464,7 @@ public final class Gs1 {
         }
 
         private static void validateNotEmpty(CharSequence content) {
-                if (content.length() == 0) {
+                if (content.isEmpty()) {
                         throw new IllegalArgumentException("Content is empty");
                 }
         }

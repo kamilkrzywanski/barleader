@@ -64,7 +64,7 @@ final class ShortWindows {
         }
         int[] row = new int[length];
         for (int i = 0; i < length; i++) {
-            row[i] = (int) Math.max(0, Math.min(255, Math.round((1f - profile[i]) * 255f)));
+            row[i] = Math.max(0, Math.min(255, Math.round((1f - profile[i]) * 255f)));
         }
         int[] at = new int[length + 1];
         int[] level = new int[length + 1];

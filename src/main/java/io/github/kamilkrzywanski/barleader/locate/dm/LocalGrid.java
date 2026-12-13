@@ -30,8 +30,8 @@ final class LocalGrid {
     private final int centerX;
     private final int centerY;
     private P origin;
-    private P stepX;
-    private P stepY;
+    private final P stepX;
+    private final P stepY;
 
     /**
      * @param moduleX module column of the grid origin

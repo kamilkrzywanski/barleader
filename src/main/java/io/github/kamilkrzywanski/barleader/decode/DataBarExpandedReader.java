@@ -563,10 +563,9 @@ final class DataBarExpandedReader {
 
         @Override
         public boolean equals(Object other) {
-            if (!(other instanceof Pair)) {
+            if (!(other instanceof Pair that)) {
                 return false;
             }
-            Pair that = (Pair) other;
             return finder == that.finder && left.same(that.left) && (right == null ? that.right == null : right.same(that.right));
         }
 

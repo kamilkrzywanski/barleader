@@ -11,6 +11,7 @@ import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -972,7 +973,7 @@ public final class RetailEngine {
                         claimed.add(interval);
                     }
                 }
-                claimed.sort((a, b) -> Double.compare(a[0], b[0]));
+                claimed.sort(Comparator.comparingDouble(a -> a[0]));
                 List<double[]> open = new ArrayList<>();
                 double lo = -MARGIN;
                 for (double[] interval : claimed) {

@@ -652,13 +652,8 @@ public final class PDF417 {
                     "Encoded message contains too many code words, message too big (" + msg.length() + " bytes)");
         }
         int n = sourceCodeWords + pad + 1;
-        StringBuilder sb = new StringBuilder(n);
-        sb.append((char) n);
-        sb.append(highLevel);
-        for (int i = 0; i < pad; i++) {
-            sb.append((char) 900); //PAD characters
-        }
-        String dataCodewords = sb.toString();
+        // The length codeword, the data and the PAD codewords.
+        String dataCodewords = (char) n + highLevel + String.valueOf((char) 900).repeat(pad);
 
         //3. step: Error correction
         String ec = PDF417ErrorCorrection.generateErrorCorrection(dataCodewords, errorCorrectionLevel);
@@ -681,7 +676,7 @@ public final class PDF417 {
      * @return dimension object containing cols as width and rows as height
      * @throws IllegalArgumentException when dimensions can't be determined
      */
-    protected static int[] determineDimensions(int minCols, int maxCols,
+    static int[] determineDimensions(int minCols, int maxCols,
                                                int minRows, int maxRows,
                                                int sourceCodeWords, int errorCorrectionCodeWords) {
         float ratio = 0.0f;

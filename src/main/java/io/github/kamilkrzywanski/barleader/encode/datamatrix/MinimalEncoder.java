@@ -870,20 +870,14 @@ public final class MinimalEncoder {
                 case TEXT:
                 case X12:
                     if (mode != getPreviousMode()) {
-                        switch (mode) {
-                            case ASCII:
-                                return getBytes(254);
-                            case B256:
-                                return getBytes(254, 231);
-                            case C40:
-                                return getBytes(254, 230);
-                            case TEXT:
-                                return getBytes(254, 239);
-                            case X12:
-                                return getBytes(254, 238);
-                            case EDF:
-                                return getBytes(254, 240);
-                        }
+                        return switch (mode) {
+                            case ASCII -> getBytes(254);
+                            case B256 -> getBytes(254, 231);
+                            case C40 -> getBytes(254, 230);
+                            case TEXT -> getBytes(254, 239);
+                            case X12 -> getBytes(254, 238);
+                            case EDF -> getBytes(254, 240);
+                        };
                     }
                     break;
                 case EDF:

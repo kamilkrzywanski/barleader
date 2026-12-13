@@ -252,7 +252,7 @@ public final class UpcEanEncoder {
                 throw new IllegalArgumentException("Invalid character at position " + i + " of the " + kind);
             }
         }
-        if (part.length() != 0) {
+        if (!part.isEmpty()) {
             parts.add(part.toString());
         }
         if (parts.size() != 5 && parts.size() != 4) {

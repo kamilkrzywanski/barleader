@@ -669,9 +669,9 @@ public final class Geometry {
         double cx = 0.0;
         double cy = 0.0;
         int n = quad.length;
-        for (int i = 0; i < n; i++) {
-            cx += quad[i].x();
-            cy += quad[i].y();
+        for (ImagePoint point : quad) {
+            cx += point.x();
+            cy += point.y();
         }
         cx /= n;
         cy /= n;

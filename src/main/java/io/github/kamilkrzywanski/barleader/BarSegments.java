@@ -85,13 +85,13 @@ final class BarSegments {
         // samples its pixels when a read first asks for them.
         List<Box> boxes = clusters(segments, w, h, scale);
         List<LinearBand.Crop> crops = new ArrayList<>();
-        for (int k = 0; k < boxes.size(); k++) {
+        for (Box box : boxes) {
             if (crops.size() >= limit) {
                 break;
             }
-            LinearBand.Crop crop = crop(gray, boxes.get(k).quad);
+            LinearBand.Crop crop = crop(gray, box.quad);
             if (crop != null) {
-                crop.strength = boxes.get(k).members;
+                crop.strength = box.members;
                 crops.add(crop);
             }
         }

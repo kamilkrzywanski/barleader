@@ -254,7 +254,7 @@ final class PDF417HighLevelEncoder {
      * @param errorMessage the message to explain the error
      * @throws IllegalArgumentException exception highlighting the offending character and a suggestion to avoid the error
      */
-    protected static void checkCharset(String input, int max, String errorMessage) {
+    private static void checkCharset(String input, int max, String errorMessage) {
         for (int i = 0; i < input.length(); i++) {
             if (input.charAt(i) > max) {
                 throw new IllegalArgumentException("Non-encodable character detected: " + input.charAt(i) + " (Unicode: " +
