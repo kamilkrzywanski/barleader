@@ -346,6 +346,12 @@ final class Scan {
             readCandidates(gray);
             lent += attempts - spent;
         }
+        // With findAll, once the original or the candidates read something, the variants leave out
+        // the inverted frame and both thresholds of the whole frame, turned or not: on such images
+        // of our sets they took 8% of the CPU time of fast mode with findAll and were the first to
+        // read 9 values and 5 wrong texts. Without them our sets lose 2 values and 6 wrong texts;
+        // on the Tapirscan set with the retail formats every value read stays the same.
+        boolean readFirst = candidatesFirst && !hits.isEmpty();
         if (options.mode() == DecodeMode.QUICK) {
             // The shortest ladder ends with the candidates.
             if (!early && !candidatesFirst && !stop() && !variants.isEmpty()) {
@@ -379,8 +385,10 @@ final class Scan {
             // With findAll every variant returns all it reads, as the original does: on a label
             // with a Data Matrix and a PDF417 one symbol a variant would always be the Data Matrix.
             boolean all = options.findAll();
-            if (readVariants) {
+            if (readVariants && !readFirst) {
                 jobs.add(() -> readVariant(GrayImages.invert(gray), PixelMap.IDENTITY, "inverted-luma", 0, false, read, 0.86, all));
+            }
+            if (readVariants) {
                 jobs.add(() -> {
                     Transformed shifted = Geometry.pad(gray, 4);
                     return readVariant(shifted.image(), shifted.toSource(), "pad-4", 0, false, read, 0.82, all);
@@ -403,7 +411,7 @@ final class Scan {
                             turned, 0.80, options.findAll());
                 });
             }
-            if (readVariants) {
+            if (readVariants && !readFirst) {
                 jobs.add(() -> readVariant(
                         built(built, 1, () -> GrayImages.binaryToLuma(Thresholds.mean(gray))),
                         PixelMap.IDENTITY, "adaptive-mean", 0, true, read, 0.68, all));
@@ -448,8 +456,10 @@ final class Scan {
                     crossed.add(() -> readTurned(stretched, PixelMap.IDENTITY, "contrast-stretch-90", false, across, 0.72, all));
                 }
                 crossed.add(() -> readTurned(built(built, 0, () -> GrayImages.flattenIllumination(gray)), PixelMap.IDENTITY, "illumination-90", false, across, 0.72, all));
-                crossed.add(() -> readTurned(built(built, 1, () -> GrayImages.binaryToLuma(Thresholds.mean(gray))), PixelMap.IDENTITY, "adaptive-mean-90", true, across, 0.66, all));
-                crossed.add(() -> readTurned(built(built, 2, () -> GrayImages.binaryToLuma(Thresholds.otsu(gray))), PixelMap.IDENTITY, "otsu-90", true, across, 0.66, all));
+                if (!readFirst) {
+                    crossed.add(() -> readTurned(built(built, 1, () -> GrayImages.binaryToLuma(Thresholds.mean(gray))), PixelMap.IDENTITY, "adaptive-mean-90", true, across, 0.66, all));
+                    crossed.add(() -> readTurned(built(built, 2, () -> GrayImages.binaryToLuma(Thresholds.otsu(gray))), PixelMap.IDENTITY, "otsu-90", true, across, 0.66, all));
+                }
                 if (Math.min(gray.width, gray.height) >= halving) {
                     crossed.add(() -> {
                         Transformed smaller = built(built, 3, () -> Geometry.boxDownscaled(gray, 2));
