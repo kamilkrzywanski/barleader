@@ -964,13 +964,13 @@ public final class MinimalEncoder {
                 current = current.previous;
             }
             if (input.getMacroId() == 5) {
-                size += prepend(MinimalEncoder.Edge.getBytes(236), bytesAL);
+                prepend(MinimalEncoder.Edge.getBytes(236), bytesAL);
             } else if (input.getMacroId() == 6) {
-                size += prepend(MinimalEncoder.Edge.getBytes(237), bytesAL);
+                prepend(MinimalEncoder.Edge.getBytes(237), bytesAL);
             }
 
             if (input.getFNC1Character() > 0) {
-                size += prepend(MinimalEncoder.Edge.getBytes(232), bytesAL);
+                prepend(MinimalEncoder.Edge.getBytes(232), bytesAL);
             }
             for (int i = 0; i < randomizePostfixLength.size(); i++) {
                 applyRandomPattern(bytesAL, bytesAL.size() - randomizePostfixLength.get(i), randomizeLengths.get(i));
