@@ -34,10 +34,6 @@ public final class BarcodeMatrix {
         this.currentRow = -1;
     }
 
-    void set(int x, int y, byte value) {
-        matrix[y].set(x, value);
-    }
-
     void startRow() {
         ++currentRow;
     }

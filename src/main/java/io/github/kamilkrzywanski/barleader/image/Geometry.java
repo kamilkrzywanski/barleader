@@ -665,16 +665,6 @@ public final class Geometry {
         return points;
     }
 
-    public static int orientationOfTopEdge(ImagePoint[] quad) {
-        if (quad == null || quad.length < 2) {
-            return -1;
-        }
-        ImagePoint a = quad[0];
-        ImagePoint b = quad[1];
-        int degrees = (int) Math.round(Math.toDegrees(Math.atan2(b.y() - a.y(), b.x() - a.x())));
-        return Math.floorMod(degrees, 360);
-    }
-
     private static ImagePoint[] expand(ImagePoint[] quad, double factor) {
         double cx = 0.0;
         double cy = 0.0;

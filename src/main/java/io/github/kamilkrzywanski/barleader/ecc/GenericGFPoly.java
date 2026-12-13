@@ -82,30 +82,6 @@ final class GenericGFPoly {
         return coefficients[coefficients.length - 1 - degree];
     }
 
-    /**
-     * @return evaluation of this polynomial at a given point
-     */
-    int evaluateAt(int a) {
-        if (a == 0) {
-            // Just return the x^0 coefficient
-            return getCoefficient(0);
-        }
-        if (a == 1) {
-            // Just the sum of the coefficients
-            int result = 0;
-            for (int coefficient : coefficients) {
-                result = GenericGF.addOrSubtract(result, coefficient);
-            }
-            return result;
-        }
-        int result = coefficients[0];
-        int size = coefficients.length;
-        for (int i = 1; i < size; i++) {
-            result = GenericGF.addOrSubtract(field.multiply(a, result), coefficients[i]);
-        }
-        return result;
-    }
-
     GenericGFPoly addOrSubtract(GenericGFPoly other) {
         if (!field.equals(other.field)) {
             throw new IllegalArgumentException("GenericGFPolys do not have same GenericGF field");
@@ -154,21 +130,6 @@ final class GenericGFPoly {
                 product[i + j] = GenericGF.addOrSubtract(product[i + j],
                         field.multiply(aCoeff, bCoefficients[j]));
             }
-        }
-        return new GenericGFPoly(field, product);
-    }
-
-    GenericGFPoly multiply(int scalar) {
-        if (scalar == 0) {
-            return field.getZero();
-        }
-        if (scalar == 1) {
-            return this;
-        }
-        int size = coefficients.length;
-        int[] product = new int[size];
-        for (int i = 0; i < size; i++) {
-            product[i] = field.multiply(coefficients[i], scalar);
         }
         return new GenericGFPoly(field, product);
     }

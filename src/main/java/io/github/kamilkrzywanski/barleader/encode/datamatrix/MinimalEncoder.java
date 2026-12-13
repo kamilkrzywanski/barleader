@@ -94,16 +94,6 @@ public final class MinimalEncoder {
     /**
      * Performs message encoding of a DataMatrix message
      *
-     * @param msg the message
-     * @return the encoded message (the char values range from 0 to 255)
-     */
-    public static String encodeHighLevel(String msg) {
-        return encodeHighLevel(msg, null, -1, SymbolShapeHint.FORCE_NONE);
-    }
-
-    /**
-     * Performs message encoding of a DataMatrix message
-     *
      * @param msg             the message
      * @param priorityCharset The preferred {@link Charset}. When the value of the argument is null, the algorithm
      *                        chooses charsets that leads to a minimal representation. Otherwise the algorithm will use the priority

@@ -39,10 +39,6 @@ final class DmGeometry {
             y = other.y;
         }
 
-        static P of(double x, double y) {
-            return new P(x, y);
-        }
-
         static P add(P a, P b) {
             return new P(a.x + b.x, a.y + b.y);
         }

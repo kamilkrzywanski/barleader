@@ -28,12 +28,10 @@ public final class GenericGF {
     public static final GenericGF QR_CODE_FIELD_256 = new GenericGF(0b100011101, 256, 0); // x^8 + x^4 + x^3 + x^2 + 1
     public static final GenericGF DATA_MATRIX_FIELD_256 = new GenericGF(0b100101101, 256, 1); // x^8 + x^5 + x^3 + x^2 + 1
     public static final GenericGF AZTEC_DATA_8 = DATA_MATRIX_FIELD_256;
-    public static final GenericGF MAXICODE_FIELD_64 = AZTEC_DATA_6;
 
     private final int[] expTable;
     private final int[] logTable;
     private final GenericGFPoly zero;
-    private final GenericGFPoly one;
     private final int size;
     private final int primitive;
     private final int generatorBase;
@@ -70,15 +68,10 @@ public final class GenericGF {
         }
         // logTable[0] == 0 but this should never be used
         zero = new GenericGFPoly(this, new int[]{0});
-        one = new GenericGFPoly(this, new int[]{1});
     }
 
     GenericGFPoly getZero() {
         return zero;
-    }
-
-    GenericGFPoly getOne() {
-        return one;
     }
 
     /**

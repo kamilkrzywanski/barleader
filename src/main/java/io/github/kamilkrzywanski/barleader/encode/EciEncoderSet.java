@@ -99,10 +99,6 @@ public final class EciEncoderSet {
         return encoders.length;
     }
 
-    public String getCharsetName(int index) {
-        return encoders[index].charset().name();
-    }
-
     public Charset getCharset(int index) {
         return encoders[index].charset();
     }

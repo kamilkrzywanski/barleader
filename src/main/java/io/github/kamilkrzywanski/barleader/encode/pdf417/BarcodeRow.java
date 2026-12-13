@@ -28,16 +28,6 @@ final class BarcodeRow {
      * Sets a specific location in the bar
      *
      * @param x     The location in the bar
-     * @param value Black if true, white if false;
-     */
-    void set(int x, byte value) {
-        row[x] = value;
-    }
-
-    /**
-     * Sets a specific location in the bar
-     *
-     * @param x     The location in the bar
      * @param black Black if true, white if false;
      */
     private void set(int x, boolean black) {

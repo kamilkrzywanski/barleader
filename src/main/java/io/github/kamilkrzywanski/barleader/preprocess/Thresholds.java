@@ -6,7 +6,6 @@ package io.github.kamilkrzywanski.barleader.preprocess;
 
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /** Global and local thresholds. Output pixels are 1 when dark and 0 when light. */
@@ -26,19 +25,8 @@ public final class Thresholds {
         return Binarize.localGaussian(gray, radius(gray, 12));
     }
 
-    public static List<GrayU8> sauvola(GrayU8 gray) {
-        List<GrayU8> images = new ArrayList<>(2);
-        for (int index = 0; ; index++) {
-            GrayU8 image = sauvola(gray, index);
-            if (image == null) {
-                return images;
-            }
-            images.add(image);
-        }
-    }
-
     /**
-     * One image of {@link #sauvola(GrayU8)}, built alone: 0 the narrow window, 1 the wide one, or
+     * The Sauvola threshold with one of its two windows: 0 the narrow window, 1 the wide one, or
      * null when there is no such window. On a large frame each takes about a second.
      */
     public static GrayU8 sauvola(GrayU8 gray, int index) {

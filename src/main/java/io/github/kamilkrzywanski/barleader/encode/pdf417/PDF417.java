@@ -504,7 +504,6 @@ public final class PDF417 {
 
     private BarcodeMatrix barcodeMatrix;
     private boolean compact;
-    private Compaction compaction;
     private Charset encoding;
     private int minCols;
     private int maxCols;
@@ -517,7 +516,6 @@ public final class PDF417 {
 
     public PDF417(boolean compact) {
         this.compact = compact;
-        compaction = Compaction.AUTO;
         encoding = null; // Use default
         minCols = 2;
         maxCols = 30;
@@ -630,15 +628,6 @@ public final class PDF417 {
     /**
      * @param msg                  message to encode
      * @param errorCorrectionLevel PDF417 error correction level to use
-     * @throws IllegalArgumentException if the contents cannot be encoded in this format
-     */
-    public void generateBarcodeLogic(String msg, int errorCorrectionLevel) {
-        generateBarcodeLogic(msg, errorCorrectionLevel, false);
-    }
-
-    /**
-     * @param msg                  message to encode
-     * @param errorCorrectionLevel PDF417 error correction level to use
      * @param autoECI              automatically insert ECIs if needed
      * @throws IllegalArgumentException if the contents cannot be encoded in this format
      */
@@ -646,7 +635,7 @@ public final class PDF417 {
 
         //1. step: High-level encoding
         int errorCorrectionCodeWords = PDF417ErrorCorrection.getErrorCorrectionCodewordCount(errorCorrectionLevel);
-        String highLevel = PDF417HighLevelEncoder.encodeHighLevel(msg, compaction, encoding, autoECI);
+        String highLevel = PDF417HighLevelEncoder.encodeHighLevel(msg, encoding, autoECI);
         int sourceCodeWords = highLevel.length();
 
         int[] dimension = determineDimensions(minCols, maxCols, minRows, maxRows,
@@ -751,13 +740,6 @@ public final class PDF417 {
         this.minCols = minCols;
         this.maxRows = maxRows;
         this.minRows = minRows;
-    }
-
-    /**
-     * @param compaction compaction mode to use
-     */
-    public void setCompaction(Compaction compaction) {
-        this.compaction = compaction;
     }
 
     /**
