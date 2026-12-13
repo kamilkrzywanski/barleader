@@ -588,11 +588,6 @@ public final class Geometry {
     }
 
     /**
-     * Samples {@code source} so that the expanded quadrilateral lands on a square with a white quiet zone.
-     * The returned map sends rectified pixels back through {@code toSource}.
-     * Returns null when the quad cannot be deskewed.
-     */
-    /**
      * Paints {@code source} into {@code outputQuad} on a white canvas.
      * {@code outputQuad} is top-left, top-right, bottom-right, bottom-left in the destination.
      */
@@ -617,6 +612,11 @@ public final class Geometry {
         return dest;
     }
 
+    /**
+     * Samples {@code source} so that the expanded quadrilateral lands on a square with a white quiet zone.
+     * The returned map sends rectified pixels back through {@code toSource}.
+     * Returns null when the quad cannot be deskewed.
+     */
     public static Transformed rectify(GrayU8 source, ImagePoint[] quad, PixelMap toSource, double expand) {
         if (quad == null || quad.length != 4) {
             return null;

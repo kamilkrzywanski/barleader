@@ -24,7 +24,7 @@ import java.util.Objects;
  *                            data bytes without ECI designators, so binary content survives; for
  *                            the other symbologies the characters of {@code text}. Never null.
  * @param addOn               the 2- or 5-digit EAN/UPC supplement when
- *                            {@link ReadOptions#eanAddOn} asked for it and one was read, else empty
+ *                            {@link ReadOptions#eanAddOn(EanAddOn)} asked for it and one was read, else empty
  */
 public record BarcodeHit(
         String text,
