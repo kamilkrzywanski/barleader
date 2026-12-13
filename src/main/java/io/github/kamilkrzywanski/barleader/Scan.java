@@ -609,7 +609,9 @@ final class Scan {
             if (!stop()) {
                 refineMissedBands(linearFormats());
             }
-            if (!stop() && sauvola != null) {
+            // The opened, closed and other morphological images of the Sauvola image are read
+            // for the matrix formats alone: without one they are not built.
+            if (!stop() && sauvola != null && !twoDimensional().isEmpty()) {
                 int index = 0;
                 for (GrayU8 variant : Thresholds.morphology(sauvola)) {
                     tryBinary(variant, "morph-" + index, true, 0.64);
@@ -692,6 +694,9 @@ final class Scan {
             }
         }));
         steps.add(logging(() -> {
+            if (twoDimensional().isEmpty()) {
+                return;
+            }
             GrayU8 sauvola = firstSauvola.get();
             if (!stop() && sauvola != null) {
                 int index = 0;
