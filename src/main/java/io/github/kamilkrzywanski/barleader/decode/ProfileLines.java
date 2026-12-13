@@ -383,9 +383,9 @@ public final class ProfileLines {
             } else {
                 sampler.threshold(cut == 0);
             }
-            boolean[] decoded = decodeRuns(a, b, v);
+            boolean[] decoded = decodeRuns(v);
             if (!decoded[0] && despeckle()) {
-                boolean[] again = decodeRuns(a, b, v);
+                boolean[] again = decodeRuns(v);
                 decoded[1] |= again[1];
                 speckMisses += again[0] ? 0 : 1;
                 // The next cut sizes its window from the runs with their specks.
@@ -410,7 +410,7 @@ public final class ProfileLines {
     }
 
     /** Reads the runs along the line and against it; returns whether anything decoded and whether a read spans half the box. */
-    private boolean[] decodeRuns(double[] a, double[] b, double v) {
+    private boolean[] decodeRuns(double v) {
         int count = sampler.runCount();
         float[] edges = sampler.edges();
         boolean any = false;
