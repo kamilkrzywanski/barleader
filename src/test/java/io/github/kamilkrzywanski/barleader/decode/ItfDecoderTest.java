@@ -1,7 +1,6 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
 import com.google.zxing.BarcodeFormat;
-import com.google.zxing.ChecksumException;
 import com.google.zxing.FormatException;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
@@ -152,7 +151,7 @@ class ItfDecoderTest {
         return row;
     }
 
-    private static String zxing(boolean[] row) throws NotFoundException, FormatException, ChecksumException {
+    private static String zxing(boolean[] row) throws NotFoundException, FormatException {
         BitArray bits = new BitArray(row.length);
         for (int i = 0; i < row.length; i++) {
             if (row[i]) {

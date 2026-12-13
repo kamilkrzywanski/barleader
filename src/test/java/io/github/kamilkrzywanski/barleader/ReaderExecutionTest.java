@@ -22,7 +22,7 @@ class ReaderExecutionTest {
 
     @Test
     @Timeout(value = 3, unit = TimeUnit.MINUTES)
-    void everyExecutionModeReturnsTheSameHits() throws Exception {
+    void everyExecutionModeReturnsTheSameHits() {
         ExecutorService pool = Executors.newFixedThreadPool(3);
         try {
             BarcodeReader shared = BarcodeReader.parallel();

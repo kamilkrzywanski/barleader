@@ -120,7 +120,7 @@ class MainTest {
         try {
             Run write = run("write", "--type=EAN_13", "--add-on=12", "--mm=0.5", "--out=" + pdf, "590123412345");
             assertEquals(0, write.status, write.err);
-            assertTrue(new String(Files.readAllBytes(pdf), StandardCharsets.ISO_8859_1).startsWith("%PDF-1.4"));
+            assertTrue(Files.readString(pdf, StandardCharsets.ISO_8859_1).startsWith("%PDF-1.4"));
         } finally {
             Files.deleteIfExists(pdf);
         }

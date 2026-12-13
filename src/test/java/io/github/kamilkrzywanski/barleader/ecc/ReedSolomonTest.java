@@ -110,7 +110,7 @@ class ReedSolomonTest {
     }
 
     @Test
-    void agreesWithZxingOnErrorsAlone() throws Exception {
+    void agreesWithZxingOnErrorsAlone() {
         Random random = new Random(11);
         com.google.zxing.common.reedsolomon.ReedSolomonDecoder zxing =
                 new com.google.zxing.common.reedsolomon.ReedSolomonDecoder(com.google.zxing.common.reedsolomon.GenericGF.QR_CODE_FIELD_256);

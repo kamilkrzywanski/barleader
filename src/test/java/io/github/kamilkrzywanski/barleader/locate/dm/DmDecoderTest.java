@@ -127,7 +127,7 @@ class DmDecoderTest {
     }
 
     @Test
-    void readsAFlippedFinderOnSquareAndRectangle() throws Exception {
+    void readsAFlippedFinderOnSquareAndRectangle() {
         assertEquals("DM-MIRROR", DmDecoder.decode(flippedL(modules(encode("DM-MIRROR", null)))));
         Map<EncodeHintType, Object> rectangle = new EnumMap<>(EncodeHintType.class);
         rectangle.put(EncodeHintType.DATA_MATRIX_SHAPE, SymbolShapeHint.FORCE_RECTANGLE);
@@ -137,7 +137,7 @@ class DmDecoderTest {
     }
 
     @Test
-    void rejectsABrokenGridAndAnOddSize() throws Exception {
+    void rejectsABrokenGridAndAnOddSize() {
         Bits modules = modules(encode("DM-PRO-123", null));
         Bits broken = new Bits(modules.width, modules.height);
         for (int y = 0; y < modules.height; y++) {
@@ -157,13 +157,13 @@ class DmDecoderTest {
 
     /** Finder modules are not codewords, so error correction still accepts a nearly intact border. */
     @Test
-    void keepsASymbolWhenOneClockModuleIsWrong() throws Exception {
+    void keepsASymbolWhenOneClockModuleIsWrong() {
         Bits modules = modules(encode("A", null));
         assertEquals("A", DmDecoder.decode(copy(modules, 1)));
     }
 
     @Test
-    void rejectsASampleWhoseFinderIsMostlyMissing() throws Exception {
+    void rejectsASampleWhoseFinderIsMostlyMissing() {
         Bits modules = modules(encode("A", null));
         assertTrue(modules.width <= 16 && modules.height <= 16);
         assertNull(DmDecoder.decode(copy(modules, 6)));
@@ -342,7 +342,7 @@ class DmDecoderTest {
      * Natural sizes other than 14 are not asserted.
      */
     @Test
-    void readsTheOfficialWriterSizeRows() throws Exception {
+    void readsTheOfficialWriterSizeRows() {
         Map<EncodeHintType, Object> square = new EnumMap<>(EncodeHintType.class);
         square.put(EncodeHintType.DATA_MATRIX_SHAPE, SymbolShapeHint.FORCE_SQUARE);
         square.put(EncodeHintType.MARGIN, 0);

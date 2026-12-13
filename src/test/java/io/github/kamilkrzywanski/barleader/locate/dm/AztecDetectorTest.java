@@ -238,8 +238,8 @@ class AztecDetectorTest {
         String[] next = new String[n];
         for (int y = 0; y < n; y++) {
             StringBuilder line = new StringBuilder(n * 2);
-            for (int x = 0; x < n; x++) {
-                line.append(rows[x].charAt(y * 2)).append(' ');
+            for (String row : rows) {
+                line.append(row.charAt(y * 2)).append(' ');
             }
             next[y] = line.toString();
         }

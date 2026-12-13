@@ -64,7 +64,7 @@ class MatrixWriterTest {
     }
 
     @Test
-    void dataMatrixMatchesZxing() throws Exception {
+    void dataMatrixMatchesZxing() {
         DataMatrixWriter zxing = new DataMatrixWriter();
         for (String text : texts()) {
             for (DataMatrixShape shape : DataMatrixShape.values()) {

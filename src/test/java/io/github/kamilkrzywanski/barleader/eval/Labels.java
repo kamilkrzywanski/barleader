@@ -137,7 +137,7 @@ final class Labels {
                     }
                     Path bytes = file.resolveSibling(base + ".bin");
                     if (Files.exists(bytes)) {
-                        return new Text(new String(Files.readAllBytes(bytes), StandardCharsets.ISO_8859_1));
+                        return new Text(Files.readString(bytes, StandardCharsets.ISO_8859_1));
                     }
                     Path result = file.resolveSibling(base + ".result.txt");
                     if (Files.exists(result)) {

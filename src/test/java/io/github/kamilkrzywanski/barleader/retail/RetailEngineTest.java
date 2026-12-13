@@ -149,7 +149,7 @@ class RetailEngineTest {
         }
         // Turned by three degrees the first corner moves up along the left side and the second down.
         ProfileLines.Quad turned = shapes.get(4);
-        assertEquals(Math.toDegrees(Math.atan2(turned.y1() - turned.y0(), turned.x1() - turned.x0())), 3, 1e-9);
+        assertEquals(3, Math.toDegrees(Math.atan2(turned.y1() - turned.y0(), turned.x1() - turned.x0())), 1e-9);
         assertEquals(210, Math.hypot(turned.x1() - turned.x0(), turned.y1() - turned.y0()), 1e-9);
         // In a frame that ends inside the box the shapes end with it.
         for (ProfileLines.Quad shape : RetailEngine.alternatives(box, 280, 150)) {
