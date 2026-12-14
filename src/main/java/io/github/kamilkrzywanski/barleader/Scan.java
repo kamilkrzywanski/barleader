@@ -46,7 +46,11 @@ import java.util.function.Supplier;
  */
 final class Scan {
     private final ReadOptions options;
-    private final Set<Symbology> symbologies;
+    /**
+     * The formats asked for. With findAll, once the steps of fast mode have read something, the steps
+     * of aggressive mode after the ±15/±30 angles look for the matrix formats and PDF417 alone.
+     */
+    private Set<Symbology> symbologies;
     /** Set by {@link #run(GrayU8, GrayU8)}, which knows the image the corners are in. */
     private HitCollector hits = new HitCollector();
     private final RegionLocalizer localizer = new RegionLocalizer();
@@ -532,6 +536,9 @@ final class Scan {
                 return hits.list();
             }
         }
+        // Whether fast mode read something, taken before the angles: a read of theirs leaves the rest
+        // of aggressive mode looking for every format.
+        boolean fastRead = options.findAll() && !hits.isEmpty();
 
         // Angle recovery before thresholds: a 30°–50° linear symbol is one rotation away,
         // and the Sauvola / quad work below is much more expensive.
@@ -552,6 +559,19 @@ final class Scan {
                 });
             }
             runAttempts(angles);
+        }
+        // With findAll, once the steps of fast mode have read something, the rest of aggressive mode
+        // looks for the matrix formats and PDF417 alone, and with none of them asked for it ends here.
+        // The angles above still look for every format: a second linear symbol tilted 30°–45° and
+        // blurred, beside one that fast mode read, is read by them alone. On our 9,643 snapshot images
+        // that loses one Code 39 value and four wrong texts and adds one QR code that is not labelled;
+        // on the Tapirscan set with the retail formats every value read stays the same, and aggressive
+        // mode with findAll takes less than half the CPU.
+        if (fastRead) {
+            symbologies = twoDimensional();
+            if (symbologies.isEmpty()) {
+                return hits.list();
+            }
         }
         if (fanout.parallel()) {
             readTailSideBySide(gray);
