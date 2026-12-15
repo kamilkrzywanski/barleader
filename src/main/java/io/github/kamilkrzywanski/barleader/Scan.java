@@ -371,6 +371,7 @@ final class Scan {
         if (candidatesFirst) {
             matrixEvidence(gray, built);
             if (everythingRead(gray)) {
+                lookForDataMatrix(gray);
                 return hits.list();
             }
         }
@@ -478,6 +479,7 @@ final class Scan {
             }
         }
         if (candidatesFirst && everythingRead(gray)) {
+            lookForDataMatrix(gray);
             return hits.list();
         }
         // A miss of the variants still looks for tilted linear strips: first the patches of bars
@@ -3441,6 +3443,20 @@ final class Scan {
             }
         }
         return matrixSignsRead(read);
+    }
+
+    /**
+     * The Data Matrix trace of a read that {@link #everythingRead} ends before the traces. A Data Matrix
+     * shows the locators no sign, so the rule cannot ask for one: beside an EAN-13 or a Code 128 already
+     * read, a blurred or faint one was not looked for. Of 600 synthetic frames with such a symbol beside
+     * a sharp linear one fast mode with findAll read 331 before the rule, 274 without this look and 307
+     * with it, for one to two percent more CPU time on our sets, whose photos hardly label such symbols.
+     */
+    private void lookForDataMatrix(GrayU8 gray) {
+        if (whole && symbologies.contains(Symbology.DATA_MATRIX) && !stop()) {
+            attempts++;
+            accept(dataMatrixTrace(trace(gray), within()));
+        }
     }
 
     /** False on the scan of a box of {@link #unreadRingBox}, which reads its box whole. */
