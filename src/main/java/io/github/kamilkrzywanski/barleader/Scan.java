@@ -567,9 +567,15 @@ final class Scan {
         // that loses one Code 39 value and four wrong texts and adds one QR code that is not labelled;
         // on the Tapirscan set with the retail formats every value read stays the same, and aggressive
         // mode with findAll takes less than half the CPU.
+        // It ends here as well when every QR finder ring, Aztec bullseye and PDF417 sign that
+        // everythingRead counts lies under a read: the locators then left only linear boxes unread,
+        // and the rest does not look for linear formats. On the 1,350 such images of our snapshot
+        // sets it read one value, a QR code of BoofCV under bright spots whose finder rings were not
+        // found, and no other read changes; ended here, aggressive mode with findAll takes 11% less
+        // CPU time on our sets.
         if (fastRead) {
             symbologies = twoDimensional();
-            if (symbologies.isEmpty()) {
+            if (symbologies.isEmpty() || matrixSignsRead(covering(hits.list(), gray))) {
                 return hits.list();
             }
         }
@@ -3413,6 +3419,14 @@ final class Scan {
                 }
             }
         }
+        return matrixSignsRead(read);
+    }
+
+    /**
+     * Whether every QR finder ring and Aztec bullseye, and every PDF417 start or stop pattern in a
+     * region of the locators that counts ({@link #pdf417Sign}), lies under one of {@code read}.
+     */
+    private boolean matrixSignsRead(List<BarcodeHit> read) {
         for (double[] ring : qrRings) {
             if (!signRead(read, ring[0], ring[1])) {
                 return false;
