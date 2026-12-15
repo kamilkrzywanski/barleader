@@ -544,8 +544,15 @@ final class Scan {
         // and the Sauvola / quad work below is much more expensive.
         // The four rotations do not depend on each other. Results are still applied from
         // -15 upward, so a hit on an earlier angle still hides a later one.
+        // With findAll, once fast mode has read something, they run only while a box or strip of the
+        // linear locators lies unread at least TILTED degrees off level and upright, or a PDF417 sign
+        // lies unread (unreadTilted): a symbol nearer level is read level by the steps before, and
+        // turned by 15 or 30 degrees it only leans the other way. On the 3,370 images of our sets that
+        // fast mode read and aggressive mode still ran on, the angles read two wrong EAN-13 and no
+        // value beside boxes nearer level; every value of the Tapirscan set with the retail formats
+        // and of the synthetic frames, a blurred EAN-13 tilted 30° to 45° among them, stays the same.
         Set<Symbology> tilted = rotationFormats();
-        if (!stop() && !tilted.isEmpty()) {
+        if (!stop() && !tilted.isEmpty() && (!fastRead || unreadTilted(gray))) {
             List<Callable<List<BarcodeHit>>> angles = new ArrayList<>();
             for (double angle : new double[]{-15.0, 15.0, -30.0, 30.0}) {
                 if (!Geometry.rotationFits(gray.width, gray.height, angle)) {
@@ -3435,6 +3442,42 @@ final class Scan {
             }
         }
         return true;
+    }
+
+    /** The least tilt off level and upright, in degrees, of an unread box or strip that keeps the angles of aggressive mode after a read ({@link #unreadTilted}). */
+    private static final int TILTED = 8;
+
+    /**
+     * Whether a box or strip of the linear locators that {@link #everythingRead} counts lies unread
+     * at least {@link #TILTED} degrees off level and upright, or a PDF417 sign it counts lies unread:
+     * what the ±15/±30 angles of aggressive mode may still read with findAll after fast mode read
+     * something. Needs {@link #matrixEvidence}.
+     */
+    private boolean unreadTilted(GrayU8 gray) {
+        if (postal()) {
+            return true;
+        }
+        List<BarcodeHit> read = covering(hits.list(), gray);
+        List<LinearBand.Crop> boxes = new ArrayList<>(counted(segments(gray, 16)));
+        boxes.addAll(counted(barStrips(gray)));
+        for (LinearBand.Crop box : boxes) {
+            int off = Math.floorMod(box.degrees(), 90);
+            if (Math.min(off, 90 - off) >= TILTED && !anyCovers(read, box)) {
+                return true;
+            }
+        }
+        if (symbologies.contains(Symbology.PDF_417)) {
+            List<double[]> regions = linearRegions;
+            for (int[] guard : pdf417Guards) {
+                if (regions != null && !inRegion(guard[0], guard[1], regions) || !pdf417Sign(guard)) {
+                    continue;
+                }
+                if (!signRead(read, guard[0], guard[1])) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** The share of the segments of the box with most, or of the energy of the strongest strip, a box or strip needs to count. */
