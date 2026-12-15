@@ -16,21 +16,24 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Without findAll, fast mode reads the EAN/UPC of the original before its matrix symbols: an image with
- * a QR code beside an EAN-13 returns the EAN-13, and one with a PDF417 beside a Code 128 still the PDF417.
- * With findAll, and in aggressive mode, nothing changes.
+ * Without findAll, fast and aggressive mode read the EAN/UPC of the original before its matrix symbols:
+ * an image with a QR code beside an EAN-13 returns the EAN-13, and one with a PDF417 beside a Code 128
+ * still the PDF417. Quick mode returns the matrix symbol, and with findAll nothing changes.
  */
 class RetailFirstTest {
 
     @Test
-    void anEanBesideAQrCodeComesFirstInFastMode() {
+    void anEanBesideAQrCodeComesFirst() {
         BufferedImage both = beside(BarcodeWriter.encode(BarcodeType.QR_CODE, "https://example.com/item/42").toImage(6),
                 BarcodeWriter.encode(BarcodeType.EAN_13, "5901234123457").toImage(4));
         for (BarcodeReader reader : new BarcodeReader[]{BarcodeReader.sequential(), BarcodeReader.parallel()}) {
             assertEquals(List.of("EAN_13|5901234123457"), texts(reader.read(both, ReadOptions.fast())));
             assertEquals(Set.of("EAN_13|5901234123457", "QR_CODE|https://example.com/item/42"),
                     new TreeSet<>(texts(reader.read(both, ReadOptions.fast().findAll(true)))));
-            assertEquals(List.of("QR_CODE|https://example.com/item/42"), texts(reader.read(both, ReadOptions.aggressive())));
+            assertEquals(List.of("EAN_13|5901234123457"), texts(reader.read(both, ReadOptions.aggressive())));
+            assertEquals(Set.of("EAN_13|5901234123457", "QR_CODE|https://example.com/item/42"),
+                    new TreeSet<>(texts(reader.read(both, ReadOptions.aggressive().findAll(true)))));
+            assertEquals(List.of("QR_CODE|https://example.com/item/42"), texts(reader.read(both, ReadOptions.quick())));
         }
     }
 
@@ -40,6 +43,7 @@ class RetailFirstTest {
                 BarcodeWriter.encode(BarcodeType.CODE_128, "ABC-123456").toImage(3));
         for (BarcodeReader reader : new BarcodeReader[]{BarcodeReader.sequential(), BarcodeReader.parallel()}) {
             assertEquals(List.of("PDF_417|DL 12345678 DOE JOHN"), texts(reader.read(both, ReadOptions.fast())));
+            assertEquals(List.of("PDF_417|DL 12345678 DOE JOHN"), texts(reader.read(both, ReadOptions.aggressive())));
         }
     }
 
