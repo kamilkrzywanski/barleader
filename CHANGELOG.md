@@ -2,7 +2,15 @@
 
 The release workflow takes the section of the tagged version as the notes of its GitHub release.
 
-## Unreleased
+## 0.4.0
+
+### In short
+
+- Reads with `findAll` are several times faster than in 0.3.3. On 8,337 images of our sets the median image takes 142 ms of CPU in fast mode instead of 431 and 172 ms in aggressive mode instead of 1,353, and they read 8,826 and 8,877 of 9,833 labelled codes instead of 8,827 and 8,883. The look for Data Matrix described under Reading came after that run and adds 1% to 2%. An image without a barcode gains little.
+- Without `findAll`, fast and aggressive mode return the EAN or UPC of a photo before a QR code, a Data Matrix or a PDF417 beside it. An application that wants the matrix symbol asks for it with `symbologies(...)`, or reads with `findAll(true)` and picks from the list. The median image takes 20 ms of CPU in fast mode instead of 42.
+- With `findAll`, `attempt()`, the corners and the orientation of a hit differ from 0.3.3 on 14% of the images that read in fast mode and 16% in aggressive mode, nearly always for the same texts.
+- With `findAll`, a blurred or faint Data Matrix beside a linear symbol reads a little less often than in 0.3.3: on 307 of 600 synthetic frames in fast mode instead of 331, and on 365 in aggressive mode instead of 377.
+- The public API is the one of 0.3.3.
 
 ### Reading
 
