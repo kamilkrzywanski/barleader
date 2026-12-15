@@ -573,9 +573,23 @@ final class Scan {
         // sets it read one value, a QR code of BoofCV under bright spots whose finder rings were not
         // found, and no other read changes; ended here, aggressive mode with findAll takes 11% less
         // CPU time on our sets.
+        // Where only QR finder rings and Aztec bullseyes lie unread, in a box of at most CROP_SHARE
+        // of the frame (unreadRingBox), a scan of its own reads that box, for the matrix formats, in
+        // place of the rest on the whole frame: on our sets it read two more QR codes of BoofCV and
+        // three QR codes that are not labelled, of shops and makers on KAIST packaging, and aggressive
+        // mode with findAll took 14% less CPU time on our sets.
         if (fastRead) {
             symbologies = twoDimensional();
-            if (symbologies.isEmpty() || matrixSignsRead(covering(hits.list(), gray))) {
+            List<BarcodeHit> read = covering(hits.list(), gray);
+            if (symbologies.isEmpty() || matrixSignsRead(read)) {
+                return hits.list();
+            }
+            int[] box = whole ? unreadRingBox(gray, read) : null;
+            if (box != null) {
+                GrayU8 part = ContentBounds.crop(gray, box);
+                Scan crop = new Scan(options.symbologies(symbologies).timeBudgetMillis(remainingMillis()), fanout);
+                crop.whole = false;
+                accept(moved(crop.runWhole(part, part), PixelMap.IDENTITY, box[0], box[1]));
                 return hits.list();
             }
         }
@@ -3420,6 +3434,60 @@ final class Scan {
             }
         }
         return matrixSignsRead(read);
+    }
+
+    /** False on the scan of a box of {@link #unreadRingBox}, which reads its box whole. */
+    private boolean whole = true;
+
+    /** How far around an unread QR finder ring or Aztec bullseye a box of {@link #unreadRingBox} reaches, in the sizes of the ring. */
+    private static final double RING_REACH = 10;
+    /** The largest share of the frame a box of {@link #unreadRingBox} may hold. */
+    private static final double CROP_SHARE = 0.3;
+
+    /**
+     * The box, in the frame, that reaches {@link #RING_REACH} ring sizes around each QR finder ring
+     * and Aztec bullseye not under one of {@code read}; null when a PDF417 sign that
+     * {@link #everythingRead} counts lies unread, or the box holds more than {@link #CROP_SHARE} of
+     * the frame.
+     */
+    private int[] unreadRingBox(GrayU8 gray, List<BarcodeHit> read) {
+        if (symbologies.contains(Symbology.PDF_417)) {
+            List<double[]> regions = linearRegions;
+            for (int[] guard : pdf417Guards) {
+                if (regions != null && !inRegion(guard[0], guard[1], regions) || !pdf417Sign(guard)) {
+                    continue;
+                }
+                if (!signRead(read, guard[0], guard[1])) {
+                    return null;
+                }
+            }
+        }
+        double x0 = Double.MAX_VALUE;
+        double y0 = Double.MAX_VALUE;
+        double x1 = -Double.MAX_VALUE;
+        double y1 = -Double.MAX_VALUE;
+        List<double[]> signs = new ArrayList<>(qrRings);
+        signs.addAll(aztecRings);
+        for (double[] ring : signs) {
+            if (signRead(read, ring[0], ring[1])) {
+                continue;
+            }
+            double reach = Math.max(32, RING_REACH * ring[2]);
+            x0 = Math.min(x0, ring[0] - reach);
+            y0 = Math.min(y0, ring[1] - reach);
+            x1 = Math.max(x1, ring[0] + reach);
+            y1 = Math.max(y1, ring[1] + reach);
+        }
+        if (x1 < x0) {
+            return null;
+        }
+        int[] box = {(int) Math.max(0, Math.floor(x0)), (int) Math.max(0, Math.floor(y0)),
+                (int) Math.min(gray.width, Math.ceil(x1)), (int) Math.min(gray.height, Math.ceil(y1))};
+        if (box[2] - box[0] < 2 || box[3] - box[1] < 2
+                || (double) (box[2] - box[0]) * (box[3] - box[1]) > CROP_SHARE * gray.width * (double) gray.height) {
+            return null;
+        }
+        return box;
     }
 
     /**
