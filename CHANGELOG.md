@@ -4,6 +4,10 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+### Reading
+
+- With `findAll` a read that stops because everything the locators found is read looks for Data Matrix symbols before it ends. A Data Matrix shows the locators no sign, so beside an EAN-13 or a Code 128 already read a blurred or faint one was not looked for since the stop came in after 0.3.3. Of 600 synthetic frames with a degraded Data Matrix beside a sharp linear symbol fast mode with `findAll` reads 307 and aggressive mode 365, where they read 274 and 332 without the look and 331 and 377 in 0.3.3. On our 9,643 snapshot images every text stays the same, and the look takes 1.7% of the CPU time of fast mode with `findAll` and 1% of aggressive mode's. 180 such frames are now part of the tests, with 120 more for QR codes and Aztec.
+
 ### Speed
 
 - Aggressive mode without `findAll` reads the EAN/UPC of the original image before its matrix symbols, as fast mode does: a photo with a QR code, a Data Matrix or a PDF417 beside its EAN or UPC returns the EAN or UPC. On our 9,643 snapshot images 44 return another first symbol, which reads 20 more labelled codes and 20 fewer wrong texts, 16 of them KAIST product photos and 4 Arte-Lab photos; on one BarBeR photo it returns an EAN-8 that is not labelled instead of the labelled QR code beside it. No other read changes. Read beside the previous version on six pinned efficiency cores, the order swapped from image to image, the median read takes 21 ms of CPU instead of 37 and all of them 4% less, 8% less on frames of 2 megapixels or more. With `findAll`, and with the retail formats, which ask for no matrix symbol, every read is the same.
