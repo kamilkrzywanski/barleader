@@ -151,7 +151,7 @@ final class SnapshotReport {
             }
             if (anyRegion) {
                 regions.append(regionRow("**total**", total(set.getValue())));
-                out.append("\nImages labelled code by code, BarBeR by text and the others only by place, QR codes by ")
+                out.append("\nImages labelled code by code, BarBeR and the synthetic frames by text and the others only by place, QR codes by ")
                         .append("corners and EAN codes by boxes: codes found of all codes, then reads that matched no code:\n\n")
                         .append(regions);
             }

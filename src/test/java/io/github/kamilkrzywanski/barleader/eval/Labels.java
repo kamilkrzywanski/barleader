@@ -35,6 +35,7 @@ import java.util.stream.Stream;
  *   <li>BarBeR: one VIA file a source set under {@code Annotations/VIA} gives every code of every
  *       image its type, polygon and text; the text is {@code -1} or {@code ^} where the authors
  *       could not decode it.</li>
+ *   <li>Synthetic frames: {@link BesideFrame} knows both texts it draws.</li>
  * </ul>
  */
 final class Labels {
@@ -70,11 +71,11 @@ final class Labels {
         static final String EAN = "EAN";
     }
 
-    /** Every code of an image with its text, as BarBeR labels them. */
+    /** Every code of an image with its text, as BarBeR and the synthetic frames label them. */
     record Codes(List<Code> codes) implements Expected {
     }
 
-    /** One BarBeR code; the text is null where the authors could not decode it. */
+    /** One code; the text is null where the authors of BarBeR could not decode it. */
     record Code(String type, String text, List<ImagePoint> polygon) {
     }
 
@@ -120,6 +121,11 @@ final class Labels {
                     List<Code> codes = barber(file.getParent()).codes().get(file.getFileName().toString());
                     return codes == null ? new Unlabelled() : new Codes(codes);
                 }
+                case "synthetic": {
+                    BesideFrame frame = BesideFrame.at(name);
+                    return new Codes(List.of(new Code(frame.linearType().name(), frame.linearText(), List.of()),
+                            new Code(frame.type().name(), frame.text(), List.of())));
+                }
                 case "boofcv-qr": {
                     Path label = file.resolveSibling(base + ".txt");
                     if (folder.equals("decoding")) {
@@ -155,13 +161,16 @@ final class Labels {
         }
     }
 
-    /** {@code arte-lab}, {@code zxing-cpp}, {@code kaist-deal}, {@code zxing-blackbox}, {@code boofcv-qr} or {@code other}. */
+    /** {@code arte-lab}, {@code zxing-cpp}, {@code kaist-deal}, {@code zxing-blackbox}, {@code boofcv-qr}, {@code barber}, {@code synthetic} or {@code other}. */
     static String set(String name) {
         if (name.startsWith("datasets/artelab")) {
             return "arte-lab";
         }
         if (name.startsWith("datasets/zxing-cpp") || name.startsWith("src/test/resources/official")) {
             return "zxing-cpp";
+        }
+        if (name.startsWith(BesideFrame.ROOT)) {
+            return "synthetic";
         }
         if (name.startsWith("external/")) {
             String rest = name.substring("external/".length());
