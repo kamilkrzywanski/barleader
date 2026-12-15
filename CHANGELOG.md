@@ -6,7 +6,7 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ### Reading
 
-- With `findAll` a read that stops because everything the locators found is read looks for Data Matrix symbols before it ends. A Data Matrix shows the locators no sign, so beside an EAN-13 or a Code 128 already read a blurred or faint one was not looked for since the stop came in after 0.3.3. Of 600 synthetic frames with a degraded Data Matrix beside a sharp linear symbol fast mode with `findAll` reads 307 and aggressive mode 365, where they read 274 and 332 without the look and 331 and 377 in 0.3.3. On our 9,643 snapshot images every text stays the same, and the look takes 1.7% of the CPU time of fast mode with `findAll` and 1% of aggressive mode's. 180 such frames are now part of the tests, with 120 more for QR codes and Aztec.
+- With `findAll` a read that stops because everything the locators found is read looks for Data Matrix symbols before it ends. A Data Matrix shows the locators no sign, so beside an EAN-13 or a Code 128 already read a blurred or faint one was not looked for since the stop came in after 0.3.3. Of 600 synthetic frames with a degraded Data Matrix beside a sharp linear symbol fast mode with `findAll` reads 307 and aggressive mode 365, where they read 274 and 332 without the look and 331 and 377 in 0.3.3. On our 9,643 snapshot images every text stays the same, and the look takes 1.7% of the CPU time of fast mode with `findAll` and 1% of aggressive mode's. 120 such frames are now part of the tests and of the snapshot, with 60 more for QR codes and 60 for Aztec codes.
 
 ### Speed
 

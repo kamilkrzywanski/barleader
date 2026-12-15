@@ -122,7 +122,7 @@ mvn -q -Psnapshot test-compile exec:java -Dexec.args="target/snapshot-after.tsv"
 diff target/snapshot-before.tsv target/snapshot-after.tsv
 ```
 
-`Snapshot` reads every image with plain ZXing and in fast, aggressive and fast-with-`findAll` mode, without a time budget and without timings, so two runs of the same code give the same bytes and `diff` shows every read whose text, symbology, attempt, orientation or corners moved. A change meant only for speed must give an empty `diff`. Beside the TSV comes `<file>.summary.md`, scored per set and folder against the labels.
+`Snapshot` reads every image with plain ZXing and in fast, aggressive and fast-with-`findAll` mode, without a time budget and without timings, so two runs of the same code give the same bytes and `diff` shows every read whose text, symbology, attempt, orientation or corners moved. A change meant only for speed must give an empty `diff`. Beside the TSV comes `<file>.summary.md`, scored per set and folder against the labels. The 240 frames of `BesideFrame`, which `FindAllBesideTest` reads too, are made in the run and printed under `synthetic/`, a set of their own with no part in the numbers of the photo sets.
 
 Larger public sets are fetched outside the repository by `scripts/fetch-datasets.sh` (by default into `~/.cache/barleader/datasets`, checked by SHA-256): KAIST DEAL, the ZXing 3.5.4 test images and BoofCV's QR set. BarBeR needs an account and is only unpacked from a given archive (`BARBER_ZIP=<path>`). Add them to a snapshot with `--external <dir>`. The README has the resulting tables.
 
