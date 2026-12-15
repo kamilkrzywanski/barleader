@@ -1,5 +1,6 @@
 package io.github.kamilkrzywanski.barleader.eval;
 
+import io.github.kamilkrzywanski.barleader.BarcodeType;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 import io.github.kamilkrzywanski.barleader.eval.Labels.Code;
 import io.github.kamilkrzywanski.barleader.eval.Labels.Codes;
@@ -12,6 +13,7 @@ import io.github.kamilkrzywanski.barleader.eval.Labels.Regions;
 import io.github.kamilkrzywanski.barleader.eval.Labels.Text;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -77,6 +79,22 @@ class LabelsTest {
         List<Read> reads = List.of(read("EAN_13", "8005200006304"), read("CODE_39", "S015610095C"),
                 read("EAN_13", "0734646964449"), read("QR_CODE", "elsewhere"));
         assertEquals(new RegionScore(3, 3, 1), Labels.judgeCodes(codes, reads));
+    }
+
+    @Test
+    void syntheticFramesAreLabelledByTheirPath() {
+        BesideFrame frame = new BesideFrame(BarcodeType.DATA_MATRIX, 7);
+        assertEquals("synthetic/data-matrix-beside-linear/007", frame.path());
+        assertEquals("synthetic", Labels.set(frame.path()));
+        assertEquals("data-matrix-beside-linear", Labels.family(frame.path()));
+        assertEquals(240, BesideFrame.all().size());
+        for (BesideFrame each : BesideFrame.all()) {
+            assertEquals(each, BesideFrame.at(each.path()));
+        }
+        Codes codes = (Codes) Labels.of(Path.of(frame.path()), frame.path());
+        Read linear = read(frame.linearType().name(), frame.linearText());
+        assertEquals(new RegionScore(2, 2, 0), Labels.judgeCodes(codes, List.of(linear, read("DATA_MATRIX", "ITEM-70007"))));
+        assertEquals(new RegionScore(1, 2, 1), Labels.judgeCodes(codes, List.of(linear, read("DATA_MATRIX", "ITEM-70008"))));
     }
 
     @Test
