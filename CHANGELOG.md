@@ -2,6 +2,8 @@
 
 The release workflow takes the section of the tagged version as the notes of its GitHub release.
 
+## Unreleased
+
 ## 0.4.0
 
 ### In short
