@@ -295,13 +295,13 @@ final class Scan {
     private boolean retailFirst;
 
     private void tryOriginals(GrayLuminanceSource original) {
-        // In fast mode without findAll the EAN/UPC reader goes first on the original, before the matrix
-        // detectors, which took a third of the CPU of fast mode on our sets, searching the hybrid matrix
-        // in both polarities on the many photos whose EAN or UPC the original then read. A photo with a
-        // QR code or a Data Matrix beside its EAN returns the EAN: of our 9,643 snapshot images 46 return
-        // another first symbol, with 20 more labelled codes and 20 fewer wrong texts, and the median read
-        // takes 39% less CPU.
-        retailFirst = options.mode() == DecodeMode.FAST && !options.findAll();
+        // In fast and aggressive mode without findAll the EAN/UPC reader goes first on the original,
+        // before the matrix detectors, which took a third of the CPU of fast mode on our sets, searching
+        // the hybrid matrix in both polarities on the many photos whose EAN or UPC the original then read.
+        // A photo with a QR code or a Data Matrix beside its EAN returns the EAN: of our 9,643 snapshot
+        // images 46 return another first symbol in fast mode and 44 in aggressive mode, each with 20 more
+        // labelled codes and 20 fewer wrong texts, and the median read takes 39% and 44% less CPU.
+        retailFirst = options.mode() != DecodeMode.QUICK && !options.findAll();
         tryOriginal(original, false, "original-hybrid", 0.92, options.findAll(), symbologies);
         retailFirst = false;
         // The global binarizer changes only the black matrix. The other linear readers threshold
