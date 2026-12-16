@@ -10,6 +10,7 @@ import io.github.kamilkrzywanski.barleader.decode.Code128Fit;
 import io.github.kamilkrzywanski.barleader.decode.Code39Fit;
 import io.github.kamilkrzywanski.barleader.decode.EanCrossCheck;
 import io.github.kamilkrzywanski.barleader.decode.EanFit;
+import io.github.kamilkrzywanski.barleader.decode.Pdf417Fit;
 import io.github.kamilkrzywanski.barleader.decode.ProfileLines;
 import io.github.kamilkrzywanski.barleader.decode.SourceCheck;
 import io.github.kamilkrzywanski.barleader.retail.RetailEngine;
@@ -143,6 +144,8 @@ final class Scan {
     private boolean aztecEvidence;
     /** The PDF417 start and stop patterns of the frame, as x and y ({@link #pdf417Shown}). */
     private List<int[]> pdf417Guards = List.of();
+    /** The hybrid matrix of the frame the patterns were looked for on. */
+    private BlackMatrix frameBlack;
     /**
      * The QR finder rings and the Aztec bullseyes {@link #matrixEvidence} saw that look like one
      * ({@link #squaresOrPairs}, {@link #squares}), as x, y and size in the frame's pixels. What gates the
@@ -424,6 +427,7 @@ final class Scan {
         }
         if (candidatesFirst) {
             matrixEvidence(gray, built);
+            tryPdf417Fit(gray, built);
             if (everythingRead(gray)) {
                 lookForDataMatrix(gray);
                 return hits.list();
@@ -438,6 +442,12 @@ final class Scan {
                     matrixEvidence(gray, built);
                 }
             }));
+            if (!candidatesFirst) {
+                tryPdf417Fit(gray, built);
+                if (!hits.isEmpty()) {
+                    return hits.list();
+                }
+            }
             Set<Symbology> read = gated(variants);
             boolean readVariants = !read.isEmpty();
             List<Callable<List<BarcodeHit>>> jobs = new ArrayList<>();
@@ -3594,7 +3604,10 @@ final class Scan {
             });
         }
         if (pdf417) {
-            signs.add(() -> pdf417Guards = BitmapDecoder.pdf417Guards(whole.get()));
+            signs.add(() -> {
+                frameBlack = whole.get();
+                pdf417Guards = BitmapDecoder.pdf417Guards(frameBlack);
+            });
         }
         fanout.runAll(signs);
     }
@@ -3670,11 +3683,24 @@ final class Scan {
      * read, a blurred or faint one was not looked for. Of 600 synthetic frames with such a symbol beside
      * a sharp linear one fast mode with findAll read 331 before the rule, 274 without this look and 307
      * with it, for one to two percent more CPU time on our sets, whose photos hardly label such symbols.
+     * Beside a PDF417 that {@link #tryPdf417Fit} read, as on excise stamps, which carry both, it looks on the
+     * halved frame too, where the variants read a coarse one before.
      */
     private void lookForDataMatrix(GrayU8 gray) {
         if (whole && symbologies.contains(Symbology.DATA_MATRIX) && !stop()) {
             attempts++;
             accept(dataMatrixTrace(trace(gray), within()));
+            boolean stamp = false;
+            for (BarcodeHit hit : hits.list()) {
+                if (hit.symbology() == Symbology.DATA_MATRIX) {
+                    return;
+                }
+                stamp |= hit.attempt().equals("pdf417-fit");
+            }
+            if (stamp && Math.min(gray.width, gray.height) >= 800) {
+                Transformed half = Geometry.boxDownscaled(gray, 2);
+                accept(moved(dataMatrixTrace(TraceMatrix.of(half.image()), within()), half.toSource(), 0, 0));
+            }
         }
     }
 
@@ -3824,6 +3850,72 @@ final class Scan {
             }
         }
         return kept;
+    }
+
+    /**
+     * The rows and columns with a start or stop pattern from which a frame is taken to hold a PDF417 whose bars are too rough
+     * to line up at full size. 75 of the 77 BarBeR photos with a PDF417 have as many; of 700 photos without one, those the
+     * search took longest on, two thirds have fewer.
+     */
+    private static final int MANY_GUARDS = 8;
+
+    /**
+     * The PDF417 symbols whose start pattern shows and lies under no read, read from the gray ({@link Pdf417Fit}): on
+     * the frame, and while a pattern is left, or none is read of {@link #MANY_GUARDS} of them, on the frame halved and
+     * quartered, where thin ink and the grain of paper are gone. It takes no attempt, and comes before the variants, which measure the bars of the same symbols on one
+     * threshold after another.
+     */
+    private void tryPdf417Fit(GrayU8 gray, AtomicReferenceArray<Object> built) {
+        if (!symbologies.contains(Symbology.PDF_417) || !hits.isEmpty() && !options.findAll() || !pdf417Shown()) {
+            return;
+        }
+        boolean read = hits.list().stream().anyMatch(hit -> hit.symbology() == Symbology.PDF_417);
+        for (int factor = 1; factor <= 4 && Math.min(gray.width, gray.height) / factor >= 200; factor *= 2) {
+            if (outOfTime() || (read || factor > 1 && pdf417Guards.size() < MANY_GUARDS) && !unreadPdf417()) {
+                return;
+            }
+            Transformed frame = null;
+            if (factor > 1) {
+                int by = factor;
+                frame = factor == 2 ? built(built, 3, () -> Geometry.boxDownscaled(gray, 2)) : Geometry.boxDownscaled(gray, by);
+            }
+            GrayU8 image = frame == null ? gray : frame.image();
+            BlackMatrix black = frame == null && frameBlack != null
+                    ? frameBlack : BinaryBitmap.hybrid(new GrayLuminanceSource(image)).getBlackMatrix();
+            boolean thorough = pdf417Guards.size() >= MANY_GUARDS || pixels(image) < SMALL_FRAME * 4L;
+            List<List<ImagePoint>> before = new ArrayList<>();
+            for (BarcodeHit hit : hits.list()) {
+                if (hit.corners().size() > 2) {
+                    List<ImagePoint> corners = new ArrayList<>();
+                    for (ImagePoint corner : hit.corners()) {
+                        corners.add(new ImagePoint(corner.x() / factor, corner.y() / factor));
+                    }
+                    before.add(corners);
+                }
+            }
+            for (Pdf417Fit.Found hit : Pdf417Fit.read(image, black, before, thorough)) {
+                List<ImagePoint> corners = new ArrayList<>(4);
+                for (ImagePoint corner : hit.corners()) {
+                    corners.add(new ImagePoint(corner.x() * factor, corner.y() * factor));
+                }
+                hits.add(new BarcodeHit(hit.text(), Symbology.PDF_417, corners, hit.degrees(), 0.83, "pdf417-fit", hit.bytes(), ""));
+                read = true;
+                if (!options.findAll()) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Whether a PDF417 start or stop pattern that counts ({@link #pdf417Sign}) lies under no read. */
+    private boolean unreadPdf417() {
+        List<BarcodeHit> read = hits.list();
+        for (int[] guard : pdf417Guards) {
+            if (pdf417Sign(guard) && !signRead(read, guard[0], guard[1])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
