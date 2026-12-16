@@ -5,6 +5,7 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
 import io.github.kamilkrzywanski.barleader.ImagePoint;
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
 import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 import io.github.kamilkrzywanski.barleader.image.BoxMean;
@@ -43,7 +44,7 @@ public final class Pdf417Fit {
     }
 
     /** One symbol: its corners from the start pattern clockwise as it is read, and how far it is turned. */
-    public record Found(String text, byte[] bytes, List<ImagePoint> corners, int degrees) {
+    public record Found(String text, byte[] bytes, List<ImagePoint> corners, int degrees, SymbolDetails details) {
     }
 
     private record Point(double x, double y) {
@@ -317,7 +318,7 @@ public final class Pdf417Fit {
                 corners.add(new ImagePoint(p.x, p.y));
             }
             int degrees = Math.floorMod((int) Math.round(Math.toDegrees(Math.atan2(right.y, right.x))), 360);
-            return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), degrees);
+            return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), degrees, decoded.details());
         }
 
         /** The right edge of the symbol: that of its stop pattern, past the right row indicators, or of the bar that ends a truncated one. */

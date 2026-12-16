@@ -69,9 +69,10 @@ final class Code128Decoder {
 
     /**
      * Same symbol as {@link #decode(boolean[])}. {@code left} and {@code right} are inclusive
-     * pixel columns of the first bar and the stop pattern.
+     * pixel columns of the first bar and the stop pattern. {@code identifier} is that of ISO/IEC 15424: {@code ]C1}
+     * after an FNC1 in front, a GS1-128, {@code ]C2} with one after a letter or two digits, else {@code ]C0}.
      */
-    record Span(String text, int left, int right) {
+    record Span(String text, int left, int right, String identifier) {
     }
 
     static Span decodeSpan(boolean[] black) {
@@ -179,7 +180,7 @@ final class Code128Decoder {
         if (variance && right - left + 1 >= scale * MAX_VARIANCE_MODULE * (CHAR_MODS * raw.size() + 13)) {
             return null;
         }
-        return new Span(value, left, right);
+        return new Span(value, left, right, text.identifier);
     }
 
     private static int decodePattern(View view, boolean start, boolean variance) {
@@ -249,6 +250,7 @@ final class Code128Decoder {
         private final StringBuilder text = new StringBuilder();
         private int kept;
         private boolean fnc1Seen;
+        private String identifier = "]C0";
         private boolean fnc4All;
         private boolean fnc4Next;
         private boolean shift;
@@ -323,12 +325,14 @@ final class Code128Decoder {
 
         private void fnc1(boolean codeSetC) {
             if (!fnc1Seen && text.isEmpty()) {
+                identifier = "]C1";
                 fnc1Seen = true;
                 return;
             }
             if (!fnc1Seen
                     && ((codeSetC && text.length() == 2 && digit(0) && digit(1))
                     || (!codeSetC && text.length() == 1 && alpha(text.charAt(0))))) {
+                identifier = "]C2";
                 fnc1Seen = true;
                 return;
             }

@@ -8,6 +8,7 @@
 package io.github.kamilkrzywanski.barleader.locate.dm;
 
 import io.github.kamilkrzywanski.barleader.ImagePoint;
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.decode.Decoded;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
@@ -45,7 +46,7 @@ public final class AztecDetector {
     }
 
     /** One decoded symbol. Corners are TL, TR, BR, BL in the gray image. */
-    public record Found(String text, byte[] bytes, List<ImagePoint> corners, int orientationDegrees) {
+    public record Found(String text, byte[] bytes, List<ImagePoint> corners, int orientationDegrees, SymbolDetails details) {
     }
 
     /**
@@ -254,10 +255,12 @@ public final class AztecDetector {
         destination = rotatedCorners(destination, mode.rotate, mode.mirror);
         int layers = 0;
         int dataBlocks = 0;
+        boolean readerInitialisation = false;
         if (!mode.rune) {
             int[] parameters = parameters(mode.message, mode.radius == 5);
             layers = parameters[0];
             dataBlocks = parameters[1];
+            readerInitialisation = parameters[2] == 1;
         }
         int dimension = mode.radius == 5
                 ? 4 * layers + 11
@@ -279,6 +282,7 @@ public final class AztecDetector {
         if (decoded == null) {
             return null;
         }
+        SymbolDetails details = decoded.details();
         List<ImagePoint> corners = new ArrayList<>(4);
         for (P corner : grid.corners) {
             if (!Double.isFinite(corner.x) || !Double.isFinite(corner.y)) {
@@ -286,12 +290,13 @@ public final class AztecDetector {
             }
             corners.add(new ImagePoint(corner.x, corner.y));
         }
-        return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), orientation(grid.corners[0], grid.corners[1]));
+        return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), orientation(grid.corners[0], grid.corners[1]),
+                new SymbolDetails(details.identifier(), details.ecis(), details.sequence(), readerInitialisation));
     }
 
     private static Decoded rune(int value) {
         String text = runeText(value);
-        return text == null ? null : new Decoded(text, text.getBytes(StandardCharsets.US_ASCII));
+        return text == null ? null : new Decoded(text, text.getBytes(StandardCharsets.US_ASCII), SymbolDetails.of("]zC"));
     }
 
     /** Rune value, three digits, matching zxing-cpp {@code ToString(value, 3)}. */
@@ -303,26 +308,29 @@ public final class AztecDetector {
     }
 
     /**
-     * Layers and data-block count from the corrected mode message.
-     * The artificial reader-init bit is cleared before the block count is read.
+     * Layers, data-block count and, 1 or 0, the reader initialisation from the corrected mode message: a count
+     * the layers cannot hold marks a symbol for the reader, and the bit is cleared before the count is read.
      */
     private static int[] parameters(int modeMessage, boolean compact) {
         int layers;
         int blocks;
+        int reader = 0;
         if (compact) {
             layers = (modeMessage >> 6) + 1;
             if (layers == 1 && (modeMessage & 0x20) != 0) {
                 modeMessage &= ~0x20;
+                reader = 1;
             }
             blocks = (modeMessage & 0x3F) + 1;
         } else {
             layers = (modeMessage >> 11) + 1;
             if (layers <= 22 && (modeMessage & 0x400) != 0) {
                 modeMessage &= ~0x400;
+                reader = 1;
             }
             blocks = (modeMessage & 0x7FF) + 1;
         }
-        return new int[]{layers, blocks};
+        return new int[]{layers, blocks, reader};
     }
 
     /**

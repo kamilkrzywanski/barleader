@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.locate.dm;
 
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.decode.Decoded;
 import io.github.kamilkrzywanski.barleader.decode.TextDecoder;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
@@ -503,12 +504,16 @@ final class QrDecoder {
             while (!endOfStream(bits, rmqr ? 3 : 4)) {
                 int mode = rmqr ? RMQR_MODES[bits.read(3)] : bits.read(4);
                 switch (mode) {
-                    case 0x05 -> content.fnc1 = true;
+                    case 0x05 -> {
+                        content.fnc1 = true;
+                        content.kind = '3';
+                    }
                     case 0x09 -> {
                         if (content.size() != 0) {
                             return null;
                         }
                         content.fnc1 = true;
+                        content.kind = '5';
                         int app = bits.read(8);
                         if (app < 100) {
                             String indicator = digits(app, 2);
@@ -523,9 +528,10 @@ final class QrDecoder {
                         }
                     }
                     case 0x03 -> {
-                        bits.read(4);
-                        bits.read(4);
-                        bits.read(8);
+                        // The index, the number of symbols less one and the parity of the whole message.
+                        int index = bits.read(4);
+                        int size = bits.read(4) + 1;
+                        content.sequence = new SymbolDetails.Sequence(index, size > 1 && index < size ? size : 0, Integer.toString(bits.read(8)));
                     }
                     case 0x07 -> {
                         int eci = parseEci(bits);
@@ -555,7 +561,7 @@ final class QrDecoder {
                 }
             }
             String text = content.render();
-            return text.isEmpty() ? null : new Decoded(text, content.raw());
+            return text.isEmpty() ? null : new Decoded(text, content.raw(), content.details());
         } catch (IllegalArgumentException truncated) {
             return null;
         }
@@ -644,6 +650,14 @@ final class QrDecoder {
         private boolean hasEci;
         private int declared = ECI_LATIN1;
         private boolean fnc1;
+        /** The modifier of the symbology identifier: 1, 3 for GS1 and 5 for an industry format. */
+        private char kind = '1';
+        private SymbolDetails.Sequence sequence;
+        private final List<Integer> ecis = new ArrayList<>();
+
+        SymbolDetails details() {
+            return new SymbolDetails("]Q" + kind, ecis, sequence, false);
+        }
 
         int size() {
             return bytes.size();
@@ -670,6 +684,7 @@ final class QrDecoder {
             hasEci |= isEci;
             if (isEci) {
                 declared = eci;
+                ecis.add(eci);
             }
         }
 

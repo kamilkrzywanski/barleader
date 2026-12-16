@@ -257,7 +257,7 @@ final class Scan {
                 corners.add(new ImagePoint(p.x() + dx, p.y() + dy));
             }
             out.add(new BarcodeHit(hit.text(), hit.symbology(), corners, hit.orientationDegrees(),
-                    hit.confidence(), hit.attempt(), hit.bytes(), hit.addOn()));
+                    hit.confidence(), hit.attempt(), hit.bytes(), hit.addOn(), hit.details()));
         }
         return out;
     }
@@ -1514,7 +1514,10 @@ final class Scan {
                 List.of(map.toSource(found.left(), found.y()), map.toSource(found.right(), found.y())),
                 Math.floorMod(strip.degrees() + (found.upsideDown() ? 180 : 0), 360),
                 0.60,
-                "code128-fit"
+                "code128-fit",
+                null,
+                "",
+                SymbolDetails.of(found.identifier())
         );
     }
 
@@ -2669,7 +2672,7 @@ final class Scan {
             for (ImagePoint corner : hit.corners()) {
                 corners.add(half.toSource().toSource(corner.x(), corner.y()));
             }
-            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, corners, hit.orientationDegrees(), 0.84, "qr-trace-2", hit.bytes(), ""));
+            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, corners, hit.orientationDegrees(), 0.84, "qr-trace-2", hit.bytes(), "", hit.details()));
         }
         return read;
     }
@@ -2695,7 +2698,7 @@ final class Scan {
         }
         List<BarcodeHit> read = new ArrayList<>();
         for (QrDetector.Found hit : QrFit.read(gray, matrix, corners)) {
-            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, hit.corners(), hit.orientationDegrees(), 0.83, "qr-fit", hit.bytes(), ""));
+            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, hit.corners(), hit.orientationDegrees(), 0.83, "qr-fit", hit.bytes(), "", hit.details()));
         }
         return read;
     }
@@ -2767,7 +2770,7 @@ final class Scan {
         List<BarcodeHit> read = new ArrayList<>(found.size());
         for (QrDetector.Found hit : found) {
             read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, frameCorners(hit.corners()), hit.orientationDegrees(), 0.85,
-                    "qr-trace", hit.bytes(), ""));
+                    "qr-trace", hit.bytes(), "", hit.details()));
         }
         return read;
     }
@@ -2776,7 +2779,7 @@ final class Scan {
         List<BarcodeHit> read = new ArrayList<>();
         for (MicroQrDetector.Found found : matrix.microQr()) {
             read.add(new BarcodeHit(found.text(), Symbology.MICRO_QR, frameCorners(found.corners()), found.orientationDegrees(),
-                    0.85, "mqr-trace", found.bytes(), ""));
+                    0.85, "mqr-trace", found.bytes(), "", found.details()));
         }
         return read;
     }
@@ -2785,7 +2788,7 @@ final class Scan {
         List<BarcodeHit> read = new ArrayList<>();
         for (AztecDetector.Found found : matrix.aztec()) {
             read.add(new BarcodeHit(found.text(), Symbology.AZTEC, frameCorners(found.corners()), found.orientationDegrees(),
-                    0.85, "aztec-trace", found.bytes(), ""));
+                    0.85, "aztec-trace", found.bytes(), "", found.details()));
         }
         return read;
     }
@@ -2794,7 +2797,7 @@ final class Scan {
         List<BarcodeHit> read = new ArrayList<>();
         for (DataMatrixDetector.Found found : matrix.dataMatrix(within)) {
             read.add(new BarcodeHit(found.text(), Symbology.DATA_MATRIX, frameCorners(found.corners()), found.orientationDegrees(),
-                    0.85, "dm-trace", found.bytes(), ""));
+                    0.85, "dm-trace", found.bytes(), "", found.details()));
         }
         return read;
     }
@@ -3112,7 +3115,7 @@ final class Scan {
             int degrees = !found.upsideDown() && turned == 0 ? -1 : Math.floorMod(turned + (found.upsideDown() ? 180 : 0), 360);
             hits.add(new BarcodeHit(found.text(), found.symbology(),
                     List.of(new ImagePoint(found.leftX(), found.leftY()), new ImagePoint(found.rightX(), found.rightY())),
-                    degrees, 0.70, found.support() == 2 ? PAIR : found.profile()));
+                    degrees, 0.70, found.support() == 2 ? PAIR : found.profile(), null, "", found.details()));
         }
         // Where no line read: the rows of the retail engine, which follow up a box whose rows show guards,
         // and which read an EAN-8 beside the long symbols when one is asked for.
@@ -3898,7 +3901,7 @@ final class Scan {
                 for (ImagePoint corner : hit.corners()) {
                     corners.add(new ImagePoint(corner.x() * factor, corner.y() * factor));
                 }
-                hits.add(new BarcodeHit(hit.text(), Symbology.PDF_417, corners, hit.degrees(), 0.83, "pdf417-fit", hit.bytes(), ""));
+                hits.add(new BarcodeHit(hit.text(), Symbology.PDF_417, corners, hit.degrees(), 0.83, "pdf417-fit", hit.bytes(), "", hit.details()));
                 read = true;
                 if (!options.findAll()) {
                     return;

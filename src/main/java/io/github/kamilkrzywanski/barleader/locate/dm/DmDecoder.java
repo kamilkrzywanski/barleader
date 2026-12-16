@@ -10,6 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.locate.dm;
 
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.decode.Decoded;
 import io.github.kamilkrzywanski.barleader.decode.TextDecoder;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
@@ -156,8 +157,19 @@ final class DmDecoder {
             if (data == null) {
                 return null;
             }
-            return decodeStreamContent(data);
+            Decoded decoded = decodeStreamContent(data);
+            return decoded == null || version.number < FIRST_EXTENDED ? decoded : extended(decoded);
         }
+    }
+
+    /** The first of the versions of the rectangular extension, ISO/IEC 21471. */
+    private static final int FIRST_EXTENDED = 31;
+
+    /** {@code decoded} with the symbology identifier of the rectangular extension, whose modifiers are six higher. */
+    private static Decoded extended(Decoded decoded) {
+        SymbolDetails details = decoded.details();
+        return new Decoded(decoded.text(), decoded.bytes(), new SymbolDetails(
+                "]d" + (details.identifier().charAt(2) - '0' + 6), details.ecis(), details.sequence(), details.readerInitialisation()));
     }
 
     /**
@@ -490,13 +502,14 @@ final class DmDecoder {
                     if (!firstCodeword) {
                         fail();
                     }
-                    structuredAppend(bits);
+                    content.sequence = structuredAppend(bits);
                     firstFnc1 = 5;
                 }
                 case 234 -> {
                     if (!firstCodeword) {
                         fail();
                     }
+                    content.readerInitialisation = true;
                 }
                 case 235 -> upper.set = true;
                 case 236 -> {
@@ -529,27 +542,32 @@ final class DmDecoder {
         if (!trailer.isEmpty()) {
             content.append(trailer.toString());
         }
-        return new Decoded(content.render(), content.raw());
+        return new Decoded(content.render(), content.raw(), content.details());
     }
 
     private static void fnc1(BitReader bits, Content content, int firstFnc1) {
         int offset = bits.byteOffset();
         if (offset == firstFnc1) {
+            content.kind = 2;
             return;
         }
         if (offset == firstFnc1 + 1
                 && ((content.size() == 1 && isAlpha(content.byteAt(0)))
                 || (content.size() == 2 && isDigit(content.byteAt(0)) && isDigit(content.byteAt(1))))) {
+            content.kind = 3;
             return;
         }
         content.appendByte(29);
     }
 
-    /** Three codewords. The file id is not part of the text. */
-    private static void structuredAppend(BitReader bits) {
-        bits.read(8);
-        bits.read(8);
-        bits.read(8);
+    /** Three codewords: the index and 17 less the number of symbols, four bits each, and the two of the file id. */
+    private static SymbolDetails.Sequence structuredAppend(BitReader bits) {
+        int indicator = bits.read(8);
+        int index = indicator >> 4;
+        int size = 17 - (indicator & 0x0F);
+        int id = bits.read(8) << 8;
+        id |= bits.read(8);
+        return new SymbolDetails.Sequence(index, size == 17 || size <= index ? 0 : size, Integer.toString(id));
     }
 
     private static int parseEci(BitReader bits) {
@@ -757,6 +775,15 @@ final class DmDecoder {
         private final List<Integer> bytes = new ArrayList<>();
         private final List<int[]> segments = new ArrayList<>();
         private boolean hasEci;
+        /** The modifier of the symbology identifier: 1, 2 for GS1 and 3 for an industry format. */
+        private int kind = 1;
+        private SymbolDetails.Sequence sequence;
+        private boolean readerInitialisation;
+        private final List<Integer> ecis = new ArrayList<>();
+
+        SymbolDetails details() {
+            return new SymbolDetails("]d" + kind, ecis, sequence, readerInitialisation);
+        }
 
         int size() {
             return bytes.size();
@@ -782,6 +809,9 @@ final class DmDecoder {
                 segments.add(new int[]{eci, bytes.size()});
             }
             hasEci |= isEci;
+            if (isEci) {
+                ecis.add(eci);
+            }
         }
 
         void append(String text) {

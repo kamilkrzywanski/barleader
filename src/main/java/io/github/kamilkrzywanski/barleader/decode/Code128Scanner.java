@@ -19,7 +19,7 @@ import java.util.function.Predicate;
  */
 final class Code128Scanner {
     /** One Code 128. {@code left} and {@code right} are inclusive columns on {@code row}. */
-    record Found(String text, int left, int right, int row, boolean upsideDown) {
+    record Found(String text, int left, int right, int row, boolean upsideDown, String identifier) {
     }
 
     private Code128Scanner() {
@@ -84,7 +84,7 @@ final class Code128Scanner {
         if (right < left) {
             return null;
         }
-        return new Found(span.text(), left, right, y, upsideDown);
+        return new Found(span.text(), left, right, y, upsideDown, span.identifier());
     }
 
 }

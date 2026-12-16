@@ -74,6 +74,7 @@ A clean symbol is read on the first attempt in either mode, so `aggressive()` on
 | `orientationDegrees` | Clockwise degrees with the Y axis down, or `-1` when unknown. |
 | `bytes` | The content as the symbol stores it, before any character set is applied: for QR Code, Micro QR, Data Matrix, Aztec and PDF417 the data bytes without ECI designators, so binary payloads come back intact; for the other symbologies the characters of the text. |
 | `addOn` | The EAN/UPC supplement when `eanAddOn` asked for it and one was read, else empty. |
+| `details` | What the symbol says about its content, as `SymbolDetails`: the symbology identifier of ISO/IEC 15424 that a hand scanner sends in front of the text (`]C1` for GS1-128, `]Q3` for a GS1 QR Code; `gs1()` tells them all), the ECIs it announces, its place in a message split over several symbols (`sequence()` with index, size and id: structured append, Macro PDF417), and whether it is meant to set up the reader. |
 | `confidence` | A heuristic in `[0, 1]` from the order of the attempt that read the symbol. It is not a calibrated probability. |
 | `attempt` | The name of that attempt, such as `original-hybrid` or `rotate--15.0`. For diagnostics only; names may change between versions. |
 
@@ -174,7 +175,6 @@ The text is one segment in the most compact mode that holds all of it: numeric, 
 - MaxiCode in a photo: its decoder reads only a clean symbol that fills the image, and there is no detector for it yet. Telepen and DX film edge are read from the rows of each attempt, but have been tried on a handful of samples only.
 - POSTNET, Intelligent Mail, Australia Post and KIX without the Royal Mail start, stop and check.
 - QR Model 1, Han Xin, DotCode and Code 32 as an Italian pharmacode (it reads as its Code 39 text).
-- ECI, structured-append and symbology-identifier metadata are not exposed in `BarcodeHit` yet.
 
 ## Command line
 
@@ -189,7 +189,7 @@ java -jar target/barleader.jar write --type=PDF_417 --level=4 --truncated --out=
 java -jar target/barleader.jar write --type=EAN_13 --add-on=12 --mm=0.33 --out=label.pdf 590123412345
 ```
 
-Plain output is one tab-separated line per symbol: file, symbology, text, attempt, orientation, corners and the EAN/UPC supplement (`-` when there is none). Tabs and line breaks in the text are escaped. `--json` prints one JSON object per symbol. The exit code is 0 when every image had a symbol, 1 when one had none, and 2 for wrong usage or an unreadable file.
+Plain output is one tab-separated line per symbol: file, symbology, text, attempt, orientation, corners and the EAN/UPC supplement (`-` when there is none). Tabs and line breaks in the text are escaped. `--json` prints one JSON object per symbol, with the symbology identifier and, where the symbol has them, its ECIs and its place in a split message. The exit code is 0 when every image had a symbol, 1 when one had none, and 2 for wrong usage or an unreadable file.
 
 `qr` writes a QR Code instead: an image in the format of the `--out` extension, or SVG, also on standard output when there is no `--out`. `--level`, `--version`, `--mask`, `--charset`, `--gs1` and `--compact` are the `QrOptions`, `--module` the pixels a module and `--quiet` the quiet zone in modules. `write --type=...` writes any `BarcodeType` the same way, also to a `.pdf`, with the `WriteOptions` and `RenderOptions` as options (`java -jar target/barleader.jar write --help` lists them); `--level` is L, M, Q or H for QR Code, 0 to 8 for PDF417 and a percent for Aztec, and `--mm` the millimetres a module in a PDF.
 

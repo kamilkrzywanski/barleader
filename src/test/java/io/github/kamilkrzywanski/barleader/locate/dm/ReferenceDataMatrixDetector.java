@@ -114,7 +114,8 @@ final class ReferenceDataMatrixDetector {
             }
             corners.add(new ImagePoint(corner.x, corner.y));
         }
-        return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), orientation(grid.corners()[0], grid.corners()[1]));
+        return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), orientation(grid.corners()[0], grid.corners()[1]),
+                decoded.details());
     }
 
     private static int orientation(P a, P b) {

@@ -7,6 +7,7 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
 import io.github.kamilkrzywanski.barleader.ImagePoint;
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
 
 import java.util.ArrayList;
@@ -49,7 +50,7 @@ final class Pdf417ScanningDecoder {
      * One PDF417 in the input image. {@code rotation} is 0, 90, 180, or 270.
      * Corners are the outer guards, already mapped back from the detector's rotation.
      */
-    record Found(String text, byte[] bytes, List<ImagePoint> corners, int rotation) {
+    record Found(String text, byte[] bytes, List<ImagePoint> corners, int rotation, SymbolDetails details) {
     }
 
     /**
@@ -67,7 +68,7 @@ final class Pdf417ScanningDecoder {
             if (decoded == null || decoded.text().isBlank()) {
                 continue;
             }
-            hits.add(new Found(decoded.text(), decoded.bytes(), outerGuards(found, symbol.points), found.rotation));
+            hits.add(new Found(decoded.text(), decoded.bytes(), outerGuards(found, symbol.points), found.rotation, decoded.details()));
             if (!multiple) {
                 break;
             }

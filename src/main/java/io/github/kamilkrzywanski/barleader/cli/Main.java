@@ -9,6 +9,7 @@ import io.github.kamilkrzywanski.barleader.BarcodeReader;
 import io.github.kamilkrzywanski.barleader.EanAddOn;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 import io.github.kamilkrzywanski.barleader.ReadOptions;
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.Symbology;
 
 import javax.imageio.ImageIO;
@@ -174,10 +175,30 @@ public final class Main {
                 + ",\"symbology\":" + quote(hit.symbology().name())
                 + ",\"text\":" + quote(hit.text())
                 + (hit.addOn().isEmpty() ? "" : ",\"addOn\":" + quote(hit.addOn()))
+                + details(hit.details())
                 + ",\"attempt\":" + quote(hit.attempt())
                 + ",\"orientation\":" + hit.orientationDegrees()
                 + ",\"corners\":" + corners
                 + "}";
+    }
+
+    private static String details(SymbolDetails details) {
+        StringBuilder out = new StringBuilder();
+        if (!details.identifier().isEmpty()) {
+            out.append(",\"identifier\":").append(quote(details.identifier()));
+        }
+        if (!details.ecis().isEmpty()) {
+            out.append(",\"ecis\":").append(details.ecis().toString().replace(" ", ""));
+        }
+        if (details.sequence() != null) {
+            out.append(",\"sequence\":{\"index\":").append(details.sequence().index())
+                    .append(",\"size\":").append(details.sequence().size())
+                    .append(",\"id\":").append(quote(details.sequence().id())).append('}');
+        }
+        if (details.readerInitialisation()) {
+            out.append(",\"readerInitialisation\":true");
+        }
+        return out.toString();
     }
 
     private static String corners(List<ImagePoint> corners) {

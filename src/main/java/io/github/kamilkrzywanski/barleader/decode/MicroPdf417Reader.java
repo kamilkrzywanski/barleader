@@ -6,6 +6,7 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
 import io.github.kamilkrzywanski.barleader.ImagePoint;
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
 import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 
@@ -81,7 +82,7 @@ final class MicroPdf417Reader {
     }
 
     /** One decoded symbol. Corners are TL, TR, BR, BL in the matrix. */
-    record Found(String text, byte[] bytes, List<ImagePoint> corners) {
+    record Found(String text, byte[] bytes, List<ImagePoint> corners, SymbolDetails details) {
     }
 
     static List<Found> read(BlackMatrix image) {
@@ -1071,7 +1072,7 @@ final class MicroPdf417Reader {
         if (decoded == null || decoded.text().isEmpty()) {
             return null;
         }
-        return new Found(decoded.text(), decoded.bytes(), corners(matrix, columns, si, position));
+        return new Found(decoded.text(), decoded.bytes(), corners(matrix, columns, si, position), decoded.details());
     }
 
     private static boolean pair(int[] families, int li, int ri) {
