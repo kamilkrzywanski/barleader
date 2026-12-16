@@ -66,7 +66,7 @@ public final class TraceMatrix {
     }
 
     /** The Aztec centres of the matrix as it is, which the sign and the Aztec trace both look for. */
-    private synchronized List<Ring> centres() {
+    synchronized List<Ring> centres() {
         if (centres == null) {
             centres = bits == null ? List.of() : AztecDetector.findCenters(bits);
         }
