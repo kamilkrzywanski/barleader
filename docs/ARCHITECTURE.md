@@ -14,7 +14,7 @@ The module `io.github.kamilkrzywanski.barleader` exports only its package of tha
 | `…barleader.image` | Luminance, rotations, scales, homographies, the binarizers ported from ZXing (`BinaryBitmap`, `BlackMatrix`) |
 | `…barleader.preprocess` | Thresholds and morphology: Otsu, local mean, Gauss, Sauvola, erosion, dilation, denoising |
 | `…barleader.locate` | QR, Micro QR, rMQR, Aztec and Data Matrix finders, `blob-quad` |
-| `…barleader.decode` | Bit decoders of every symbology, the linear scanners, the lines across a box (`ProfileLines`), the gray-profile fits (`Code128Fit`, `EanFit`), deduplication |
+| `…barleader.decode` | Bit decoders of every symbology, the linear scanners, the lines across a box (`ProfileLines`), the gray-profile fits (`Code128Fit`, `Code39Fit`, `EanFit`), deduplication |
 | `…barleader.retail` | The rows of a box read for EAN-13, UPC-A, EAN-8 and UPC-E after tapirscan's Medium mode (`RetailEngine`), with its decoders of run widths and of module darkness |
 | `…barleader.qr` | QR version tables and the QR encoder |
 | `…barleader.encode` | The other encoders, ported from ZXing and Barcode-Lib4J |
@@ -52,7 +52,8 @@ BarcodeReader.read(image, ReadOptions)
 4. finders: qr-trace, mqr-trace, aztec-trace, dm-trace, and qr-trace-2 on the halved frame where a QR finder ring lies unread
       ↓ on an image nothing has read, or with findAll
 5. the deblurred copies of the crops,
-   code128-fit, ean-fit, ean-halves and on a colour image channel-max, channel-min
+   code128-fit, code39-fit, ean-fit, ean-halves and on a colour image channel-max,
+   channel-min
       ↓ AGGRESSIVE after a miss, or with findAll while something located stays
         unread, with the attempts 2 and 5 took on top of its budget
 6. rotate ±15° and ±30°, the full linear-band search, pyramid,
@@ -86,7 +87,7 @@ Every attempt takes one slot of the attempt budget: fast mode has 40 attempts an
 - **Two texts on the same bars.** With `findAll` a variant of the frame can read a second text from the bars of an EAN-13, UPC-A, EAN-8 or UPC-E already read: the lines of the two hits lie on unbroken bars (`sameBars`), and one symbol has one text. `HitCollector` then draws each text in its own layout, sharp and blurred, along the scan line of each hit and takes the share of the variance of three lines of the frame that the drawing explains (`SourceCheck.fit`, the template search of `agrees`). The text that fits better by 0.05 on both lines stays, whichever came first; where the frame does not say which, both stay as before. Two symbols printed one under the other are not on the same bars and stay two texts.
 - **EAN halves.** When fast mode read nothing at all, `EanHalves` looks on every row of the image, its halved frame and the image turned by 90° for a left half (guard, six digits, middle guard) and a right half (middle guard, six digits, guard) of an EAN-13, and joins halves of different rows whose middle guards and modules agree and whose 13 digits check. Glare or a fold that spoils every row in one place rarely spoils the same half. Each half has to read on four rows, and repeating bars, which read as halves of one digit, are refused.
 - **Deblurred crops.** When the ladder read nothing, in either mode before the fits, `Deblur` resamples each blurred crop of `BarSegments` to about three pixels a module and sharpens it along the bars three ways: a motion ghost removed behind and ahead, and a Van Cittert deconvolution of the defocus. Only EAN-13 and UPC-A are read there, and a text counts only when no copy reads another one and the copies, the row count or `EanFit` confirm it.
-- **Gray-profile fits.** Under about 1.3 pixels a module no threshold separates the bars, but the averaged gray profile still matches the blurred patterns. `Code128Fit` and `EanFit` fit every symbol or digit position by least squares, then search for the cheapest sequence with a right check, symbol by symbol shifted where it fits best. They run last, only when nothing was read, and take no attempt slot. `EanFit` reads the two strongest strips of bars, four with `findAll`, and neither the fits nor the EAN halves run on a frame where `BarSegments` found no crop.
+- **Gray-profile fits.** Under about 1.3 pixels a module no threshold separates the bars, but the averaged gray profile still matches the blurred patterns. `Code128Fit` and `EanFit` fit every symbol or digit position by least squares, then search for the cheapest sequence with a right check, symbol by symbol shifted where it fits best. `Code39Fit` has no check to search with: it takes the number of characters and the widths of the label from the asterisks at both ends, each character from its best pattern, and counts only a text that two bands of the strip agree on. They run last, only when nothing was read, and take no attempt slot. `EanFit` reads the two strongest strips of bars, four with `findAll`, and neither the fits nor the EAN halves run on a frame where `BarSegments` found no crop.
 - **Error correction.** Every 2D decoder corrects errors and erasures with the port of librscpp, keeping 2t + e ≤ numEC and two codewords for detection in PDF417.
 
 ### False reads
