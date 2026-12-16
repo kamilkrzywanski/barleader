@@ -118,7 +118,7 @@ public final class TraceMatrix {
     /** The QR codes of the trace, as {@link QrDetector#read(GrayU8)} reads them. */
     public List<QrDetector.Found> qr() {
         // The QR detector sorts the patterns it is given: it gets its own list.
-        return width < 3 || height < 3 || !atLeast(3) ? List.of() : QrDetector.read(bits, new ArrayList<>(rings()));
+        return width < 3 || height < 3 || !atLeast(3) ? List.of() : QrDetector.read(bits, new ArrayList<>(rings()), true);
     }
 
     /** The Micro QR codes, as {@link MicroQrDetector#read(GrayU8)} reads them. */

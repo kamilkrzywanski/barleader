@@ -10,6 +10,7 @@ package io.github.kamilkrzywanski.barleader.locate.dm;
 import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -571,6 +572,96 @@ final class DmGeometry {
             Warp toDst = unitTo(dst);
             Warp toSrc = unitTo(src);
             return toDst.times(toSrc.inverse());
+        }
+
+        /**
+         * The homography nearest to {@code points}, each its x and y before and after and its weight, by
+         * linear least squares; null when they do not fix one. {@code size} is about the extent before.
+         */
+        static Warp fit(List<double[]> points, double size) {
+            double mx = 0;
+            double my = 0;
+            for (double[] p : points) {
+                mx += p[2] / points.size();
+                my += p[3] / points.size();
+            }
+            double scale = 0;
+            for (double[] p : points) {
+                scale = Math.max(scale, Math.hypot(p[2] - mx, p[3] - my));
+            }
+            if (!(scale > 0)) {
+                return null;
+            }
+            double[][] a = new double[8][9];
+            double[] row = new double[9];
+            for (double[] p : points) {
+                double u = p[0] / size - 0.5;
+                double v = p[1] / size - 0.5;
+                for (int axis = 0; axis < 2; axis++) {
+                    double at = axis == 0 ? (p[2] - mx) / scale : (p[3] - my) / scale;
+                    Arrays.fill(row, 0);
+                    row[axis * 3] = u;
+                    row[axis * 3 + 1] = v;
+                    row[axis * 3 + 2] = 1;
+                    row[6] = -u * at;
+                    row[7] = -v * at;
+                    row[8] = at;
+                    for (int i = 0; i < 8; i++) {
+                        for (int j = 0; j < 9; j++) {
+                            a[i][j] += p[4] * row[i] * row[j];
+                        }
+                    }
+                }
+            }
+            double[] h = new double[8];
+            for (int column = 0; column < 8; column++) {
+                int pivot = column;
+                for (int r = column + 1; r < 8; r++) {
+                    if (Math.abs(a[r][column]) > Math.abs(a[pivot][column])) {
+                        pivot = r;
+                    }
+                }
+                double[] swap = a[column];
+                a[column] = a[pivot];
+                a[pivot] = swap;
+                if (Math.abs(a[column][column]) < 1e-12) {
+                    return null;
+                }
+                for (int r = 0; r < 8; r++) {
+                    if (r != column) {
+                        double factor = a[r][column] / a[column][column];
+                        for (int k = column; k < 9; k++) {
+                            a[r][k] -= factor * a[column][k];
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < 8; i++) {
+                h[i] = a[i][8] / a[i][i];
+            }
+            // Back from the scaled coordinates: u = x / size - 0.5 before, at * scale + m after.
+            double g = h[6] / size;
+            double k = h[7] / size;
+            double w = 1 - 0.5 * h[6] - 0.5 * h[7];
+            double[] x = {h[0] / size, h[1] / size, h[2] - 0.5 * h[0] - 0.5 * h[1]};
+            double[] y = {h[3] / size, h[4] / size, h[5] - 0.5 * h[3] - 0.5 * h[4]};
+            Warp warp = new Warp();
+            warp.a11 = x[0] * scale + mx * g;
+            warp.a21 = x[1] * scale + mx * k;
+            warp.a31 = x[2] * scale + mx * w;
+            warp.a12 = y[0] * scale + my * g;
+            warp.a22 = y[1] * scale + my * k;
+            warp.a32 = y[2] * scale + my * w;
+            warp.a13 = g;
+            warp.a23 = k;
+            warp.a33 = w;
+            // The symbol has to lie on one side of the horizon.
+            for (double[] corner : new double[][]{{0, 0}, {size, 0}, {0, size}, {size, size}}) {
+                if (!(g * corner[0] + k * corner[1] + w > 0)) {
+                    return null;
+                }
+            }
+            return warp;
         }
 
         P apply(P p) {
