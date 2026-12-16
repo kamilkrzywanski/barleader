@@ -207,7 +207,7 @@ public final class QrDetector {
         return false;
     }
 
-    private static List<FinderSet> generateSets(List<Ring> patterns) {
+    static List<FinderSet> generateSets(List<Ring> patterns) {
         if (patterns.size() < 3) {
             return List.of();
         }
@@ -1051,7 +1051,7 @@ public final class QrDetector {
         return outside > CLIPPED * dimension * dimension ? null : new Grid(bits, corners(warp, dimension));
     }
 
-    private static P[] corners(Warp warp, int dimension) {
+    static P[] corners(Warp warp, int dimension) {
         P[] corners = {warp.apply(0, 0), warp.apply(dimension, 0), warp.apply(dimension, dimension), warp.apply(0, dimension)};
         for (P corner : corners) {
             corner.x = (int) (corner.x + 0.5);
@@ -1140,7 +1140,7 @@ public final class QrDetector {
     private record Estimate(int dim, double ms, int err) {
     }
 
-    private record FinderSet(Ring bl, Ring tl, Ring tr) {
+    record FinderSet(Ring bl, Ring tl, Ring tr) {
     }
 
     private record ScoredSet(double score, FinderSet set) {

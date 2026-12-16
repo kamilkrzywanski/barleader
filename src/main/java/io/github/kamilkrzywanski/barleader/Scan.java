@@ -29,6 +29,7 @@ import io.github.kamilkrzywanski.barleader.locate.dm.AztecDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.DataMatrixDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.MicroQrDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.QrDetector;
+import io.github.kamilkrzywanski.barleader.locate.dm.QrFit;
 import io.github.kamilkrzywanski.barleader.locate.dm.TraceMatrix;
 import io.github.kamilkrzywanski.barleader.preprocess.Thresholds;
 
@@ -557,6 +558,7 @@ final class Scan {
         }
         int before = attempts;
         if (!together) {
+            tryQrFit(gray);
             if ((hits.isEmpty() || options.findAll()) && !stop()) {
                 if (!early && !candidatesFirst) {
                     readCandidates(gray);
@@ -2662,6 +2664,32 @@ final class Scan {
         return read;
     }
 
+    /**
+     * The QR codes whose finders show and whose modules no black matrix gave right, read from the gray ({@link QrFit}).
+     * It takes no attempt, and once something is read it runs only while a finder ring lies under no read.
+     */
+    private void tryQrFit(GrayU8 gray) {
+        if (!symbologies.contains(Symbology.QR_CODE) || outOfTime()
+                || !hits.isEmpty() && !(options.findAll() && evidence && unreadQrRing())) {
+            return;
+        }
+        accept(qrFit(gray, trace(gray), hits.list()));
+    }
+
+    private static List<BarcodeHit> qrFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before) {
+        List<List<ImagePoint>> corners = new ArrayList<>();
+        for (BarcodeHit hit : before) {
+            if (hit.corners().size() > 2) {
+                corners.add(hit.corners());
+            }
+        }
+        List<BarcodeHit> read = new ArrayList<>();
+        for (QrDetector.Found hit : QrFit.read(gray, matrix, corners)) {
+            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, hit.corners(), hit.orientationDegrees(), 0.83, "qr-fit", hit.bytes(), ""));
+        }
+        return read;
+    }
+
     /** A trace of {@code symbology}, when asked for, that counts only while an attempt is left, as one. */
     private void traceJob(List<Callable<Runnable>> jobs, Symbology symbology, Callable<List<BarcodeHit>> read) {
         if (!symbologies.contains(symbology)) {
@@ -3442,6 +3470,12 @@ final class Scan {
                     return () -> accept(hit);
                 });
             }
+        }
+        if (symbologies.contains(Symbology.QR_CODE)) {
+            jobs.add(() -> {
+                List<BarcodeHit> read = qrFit(gray, matrix.get(), List.of());
+                return () -> accept(read);
+            });
         }
         missedOff = 0;
         fanout.inOrder(jobs, () -> !hits.isEmpty() || outOfTime(), this::take);
