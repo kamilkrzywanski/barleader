@@ -28,6 +28,7 @@ import io.github.kamilkrzywanski.barleader.image.Transformed;
 import io.github.kamilkrzywanski.barleader.locate.RegionLocalizer;
 import io.github.kamilkrzywanski.barleader.locate.dm.AztecDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.DataMatrixDetector;
+import io.github.kamilkrzywanski.barleader.locate.dm.DmFit;
 import io.github.kamilkrzywanski.barleader.locate.dm.MicroQrDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.QrDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.QrFit;
@@ -320,13 +321,20 @@ final class Scan {
      * With findAll, once something is read, a scan of its own for the matrix formats on each patch that
      * looks like a matrix symbol ({@link TextureBoxes}) and lies under no read. A Data Matrix shows the
      * stop rule no sign, and a blurred or faint QR Code or Aztec Code may show none, so the read ends
-     * beside them; a patch is small, and every step of the ladder on it costs little.
+     * beside them; a patch is small, and every step of the ladder on it costs little. For a Data Matrix
+     * the patch is first read from the gray ({@link DmFit}), and so is the whole frame once it gave one:
+     * sheets and labels carry several, too small or too near each other for a patch of their own.
      */
     private void readTextureBoxes(GrayU8 gray) {
         Set<Symbology> formats = EnumSet.copyOf(options.symbologies());
         formats.retainAll(EnumSet.of(Symbology.DATA_MATRIX, Symbology.QR_CODE, Symbology.MICRO_QR, Symbology.AZTEC));
         if (formats.isEmpty() || outOfTime()) {
             return;
+        }
+        boolean looked = formats.contains(Symbology.DATA_MATRIX)
+                && hits.list().stream().anyMatch(hit -> hit.symbology() == Symbology.DATA_MATRIX);
+        if (looked) {
+            tryDmFit(gray);
         }
         int read = 0;
         for (TextureBoxes.Box patch : TextureBoxes.find(gray)) {
@@ -339,8 +347,16 @@ final class Scan {
             read++;
             int aroundX = (int) ((patch.x1() - patch.x0()) * TEXTURE_MARGIN);
             int aroundY = (int) ((patch.y1() - patch.y0()) * TEXTURE_MARGIN);
-            readBox(gray, new int[]{Math.max(0, patch.x0() - aroundX), Math.max(0, patch.y0() - aroundY),
-                    Math.min(gray.width, patch.x1() + aroundX), Math.min(gray.height, patch.y1() + aroundY)}, formats);
+            int[] box = {Math.max(0, patch.x0() - aroundX), Math.max(0, patch.y0() - aroundY),
+                    Math.min(gray.width, patch.x1() + aroundX), Math.min(gray.height, patch.y1() + aroundY)};
+            if (!looked && formats.contains(Symbology.DATA_MATRIX)) {
+                List<BarcodeHit> found = dmFit(ContentBounds.crop(gray, box), List.of(), true);
+                if (!found.isEmpty()) {
+                    accept(moved(found, PixelMap.IDENTITY, box[0], box[1]));
+                    continue;
+                }
+            }
+            readBox(gray, box, formats);
         }
     }
 
@@ -601,6 +617,10 @@ final class Scan {
             tryEanFit(gray);
             tryEanHalves(gray);
             tryColourChannels();
+            // The boxes of readTextureBoxes had this step before their scan.
+            if (hits.isEmpty() && whole) {
+                tryDmFit(gray);
+            }
         }
         if (options.mode() == DecodeMode.FAST) {
             return hits.list();
@@ -2705,18 +2725,42 @@ final class Scan {
         accept(qrFit(gray, trace(gray), hits.list(), options.findAll()));
     }
 
+    /**
+     * The Data Matrix symbols outside those read that the edge trace gave none of, read from the gray
+     * ({@link DmFit}). It takes no attempt. On a frame it comes last of the steps of fast mode and
+     * only when they read nothing: most frames without a read at that point show no Data Matrix.
+     */
+    private void tryDmFit(GrayU8 gray) {
+        if (symbologies.contains(Symbology.DATA_MATRIX) && !outOfTime()) {
+            accept(dmFit(gray, hits.list(), options.findAll()));
+        }
+    }
+
+    private static List<BarcodeHit> dmFit(GrayU8 gray, List<BarcodeHit> before, boolean findAll) {
+        List<BarcodeHit> read = new ArrayList<>();
+        for (DataMatrixDetector.Found hit : DmFit.read(gray, outlines(before), findAll)) {
+            read.add(new BarcodeHit(hit.text(), Symbology.DATA_MATRIX, hit.corners(), hit.orientationDegrees(), 0.82, "dm-fit", hit.bytes(), "", hit.details()));
+        }
+        return read;
+    }
+
     private static List<BarcodeHit> qrFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before, boolean findAll) {
+        List<BarcodeHit> read = new ArrayList<>();
+        for (QrDetector.Found hit : QrFit.read(gray, matrix, outlines(before), findAll)) {
+            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, hit.corners(), hit.orientationDegrees(), 0.83, "qr-fit", hit.bytes(), "", hit.details()));
+        }
+        return read;
+    }
+
+    /** The corners of those hits that have an area. */
+    private static List<List<ImagePoint>> outlines(List<BarcodeHit> hits) {
         List<List<ImagePoint>> corners = new ArrayList<>();
-        for (BarcodeHit hit : before) {
+        for (BarcodeHit hit : hits) {
             if (hit.corners().size() > 2) {
                 corners.add(hit.corners());
             }
         }
-        List<BarcodeHit> read = new ArrayList<>();
-        for (QrDetector.Found hit : QrFit.read(gray, matrix, corners, findAll)) {
-            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, hit.corners(), hit.orientationDegrees(), 0.83, "qr-fit", hit.bytes(), "", hit.details()));
-        }
-        return read;
+        return corners;
     }
 
     /** A trace of {@code symbology}, when asked for, that counts only while an attempt is left, as one. */
@@ -3452,7 +3496,8 @@ final class Scan {
     /**
      * The traces of a frame the variants read nothing on, without findAll and after the
      * candidates, and unless a read of the candidates waits ({@link #held}) the steps after them:
-     * the deblurred crops, the Code 128 and EAN fits, the EAN halves and the colour channels. Each
+     * the deblurred crops, the Code 128 and EAN fits, the EAN halves, the colour channels, and the
+     * QR and Data Matrix fits. Each
      * reads only while the steps before it read nothing, and none uses the work of another, so
      * they run side by side and their reads are taken in this order, as the steps one after
      * another took them. On a frame nothing reads they all run anyway, in less time together.
@@ -3503,6 +3548,12 @@ final class Scan {
         if (symbologies.contains(Symbology.QR_CODE)) {
             jobs.add(() -> {
                 List<BarcodeHit> read = qrFit(gray, matrix.get(), List.of(), options.findAll());
+                return () -> accept(read);
+            });
+        }
+        if (whole && symbologies.contains(Symbology.DATA_MATRIX)) {
+            jobs.add(() -> {
+                List<BarcodeHit> read = dmFit(gray, List.of(), options.findAll());
                 return () -> accept(read);
             });
         }

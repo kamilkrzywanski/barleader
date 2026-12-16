@@ -4,15 +4,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.locate.dm;
 
-import static io.github.kamilkrzywanski.barleader.locate.dm.QrPattern.QUIET;
+import static io.github.kamilkrzywanski.barleader.locate.dm.GridPattern.QUIET;
 
 /**
- * Takes the blur out of the modules of a QR Code, whose {@link QrPattern} tells how about a fifth of a small
- * symbol and fewer of a large one should look. {@link #sharpened} is the linear filter that puts those right,
+ * Takes the blur out of the modules of a symbol, whose {@link GridPattern} tells how some, about a fifth of a small
+ * QR Code and fewer of a large one, should look. {@link #sharpened} is the linear filter that puts those right,
  * {@link #unblurred} the modules that, blurred, give back what was seen; both work on one value a module, so
  * they cost the same however large the photo is.
  */
-final class QrUnblur {
+final class GridUnblur {
     private static final double SHARPEN_RIDGE = 0.02;
     private static final double BLUR_RIDGE = 0.005;
     /** How much a module the last round decided counts beside a known one. */
@@ -21,7 +21,7 @@ final class QrUnblur {
     private static final int ROUNDS = 4;
     private static final int SWEEPS = 20;
 
-    private QrUnblur() {
+    private GridUnblur() {
     }
 
     /** How much darker each module is than the mean of those around it, by their contrast, as row and column with the quiet zone. */
@@ -35,13 +35,14 @@ final class QrUnblur {
         /** {@code gray} of each module against those out to {@code reach} modules each way. */
         Darkness(double[][] gray, int reach) {
             int n = gray.length;
-            dark = new double[n][n];
-            mean = new double[n][n];
-            contrast = new double[n][n];
-            double[][] sum = new double[n + 1][n + 1];
-            double[][] square = new double[n + 1][n + 1];
+            int m = gray[0].length;
+            dark = new double[n][m];
+            mean = new double[n][m];
+            contrast = new double[n][m];
+            double[][] sum = new double[n + 1][m + 1];
+            double[][] square = new double[n + 1][m + 1];
             for (int y = 0; y < n; y++) {
-                for (int x = 0; x < n; x++) {
+                for (int x = 0; x < m; x++) {
                     double value = gray[y][x];
                     sum[y + 1][x + 1] = value + sum[y][x + 1] + sum[y + 1][x] - sum[y][x];
                     square[y + 1][x + 1] = value * value + square[y][x + 1] + square[y + 1][x] - square[y][x];
@@ -50,9 +51,9 @@ final class QrUnblur {
             for (int y = 0; y < n; y++) {
                 int y0 = Math.max(0, y - reach);
                 int y1 = Math.min(n, y + reach + 1);
-                for (int x = 0; x < n; x++) {
+                for (int x = 0; x < m; x++) {
                     int x0 = Math.max(0, x - reach);
-                    int x1 = Math.min(n, x + reach + 1);
+                    int x1 = Math.min(m, x + reach + 1);
                     double count = (y1 - y0) * (x1 - x0);
                     double middle = (sum[y1][x1] - sum[y0][x1] - sum[y1][x0] + sum[y0][x0]) / count;
                     double variance = (square[y1][x1] - square[y0][x1] - square[y1][x0] + square[y0][x0]) / count - middle * middle;
@@ -76,12 +77,13 @@ final class QrUnblur {
      */
     static double[][] sharpened(double[][] dark, int[][] known, double[][] guess, int size) {
         int n = dark.length;
+        int m = dark[0].length;
         int side = 2 * size + 1;
         int terms = side * side + 1;
         double[][] a = new double[terms][terms + 1];
         double[] around = new double[terms];
         for (int y = size; y < n - size; y++) {
-            for (int x = size; x < n - size; x++) {
+            for (int x = size; x < m - size; x++) {
                 double want = known[y][x];
                 double weight = 1;
                 if (want == 0) {
@@ -103,9 +105,9 @@ final class QrUnblur {
         if (filter == null) {
             return null;
         }
-        double[][] out = new double[n][n];
+        double[][] out = new double[n][m];
         for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
+            for (int x = 0; x < m; x++) {
                 around(around, dark, x, y, size);
                 out[y][x] = dot(filter, around);
             }
@@ -122,10 +124,11 @@ final class QrUnblur {
      */
     static double[][] unblurred(double[][] dark, int[][] known, double[][] guess, int size) {
         int n = dark.length;
+        int m = dark[0].length;
         int terms = (2 * size + 1) * (2 * size + 1) + 1;
-        double[][] modules = new double[n][n];
+        double[][] modules = new double[n][m];
         for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
+            for (int x = 0; x < m; x++) {
                 modules[y][x] = known[y][x] != 0 ? known[y][x] : Math.max(-1, Math.min(1, guess[y][x]));
             }
         }
@@ -138,7 +141,7 @@ final class QrUnblur {
             blur = round == ROUNDS - 1 ? blur : fitted(dark, modules, null, terms, size);
         }
         for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
+            for (int x = 0; x < m; x++) {
                 modules[y][x] = modules[y][x] > 0 ? 1 : -1;
             }
         }
@@ -148,13 +151,14 @@ final class QrUnblur {
     /** Whether a module and all out to {@code size} each way are known, as row and column; null when they are too few to fit a blur to. */
     private static boolean[][] surrounded(int[][] known, int size) {
         int n = known.length;
-        boolean[][] out = new boolean[n][n];
+        int m = known[0].length;
+        boolean[][] out = new boolean[n][m];
         int count = 0;
         for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
+            for (int x = 0; x < m; x++) {
                 boolean all = true;
                 for (int j = Math.max(0, y - size); all && j <= Math.min(n - 1, y + size); j++) {
-                    for (int i = Math.max(0, x - size); i <= Math.min(n - 1, x + size); i++) {
+                    for (int i = Math.max(0, x - size); i <= Math.min(m - 1, x + size); i++) {
                         all &= known[j][i] != 0;
                     }
                 }
@@ -168,11 +172,12 @@ final class QrUnblur {
     /** The blur that takes {@code modules} nearest to {@code dark}, over those {@code at} alone when it is not null. */
     private static double[] fitted(double[][] dark, double[][] modules, boolean[][] at, int terms, int size) {
         int n = dark.length;
+        int m = dark[0].length;
         double[][] a = new double[terms][terms + 1];
         double[] around = new double[terms];
         int count = 0;
         for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
+            for (int x = 0; x < m; x++) {
                 if (at == null || at[y][x]) {
                     around(around, modules, x, y, size);
                     add(a, around, dark[y][x], 1);
@@ -186,11 +191,12 @@ final class QrUnblur {
     /** Moves the modules not {@code known}, one after another, to the values from -1 to 1 that {@code blur} takes nearest to {@code dark}. */
     private static void settle(double[][] dark, double[][] modules, int[][] known, double[] blur, int size) {
         int n = modules.length;
+        int m = modules[0].length;
         int side = 2 * size + 1;
         double[] around = new double[blur.length];
-        double[][] off = new double[n][n];
+        double[][] off = new double[n][m];
         for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
+            for (int x = 0; x < m; x++) {
                 around(around, modules, x, y, size);
                 off[y][x] = dot(blur, around) - dark[y][x];
             }
@@ -201,7 +207,7 @@ final class QrUnblur {
         }
         for (int sweep = 0; sweep < SWEEPS; sweep++) {
             for (int y = QUIET; y < n - QUIET; y++) {
-                for (int x = QUIET; x < n - QUIET; x++) {
+                for (int x = QUIET; x < m - QUIET; x++) {
                     if (known[y][x] != 0) {
                         continue;
                     }
@@ -230,11 +236,12 @@ final class QrUnblur {
     /** {@code values} around {@code x}, {@code y}, row by row, and 1 for the constant; past the edge those of the edge. */
     private static void around(double[] out, double[][] values, int x, int y, int size) {
         int n = values.length;
+        int m = values[0].length;
         int at = 0;
         for (int j = y - size; j <= y + size; j++) {
             double[] row = values[Math.max(0, Math.min(n - 1, j))];
             for (int i = x - size; i <= x + size; i++) {
-                out[at++] = row[Math.max(0, Math.min(n - 1, i))];
+                out[at++] = row[Math.max(0, Math.min(m - 1, i))];
             }
         }
         out[at] = 1;

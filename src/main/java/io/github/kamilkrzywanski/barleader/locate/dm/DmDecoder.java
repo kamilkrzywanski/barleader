@@ -717,6 +717,15 @@ final class DmDecoder {
         throw new IllegalArgumentException("dm");
     }
 
+    /** The sizes of a symbol by version less one, each the height and the width, and those of the data of one of its regions. */
+    static int[][] sizes() {
+        int[][] sizes = new int[VERSIONS.length][];
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = new int[]{VERSIONS[i].height, VERSIONS[i].width, VERSIONS[i].blockHeight, VERSIONS[i].blockWidth};
+        }
+        return sizes;
+    }
+
     private static Version[] versions() {
         if (C40_BASIC.length() != 40 || TEXT_BASIC.length() != 40
                 || C40_SHIFT2.length() != 28 || TEXT_SHIFT3.length() != 32 || ROWS.length != 48) {
