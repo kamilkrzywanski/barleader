@@ -76,17 +76,7 @@ class QrFitTest {
     void readsOneSymbolUnlessAskedForAll() {
         GrayU8 one = new Photo(code(5), 8, 17).bend(0).defocus(0.9).image;
         GrayU8 other = new Photo(QrCode.encode(TEXT + "/2", QrOptions.defaults().version(5)), 8, 17).bend(0).defocus(0.9).image;
-        GrayU8 both = new GrayU8(one.width + other.width, Math.max(one.height, other.height));
-        java.util.Arrays.fill(both.data, (byte) 210);
-        for (int y = 0; y < both.height; y++) {
-            for (int x = 0; x < both.width; x++) {
-                GrayU8 from = x < one.width ? one : other;
-                int at = x < one.width ? x : x - one.width;
-                if (y < from.height) {
-                    both.set(x, y, from.get(at, y));
-                }
-            }
-        }
+        GrayU8 both = Photo.beside(one, other);
         for (ReadOptions options : List.of(ReadOptions.fast(), ReadOptions.aggressive())) {
             assertEquals(1, read(both, options).size());
             assertEquals(List.of(TEXT, TEXT + "/2"), read(both, options.findAll(true)).stream().map(BarcodeHit::text).sorted().toList());
@@ -133,7 +123,7 @@ class QrFitTest {
     @Test
     void unblursModules() {
         Random random = new Random(3);
-        QrPattern pattern = QrPattern.of(29);
+        GridPattern pattern = QrPattern.of(29);
         int n = pattern.known.length;
         double[][] modules = new double[n][n];
         for (int y = 0; y < n; y++) {
@@ -156,9 +146,9 @@ class QrFitTest {
             }
         }
         assertTrue(wrong > 100, "only " + wrong + " modules are wrong before");
-        double[][] sharp = QrUnblur.sharpened(blurred, pattern.known, null, 1);
+        double[][] sharp = GridUnblur.sharpened(blurred, pattern.known, null, 1);
         assertNotNull(sharp);
-        double[][] unblurred = QrUnblur.unblurred(blurred, pattern.known, sharp, 1);
+        double[][] unblurred = GridUnblur.unblurred(blurred, pattern.known, sharp, 1);
         assertNotNull(unblurred);
         int left = 0;
         for (int y = 0; y < n; y++) {
@@ -177,98 +167,11 @@ class QrFitTest {
         List<QrDetector.Found> found = QrFit.read(photo.image, TraceMatrix.of(photo.image), List.of(), true);
         assertEquals(List.of(TEXT), found.stream().map(QrDetector.Found::text).toList(), what);
         List<ImagePoint> corners = found.get(0).corners();
-        int n = photo.code.size();
+        int n = photo.width;
         double[][] expected = {photo.pixel(0, 0), photo.pixel(n, 0), photo.pixel(n, n), photo.pixel(0, n)};
         for (int i = 0; i < 4; i++) {
             double off = Math.hypot(corners.get(i).x() - expected[i][0], corners.get(i).y() - expected[i][1]);
             assertTrue(off < 2 * photo.module, what + ": corner " + i + " is " + off + " pixels off");
-        }
-    }
-
-    /** A code with modules of {@code module} pixels, turned by {@code degrees}. */
-    private static final class Photo {
-        final QrCode code;
-        final double module;
-        private final double cos;
-        private final double sin;
-        private final int side;
-        GrayU8 image;
-
-        Photo(QrCode code, double module, int degrees) {
-            this.code = code;
-            this.module = module;
-            cos = Math.cos(Math.toRadians(degrees));
-            sin = Math.sin(Math.toRadians(degrees));
-            side = (int) ((code.size() + 8) * module * 1.45);
-        }
-
-        double[] pixel(double u, double v) {
-            double x = (u - code.size() / 2.0) * module;
-            double y = (v - code.size() / 2.0) * module;
-            return new double[]{cos * x - sin * y + side / 2.0, sin * x + cos * y + side / 2.0};
-        }
-
-        /** Draws it on paper that bulges, so that the middle of each row lies up to {@code modules} off the line between its ends. */
-        Photo bend(double modules) {
-            int n = code.size();
-            image = new GrayU8(side, side);
-            for (int py = 0; py < side; py++) {
-                for (int px = 0; px < side; px++) {
-                    int ink = 0;
-                    for (int part = 0; part < 9; part++) {
-                        double x = px + (part % 3 + 0.5) / 3 - side / 2.0;
-                        double y = py + (part / 3 + 0.5) / 3 - side / 2.0;
-                        double u = (cos * x + sin * y) / module + n / 2.0;
-                        double v = (-sin * x + cos * y) / module + n / 2.0 + modules * Math.sin(Math.PI * u / n);
-                        int column = (int) Math.floor(u);
-                        int row = (int) Math.floor(v);
-                        ink += column >= 0 && row >= 0 && column < n && row < n && code.isDark(column, row) ? 1 : 0;
-                    }
-                    image.set(px, py, 210 - 160 * ink / 9);
-                }
-            }
-            return this;
-        }
-
-        /** Spreads each point over a disc of {@code radius} modules, as a lens out of focus. */
-        Photo defocus(double radius) {
-            int reach = (int) Math.ceil(radius * module + 1);
-            return spread(reach, (x, y) -> Math.max(0, Math.min(1, radius * module + 0.5 - Math.hypot(x, y))));
-        }
-
-        /** Spreads each point over a line of {@code length} modules at {@code degrees}. */
-        Photo shake(double length, int degrees) {
-            double alongX = Math.cos(Math.toRadians(degrees));
-            double alongY = Math.sin(Math.toRadians(degrees));
-            int reach = (int) Math.ceil(length * module / 2 + 1);
-            return spread(reach, (x, y) -> Math.abs(x * alongX + y * alongY) > length * module / 2
-                    ? 0 : Math.max(0, 1 - Math.abs(y * alongX - x * alongY)));
-        }
-
-        private Photo spread(int reach, java.util.function.DoubleBinaryOperator weight) {
-            GrayU8 out = new GrayU8(side, side);
-            double[][] weights = new double[2 * reach + 1][2 * reach + 1];
-            double total = 0;
-            for (int j = -reach; j <= reach; j++) {
-                for (int i = -reach; i <= reach; i++) {
-                    weights[j + reach][i + reach] = weight.applyAsDouble(i, j);
-                    total += weights[j + reach][i + reach];
-                }
-            }
-            for (int y = 0; y < side; y++) {
-                for (int x = 0; x < side; x++) {
-                    double sum = 0;
-                    for (int j = -reach; j <= reach; j++) {
-                        for (int i = -reach; i <= reach; i++) {
-                            sum += weights[j + reach][i + reach]
-                                    * image.get(Math.max(0, Math.min(side - 1, x + i)), Math.max(0, Math.min(side - 1, y + j)));
-                        }
-                    }
-                    out.set(x, y, (int) Math.round(sum / total));
-                }
-            }
-            image = out;
-            return this;
         }
     }
 }
