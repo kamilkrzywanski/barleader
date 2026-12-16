@@ -361,7 +361,7 @@ public final class QrFit {
         for (ImagePoint corner : hit.corners()) {
             corners.add(new ImagePoint(corner.x() / scale, corner.y() / scale));
         }
-        found.add(new Found(hit.text(), hit.bytes(), List.copyOf(corners), hit.orientationDegrees()));
+        found.add(new Found(hit.text(), hit.bytes(), List.copyOf(corners), hit.orientationDegrees(), hit.details()));
         read.add(corners);
         return true;
     }

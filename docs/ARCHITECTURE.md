@@ -101,6 +101,8 @@ A linear read must hold elsewhere before it counts: on a parallel strip a few pi
 
 Bytes under an ECI use its character set. Bytes without one go through `GuessTextEncoding` of zxing-cpp for QR and Micro QR (UTF-8, then Shift_JIS, then ISO-8859-1); Data Matrix, Aztec and PDF417 take UTF-8 when the bytes are valid UTF-8 and ISO-8859-1 otherwise, as their standards default to it. `BarcodeHit.bytes()` returns the data bytes without ECI markers, so binary content comes back without loss.
 
+`BarcodeHit.details()` keeps what the decoders learn beside the text. A symbology identifier has the modifier of a reader that does not pass ECIs on, as zxing-cpp gives it: the text is decoded and holds no designators, and the ECIs are a list of their own. The decoders of QR Code, rMQR, Data Matrix, Aztec, PDF417, MaxiCode, Telepen and Code 128 tell it, as only they see an FNC1 in front of the data; the identifier of every other symbology follows from the symbology, the text and the add-on (`BarcodeHit`). All 48 of the zxing-cpp samples that come with expected details and are read agree with them.
+
 ## Writing
 
 `BarcodeWriter.encode(BarcodeType, content, WriteOptions)` returns a `Barcode`, a matrix of modules. The 2D and most linear encoders are ports of ZXing; Code 11, PZN, ISBN, ISMN, EAN-14, SSCC-18, the EAN add-ons, quiet zones and GS1 validation are ports of Barcode-Lib4J. For the same choices every module is the one the source library writes, which the tests check symbol by symbol. Two bugs of ZXing's minimal Data Matrix encoder are fixed (the 12×36 rectangle capacity, and EDIFACT at the end of the data without an unlatch).

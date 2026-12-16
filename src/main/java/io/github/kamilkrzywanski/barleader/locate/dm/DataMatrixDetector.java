@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.locate.dm;
 
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 import io.github.kamilkrzywanski.barleader.decode.Decoded;
@@ -42,7 +43,7 @@ public final class DataMatrixDetector {
     }
 
     /** One decoded symbol. Corners are TL, TR, BR, BL in the gray image. */
-    public record Found(String text, byte[] bytes, List<ImagePoint> corners, int orientationDegrees) {
+    public record Found(String text, byte[] bytes, List<ImagePoint> corners, int orientationDegrees, SymbolDetails details) {
     }
 
     /**
@@ -111,7 +112,7 @@ public final class DataMatrixDetector {
             }
             corners.add(new ImagePoint(corner.x, corner.y));
         }
-        return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), orientation(grid.corners[0], grid.corners[1]));
+        return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), orientation(grid.corners[0], grid.corners[1]), decoded.details());
     }
 
     private static int orientation(P a, P b) {

@@ -6,6 +6,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.decode;
 
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
+
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
 
@@ -140,12 +142,22 @@ final class MaxiCodeDecoder {
         final int count;
         /** Raw message bytes after a mode 2/3 prefix insert, before charset decoding. */
         final byte[] bytes;
+        private final int mode;
+        private final List<Integer> ecis;
 
-        Message(String text, int index, int count, byte[] bytes) {
+        Message(String text, int index, int count, byte[] bytes, int mode, List<Integer> ecis) {
             this.text = text;
             this.index = index;
             this.count = count;
             this.bytes = bytes;
+            this.mode = mode;
+            this.ecis = ecis;
+        }
+
+        /** The identifier tells the modes of a carrier, 2 and 3, from the others. */
+        SymbolDetails details() {
+            return new SymbolDetails(mode == 2 || mode == 3 ? "]U1" : "]U0", ecis,
+                    index < 0 ? null : new SymbolDetails.Sequence(index, Math.max(0, count), ""), mode == 6);
         }
     }
 
@@ -214,7 +226,7 @@ final class MaxiCodeDecoder {
             }
         }
         String value = text.finish();
-        return new Message(value == null ? "" : value, append[0], append[1], text.raw());
+        return new Message(value == null ? "" : value, append[0], append[1], text.raw(), mode, List.copyOf(text.sets));
     }
 
     /** {@code Decode(BitMatrix)}. Primary and secondary Reed-Solomon corrections both have to pass. */

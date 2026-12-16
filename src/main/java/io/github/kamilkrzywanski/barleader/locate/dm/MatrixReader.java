@@ -6,6 +6,7 @@ package io.github.kamilkrzywanski.barleader.locate.dm;
 
 import io.github.kamilkrzywanski.barleader.BarcodeHit;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.Symbology;
 import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 import io.github.kamilkrzywanski.barleader.image.PixelMap;
@@ -201,7 +202,7 @@ public final class MatrixReader {
         if (symbologies.contains(Symbology.QR_CODE)) {
             detectors.add(detector(found, hits -> {
                 for (QrDetector.Found symbol : QrDetector.read(bits, finders, findAll)) {
-                    add(hits, symbol.text(), symbol.bytes(), Symbology.QR_CODE, symbol.corners(), symbol.orientationDegrees(),
+                    add(hits, symbol.text(), symbol.bytes(), symbol.details(), Symbology.QR_CODE, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }
             }));
@@ -209,7 +210,7 @@ public final class MatrixReader {
         if (symbologies.contains(Symbology.DATA_MATRIX)) {
             detectors.add(detector(found, hits -> {
                 for (DataMatrixDetector.Found symbol : DataMatrixDetector.read(bits, within)) {
-                    add(hits, symbol.text(), symbol.bytes(), Symbology.DATA_MATRIX, symbol.corners(), symbol.orientationDegrees(),
+                    add(hits, symbol.text(), symbol.bytes(), symbol.details(), Symbology.DATA_MATRIX, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }
             }));
@@ -217,7 +218,7 @@ public final class MatrixReader {
         if (symbologies.contains(Symbology.AZTEC)) {
             detectors.add(detector(found, hits -> {
                 for (AztecDetector.Found symbol : AztecDetector.read(bits)) {
-                    add(hits, symbol.text(), symbol.bytes(), Symbology.AZTEC, symbol.corners(), symbol.orientationDegrees(),
+                    add(hits, symbol.text(), symbol.bytes(), symbol.details(), Symbology.AZTEC, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }
             }));
@@ -225,7 +226,7 @@ public final class MatrixReader {
         if (symbologies.contains(Symbology.MICRO_QR)) {
             detectors.add(detector(found, hits -> {
                 for (MicroQrDetector.Found symbol : MicroQrDetector.read(bits, finders)) {
-                    add(hits, symbol.text(), symbol.bytes(), Symbology.MICRO_QR, symbol.corners(), symbol.orientationDegrees(),
+                    add(hits, symbol.text(), symbol.bytes(), symbol.details(), Symbology.MICRO_QR, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }
             }));
@@ -233,7 +234,7 @@ public final class MatrixReader {
         if (symbologies.contains(Symbology.RMQR)) {
             detectors.add(detector(found, hits -> {
                 for (RmqrDetector.Found symbol : RmqrDetector.read(bits, finders)) {
-                    add(hits, symbol.text(), symbol.bytes(), Symbology.RMQR, symbol.corners(), symbol.orientationDegrees(),
+                    add(hits, symbol.text(), symbol.bytes(), symbol.details(), Symbology.RMQR, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }
             }));
@@ -260,6 +261,7 @@ public final class MatrixReader {
             List<BarcodeHit> hits,
             String text,
             byte[] bytes,
+            SymbolDetails details,
             Symbology symbology,
             List<ImagePoint> corners,
             int orientationDegrees,
@@ -281,6 +283,6 @@ public final class MatrixReader {
         int orientation = rotationDegrees == 0
                 ? orientationDegrees
                 : Math.floorMod(orientationDegrees + rotationDegrees, 360);
-        hits.add(new BarcodeHit(text, symbology, mapped, orientation, confidence, attempt, bytes, ""));
+        hits.add(new BarcodeHit(text, symbology, mapped, orientation, confidence, attempt, bytes, "", details));
     }
 }

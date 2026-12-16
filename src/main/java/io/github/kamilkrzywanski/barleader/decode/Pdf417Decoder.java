@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.decode;
 
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.decode.OneDRow.View;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
@@ -373,7 +374,7 @@ final class Pdf417Decoder {
         try {
             Parser parser = new Parser(codewords);
             String text = parser.decode();
-            return text == null ? null : new Decoded(text, parser.text.raw());
+            return text == null ? null : new Decoded(text, parser.text.raw(), parser.details());
         } catch (Format failed) {
             return null;
         }
@@ -429,10 +430,21 @@ final class Pdf417Decoder {
         private final int[] codewords;
         private final Out text = new Out();
         private Out out;
+        /** The index, the number of segments or 0, and the file id of a Macro PDF417. */
+        private int segment = -1;
+        private int segments;
+        private final StringBuilder file = new StringBuilder();
+        private boolean readerInitialisation;
 
         Parser(int[] codewords) {
             this.codewords = codewords;
             this.out = text;
+        }
+
+        SymbolDetails details() {
+            SymbolDetails.Sequence sequence = segment < 0 ? null
+                    : new SymbolDetails.Sequence(segment, segments > segment ? segments : 0, file.toString());
+            return new SymbolDetails("]L2", text.sets, sequence, readerInitialisation);
         }
 
         String decode() {
@@ -457,6 +469,7 @@ final class Pdf417Decoder {
                         if (codeIndex != 2) {
                             throw new Format();
                         }
+                        readerInitialisation = true;
                         yield codeIndex;
                     }
                     case 920 -> {
@@ -736,11 +749,12 @@ final class Pdf417Decoder {
             if (codeIndex + 2 > codewords[0]) {
                 throw new Format();
             }
-            parseLong(base900(codeIndex + 2, 2));
+            segment = (int) parseLong(base900(codeIndex + 2, 2));
             codeIndex += 2;
             while (codeIndex < codewords[0]
                     && codewords[codeIndex] != MACRO_TERMINATOR
                     && codewords[codeIndex] != MACRO_OPTIONAL) {
+                file.append("%03d".formatted(codewords[codeIndex]));
                 codeIndex++;
             }
             while (codeIndex < codewords[0]) {
@@ -757,13 +771,15 @@ final class Pdf417Decoder {
                     try {
                         codeIndex = switch (field) {
                             case 0, 3, 4 -> textCompaction(codeIndex + 1);
-                            case 1, 2, 5, 6 -> numericField(codeIndex + 1);
+                            case 1, 2, 5, 6 -> numericField(codeIndex + 1, field == 1);
                             default -> throw new Format();
                         };
                     } finally {
                         out = saved;
                     }
                 } else if (code == MACRO_TERMINATOR) {
+                    // The last segment tells their number when the field for it does not.
+                    segments = segments == 0 ? segment + 1 : segments;
                     codeIndex++;
                 } else {
                     throw new Format();
@@ -772,14 +788,17 @@ final class Pdf417Decoder {
             return codeIndex;
         }
 
-        /** Numeric macro metadata is checked and then dropped. It is not part of the symbol text. */
-        private int numericField(int codeIndex) {
+        /** Numeric macro metadata is not part of the symbol text: the number of segments is kept, the rest is checked and dropped. */
+        private int numericField(int codeIndex, boolean count) {
             int next = numericCompaction(codeIndex);
             String digits = out.finish();
             if (digits == null) {
                 throw new Format();
             }
-            parseLong(digits);
+            long value = parseLong(digits);
+            if (count && value <= 99_999) {
+                segments = (int) value;
+            }
             return next;
         }
 
@@ -819,12 +838,12 @@ final class Pdf417Decoder {
         }
     }
 
-    private static void parseLong(String digits) {
+    private static long parseLong(String digits) {
         if (digits.isEmpty()) {
             throw new Format();
         }
         try {
-            Long.parseLong(digits);
+            return Long.parseLong(digits);
         } catch (NumberFormatException bad) {
             throw new Format();
         }

@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.locate.dm;
 
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.decode.Decoded;
 import io.github.kamilkrzywanski.barleader.decode.TextDecoder;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
@@ -247,22 +248,25 @@ final class AztecDecoder {
         if (out.bytes.isEmpty()) {
             return null;
         }
+        SymbolDetails.Sequence sequence = null;
         if (bits.length > 20 && read(bits, 0, 5) == 29 && read(bits, 5, 5) == 29) {
-            stripStructuredAppend(out);
+            sequence = stripStructuredAppend(out);
         }
         if (out.bytes.isEmpty()) {
             return null;
         }
-        if (fnc1) {
-            stripFnc1(out);
-        }
+        int kind = fnc1 ? stripFnc1(out) : 0;
         String text = out.render();
-        return text == null ? null : new Decoded(text, out.raw());
+        List<Integer> ecis = out.encodings.stream().map(encoding -> encoding[0]).toList();
+        int modifier = kind + (sequence == null ? 0 : 6);
+        return text == null ? null : new Decoded(text, out.raw(),
+                new SymbolDetails("]z" + modifier, ecis, sequence, false));
     }
 
-    /** ISO/IEC 24778 structured append. The id and index stay out of the returned text. */
-    private static void stripStructuredAppend(Out out) {
+    /** ISO/IEC 24778 structured append: an id between spaces, if any, and two letters, the index and the number of symbols. They stay out of the returned text. */
+    private static SymbolDetails.Sequence stripStructuredAppend(Out out) {
         int index = 0;
+        StringBuilder id = new StringBuilder();
         if (out.bytes.get(0) == ' ') {
             int space = -1;
             for (int i = 1; i < out.bytes.size(); i++) {
@@ -272,32 +276,43 @@ final class AztecDecoder {
                 }
             }
             if (space < 0) {
-                return;
+                return null;
+            }
+            for (int i = 1; i < space; i++) {
+                id.append((char) (int) out.bytes.get(i));
             }
             index = space + 1;
         }
         if (index + 1 >= out.bytes.size()
                 || !upper(out.bytes.get(index))
                 || !upper(out.bytes.get(index + 1))) {
-            return;
+            return null;
         }
+        int place = out.bytes.get(index) - 'A';
+        int size = out.bytes.get(index + 1) - 'A' + 1;
         out.erase(0, index + 2);
+        return new SymbolDetails.Sequence(place, size > 1 && place < size ? size : 0, id.toString());
     }
 
-    private static void stripFnc1(Out out) {
+    /** 1 for an FNC1 in front, GS1, and 2 for one after a letter or two digits, an industry format; it leaves the text. Else 0. */
+    private static int stripFnc1(Out out) {
         if (out.bytes.isEmpty()) {
-            return;
+            return 0;
         }
         if (out.bytes.get(0) == 29) {
             out.erase(0, 1);
+            return 1;
         } else if (out.bytes.size() > 1 && alpha(out.bytes.get(0)) && out.bytes.get(1) == 29) {
             out.erase(1, 1);
+            return 2;
         } else if (out.bytes.size() > 2
                 && digit(out.bytes.get(0))
                 && digit(out.bytes.get(1))
                 && out.bytes.get(2) == 29) {
             out.erase(2, 1);
+            return 2;
         }
+        return 0;
     }
 
     private static int eci(Cursor cursor, int digits) {

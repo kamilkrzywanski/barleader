@@ -116,7 +116,7 @@ public final class QrPure {
                             new ImagePoint(left, top), new ImagePoint(right + 1, top),
                             new ImagePoint(right + 1, bottom + 1), new ImagePoint(left, bottom + 1));
                     // The decoded grid is the outline turned by {@code turn} quarters clockwise.
-                    return new QrDetector.Found(decoded.text(), decoded.bytes(), rotate(corners, turn), (360 - 90 * turn) % 360);
+                    return new QrDetector.Found(decoded.text(), decoded.bytes(), rotate(corners, turn), (360 - 90 * turn) % 360, decoded.details());
                 }
                 grid = turned(grid);
             }

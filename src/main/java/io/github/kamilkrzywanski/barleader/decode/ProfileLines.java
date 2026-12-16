@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.decode;
 
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.Symbology;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
@@ -45,7 +46,7 @@ public final class ProfileLines {
      * {@code scan-line-deghost} or {@code scan-line-sharp}).
      */
     public record Found(int box, Symbology symbology, String text, double leftX, double leftY, double rightX, double rightY,
-            boolean upsideDown, int support, String profile) {
+            boolean upsideDown, int support, String profile, SymbolDetails details) {
     }
 
     /** Where the lines cross a box, as shares of its height. */
@@ -328,7 +329,7 @@ public final class ProfileLines {
             double middle = (o.first + o.last) / 2;
             double[] left = quad.point(o.left, middle);
             double[] right = quad.point(o.right, middle);
-            out.add(new Found(box, o.symbology, o.text, left[0], left[1], right[0], right[1], o.upsideDown, o.support, hypothesis.attempt));
+            out.add(new Found(box, o.symbology, o.text, left[0], left[1], right[0], right[1], o.upsideDown, o.support, hypothesis.attempt, null));
         }
     }
 
@@ -468,6 +469,7 @@ public final class ProfileLines {
                 }
                 Code128Decoder.Span code = Code128Decoder.decodeSpan(runs, SCALE);
                 if (code != null && !code.text().isBlank()) {
+                    identifiers.put(code.text(), SymbolDetails.of(code.identifier()));
                     double from = reverse ? total - code.right() : code.left();
                     double to = reverse ? total - code.left() : code.right();
                     wide |= admit(Symbology.CODE_128, code.text(), reverse, -MARGIN + span * from / SCALE, -MARGIN + span * to / SCALE,
@@ -478,6 +480,9 @@ public final class ProfileLines {
         }
         return new boolean[]{any, wide};
     }
+
+    /** What the Code 128 texts read say about themselves, by text; the other symbologies have nothing to add. */
+    private final java.util.Map<String, SymbolDetails> identifiers = new java.util.HashMap<>();
 
     private boolean retailWanted() {
         for (Symbology symbology : RETAIL) {
@@ -628,7 +633,7 @@ public final class ProfileLines {
             double[] left = quad.point(o.left, middle);
             double[] right = quad.point(o.right, middle);
             Found found = new Found(box, o.symbology, o.text, left[0], left[1], right[0], right[1], o.upsideDown, o.support,
-                    recovery ? "scan-line-near" : profile.attempt);
+                    recovery ? "scan-line-near" : profile.attempt, identifiers.get(o.text));
             (recovery ? near : reads).add(found);
         }
     }

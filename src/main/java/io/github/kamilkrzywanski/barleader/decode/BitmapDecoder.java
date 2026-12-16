@@ -10,6 +10,7 @@ package io.github.kamilkrzywanski.barleader.decode;
 import io.github.kamilkrzywanski.barleader.BarcodeHit;
 import io.github.kamilkrzywanski.barleader.EanAddOn;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
+import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.Symbology;
 import io.github.kamilkrzywanski.barleader.image.BinaryBitmap;
 import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
@@ -411,7 +412,8 @@ public final class BitmapDecoder {
                     confidence,
                     attempt,
                     found.bytes(),
-                    ""
+                    "",
+                    found.details()
             ));
         }
         return hits;
@@ -632,7 +634,10 @@ public final class BitmapDecoder {
                 corners,
                 linearOrientation(found.upsideDown(), rotationDegrees),
                 confidence,
-                attempt
+                attempt,
+                null,
+                "",
+                SymbolDetails.of(found.identifier())
         ));
     }
 
@@ -811,7 +816,7 @@ public final class BitmapDecoder {
             for (ImagePoint corner : found.corners()) {
                 addCorner(corners, toSource.toSource(corner.x(), corner.y()));
             }
-            hits.add(new BarcodeHit(found.text(), Symbology.MICRO_PDF417, corners, rotationDegrees, confidence, attempt, found.bytes(), ""));
+            hits.add(new BarcodeHit(found.text(), Symbology.MICRO_PDF417, corners, rotationDegrees, confidence, attempt, found.bytes(), "", found.details()));
         }
         return hits;
     }
@@ -848,9 +853,10 @@ public final class BitmapDecoder {
             if (matrix != null) {
                 boolean[][] rows = matrix.rows();
                 if (maxi) {
-                    String text = MaxiCodeDecoder.decode(rows);
-                    if (text != null && !text.isEmpty()) {
-                        hits.add(new BarcodeHit(text, Symbology.MAXICODE, corners, rotationDegrees, confidence, attempt));
+                    MaxiCodeDecoder.Message message = MaxiCodeDecoder.read(rows);
+                    if (message != null && !message.text.isEmpty()) {
+                        hits.add(new BarcodeHit(message.text, Symbology.MAXICODE, corners, rotationDegrees, confidence, attempt,
+                                null, "", message.details()));
                     }
                 }
                 if (dx) {
@@ -889,7 +895,8 @@ public final class BitmapDecoder {
                         continue;
                     }
                     if (symbol.text.equals(first)) {
-                        hits.add(new BarcodeHit(symbol.text, Symbology.TELEPEN, corners, linearOrientation(reversed, rotationDegrees), confidence, attempt));
+                        hits.add(new BarcodeHit(symbol.text, Symbology.TELEPEN, corners, linearOrientation(reversed, rotationDegrees), confidence, attempt,
+                                null, "", SymbolDetails.of("]B" + symbol.modifier)));
                         return hits;
                     }
                     first = symbol.text;

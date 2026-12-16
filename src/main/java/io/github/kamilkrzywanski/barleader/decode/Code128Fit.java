@@ -53,7 +53,7 @@ public final class Code128Fit {
     }
 
     /** {@code left} and {@code right} are the outer edges in strip pixels on row {@code y}. */
-    public record Found(String text, double left, double right, double y, boolean upsideDown) {
+    public record Found(String text, double left, double right, double y, boolean upsideDown, String identifier) {
     }
 
     public static Found read(GrayU8 strip) {
@@ -119,11 +119,11 @@ public final class Code128Fit {
         double length = (samples - 1) * STEP;
         double left = upsideDown ? base + length - best.right : base + best.left;
         double right = upsideDown ? base + length - best.left : base + best.right;
-        return new Found(best.text, left, right, y, upsideDown);
+        return new Found(best.text, left, right, y, upsideDown, best.identifier);
     }
 
     /** One full fit: the symbol values, the mean residual, and how clear the worst symbol was. */
-    private record Fit(String text, double cost, double margin, boolean checkChanged, double left, double right) {
+    private record Fit(String text, String identifier, double cost, double margin, boolean checkChanged, double left, double right) {
         boolean accepted() {
             return !checkChanged && cost < MAX_COST && margin >= MIN_MARGIN;
         }
@@ -386,11 +386,11 @@ public final class Code128Fit {
                 margin = Math.min(margin, runnerUp - own);
             }
         }
-        String text = Code128Decoder.decode(modules(values));
-        if (text == null) {
+        Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(values));
+        if (read == null) {
             return null;
         }
-        return new Fit(text, (total + costs[symbols - 1][STOP]) / symbols, margin, changed, left, right);
+        return new Fit(read.text(), read.identifier(), (total + costs[symbols - 1][STOP]) / symbols, margin, changed, left, right);
     }
 
     /** The symbol values as modules between quiet zones, for {@link Code128Decoder#decode(boolean[])}. */
