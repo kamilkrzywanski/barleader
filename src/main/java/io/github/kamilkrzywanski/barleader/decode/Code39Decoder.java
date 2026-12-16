@@ -112,7 +112,21 @@ final class Code39Decoder {
         return new Span(value, left, right);
     }
 
-    private static String finish(StringBuilder text) {
+    /** Characters of the alphabet, the asterisk last. */
+    static final int CHARACTERS = ENCODINGS.length;
+    static final int ASTERISK = CHARACTERS - 1;
+
+    static char character(int value) {
+        return ALPHABET.charAt(value);
+    }
+
+    /** Whether element {@code element}, 0 to 8, of character {@code value} is wide. */
+    static boolean wide(int value, int element) {
+        return (ENCODINGS[value] >> (8 - element) & 1) == 1;
+    }
+
+    /** The text of the characters between the asterisks: a check character that matches stays, shifts are taken out. */
+    static String finish(StringBuilder text) {
         char last = text.charAt(text.length() - 1);
         text.deleteCharAt(text.length() - 1);
         int checksum = 0;

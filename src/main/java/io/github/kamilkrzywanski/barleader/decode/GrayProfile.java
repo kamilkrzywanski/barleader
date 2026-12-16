@@ -151,6 +151,71 @@ final class GrayProfile {
         return spans;
     }
 
+    /**
+     * Where the profile of a span first falls {@code share} of the way from the quiet zone at its start to
+     * its darkest sample, and last from the one at its end, in pixels; null when it does not.
+     */
+    static double[] edges(double[] g, double share) {
+        int n = g.length;
+        double dark = Double.MAX_VALUE;
+        for (double v : g) {
+            dark = Math.min(dark, v);
+        }
+        int quiet = Math.min(16, Math.max(4, n / 40));
+        double whiteLeft = 0;
+        double whiteRight = 0;
+        for (int i = 0; i < quiet; i++) {
+            whiteLeft += g[i] / quiet;
+            whiteRight += g[n - 1 - i] / quiet;
+        }
+        double thresholdLeft = whiteLeft + (dark - whiteLeft) * share;
+        double thresholdRight = whiteRight + (dark - whiteRight) * share;
+        double left = -1;
+        for (int i = 1; i < n && left < 0; i++) {
+            if (g[i] < thresholdLeft && g[i - 1] >= thresholdLeft) {
+                left = (i - 1 + (g[i - 1] - thresholdLeft) / (g[i - 1] - g[i])) * STEP;
+            }
+        }
+        double right = -1;
+        for (int i = n - 2; i >= 0 && right < 0; i--) {
+            if (g[i] < thresholdRight && g[i + 1] >= thresholdRight) {
+                right = (i + 1 - (g[i + 1] - thresholdRight) / (g[i + 1] - g[i])) * STEP;
+            }
+        }
+        return left < 0 || right <= left ? null : new double[]{left, right};
+    }
+
+    /** How many bars {@code g} shows: the times it falls and rises again by {@code share} of its contrast. */
+    static int bars(double[] g, double share) {
+        double low = Double.MAX_VALUE;
+        double high = -1;
+        for (double v : g) {
+            low = Math.min(low, v);
+            high = Math.max(high, v);
+        }
+        double least = (high - low) * share;
+        int bars = 0;
+        boolean falling = false;
+        double turn = g[0];
+        for (double v : g) {
+            if (falling) {
+                turn = Math.min(turn, v);
+                if (v > turn + least) {
+                    bars++;
+                    falling = false;
+                    turn = v;
+                }
+            } else {
+                turn = Math.max(turn, v);
+                if (v < turn - least) {
+                    falling = true;
+                    turn = v;
+                }
+            }
+        }
+        return bars;
+    }
+
     /** The profile reversed, for reading a symbol upside down. */
     static double[] reversed(double[] forward) {
         double[] backward = new double[forward.length];

@@ -7,6 +7,7 @@ package io.github.kamilkrzywanski.barleader;
 import io.github.kamilkrzywanski.barleader.decode.HitCollector;
 import io.github.kamilkrzywanski.barleader.decode.BitmapDecoder;
 import io.github.kamilkrzywanski.barleader.decode.Code128Fit;
+import io.github.kamilkrzywanski.barleader.decode.Code39Fit;
 import io.github.kamilkrzywanski.barleader.decode.EanCrossCheck;
 import io.github.kamilkrzywanski.barleader.decode.EanFit;
 import io.github.kamilkrzywanski.barleader.decode.ProfileLines;
@@ -514,6 +515,7 @@ final class Scan {
                 return hits.list();
             }
             tryCode128Fit(gray);
+            tryCode39Fit(gray);
             tryEanFit(gray);
             tryEanHalves(gray);
             tryColourChannels();
@@ -1377,6 +1379,49 @@ final class Scan {
             });
         }
         return fits;
+    }
+
+    /** Code 39 with narrow bars of about a pixel, as {@link #tryCode128Fit} reads Code 128. */
+    private void tryCode39Fit(GrayU8 gray) {
+        if (!hits.isEmpty() && !options.findAll() || !symbologies.contains(Symbology.CODE_39) || outOfTime()) {
+            return;
+        }
+        fanout.inOrder(code39Fits(gray, List.copyOf(hits.list())), () -> outOfTime() || !options.findAll() && !hits.isEmpty(),
+                this::added);
+    }
+
+    /** {@link #tryCode39Fit} on each strip that no read of {@code before} lies across, as {@link #code128Fits}. */
+    private List<Callable<BarcodeHit>> code39Fits(GrayU8 gray, List<BarcodeHit> before) {
+        if (noCrops(gray)) {
+            return List.of();
+        }
+        List<LinearBand.Crop> strips = barStrips(gray);
+        List<BarcodeHit> read = before.isEmpty() ? List.of() : covering(before, gray);
+        List<Callable<BarcodeHit>> fits = new ArrayList<>(strips.size());
+        for (int i = 0; i < strips.size(); i++) {
+            int index = i;
+            if (anyCovers(read, strips.get(i))) {
+                continue;
+            }
+            fits.add(() -> {
+                Code39Fit.Found found = Code39Fit.read(stripBands(index));
+                return found == null || !before.isEmpty() && !besideHits(found.text(), before)
+                        ? null : code39Hit(strips.get(index), found);
+            });
+        }
+        return fits;
+    }
+
+    private static BarcodeHit code39Hit(LinearBand.Crop strip, Code39Fit.Found found) {
+        PixelMap map = strip.toSource();
+        return new BarcodeHit(
+                found.text(),
+                Symbology.CODE_39,
+                List.of(map.toSource(found.left(), found.y()), map.toSource(found.right(), found.y())),
+                Math.floorMod(strip.degrees() + (found.upsideDown() ? 180 : 0), 360),
+                0.60,
+                "code39-fit"
+        );
     }
 
     /** What runs the pieces of one job side by side on the reader's pool, or null for one after another. */
@@ -3274,6 +3319,9 @@ final class Scan {
             List<Callable<BarcodeHit>> found = new ArrayList<>();
             if (symbologies.contains(Symbology.CODE_128)) {
                 found.addAll(code128Fits(gray, List.of()));
+            }
+            if (symbologies.contains(Symbology.CODE_39)) {
+                found.addAll(code39Fits(gray, List.of()));
             }
             if (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A)) {
                 found.addAll(eanFits(gray));
