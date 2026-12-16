@@ -107,9 +107,9 @@ public final class MatrixReader {
             List<List<BarcodeHit>> asItIs = new ArrayList<>(5);
             List<List<BarcodeHit>> asInverted = new ArrayList<>(5);
             List<Runnable> detectors = new ArrayList<>(10);
-            detectors.addAll(detectors(bits, toSource, attempt, rotationDegrees, confidence, symbologies, asItIs, runAll));
+            detectors.addAll(detectors(bits, toSource, attempt, rotationDegrees, confidence, symbologies, findAll, asItIs, runAll));
             if (flipped != null) {
-                detectors.addAll(detectors(flipped, toSource, attempt, rotationDegrees, confidence, invertedFormats, asInverted, runAll));
+                detectors.addAll(detectors(flipped, toSource, attempt, rotationDegrees, confidence, invertedFormats, findAll, asInverted, runAll));
             }
             runAll.accept(detectors);
             normal = joined(asItIs);
@@ -119,7 +119,7 @@ public final class MatrixReader {
             }
         } else {
             Consumer<List<Runnable>> run = runAll == null ? IN_TURN : runAll;
-            normal = decode(bits, toSource, attempt, rotationDegrees, confidence, symbologies, run, runAll);
+            normal = decode(bits, toSource, attempt, rotationDegrees, confidence, symbologies, findAll, run, runAll);
             if (!findAll && !normal.isEmpty()) {
                 return List.of(normal.get(0));
             }
@@ -130,7 +130,7 @@ public final class MatrixReader {
                 inverted = List.of();
             } else {
                 bits.flipAll();
-                inverted = decode(bits, toSource, attempt, rotationDegrees, confidence, invertedFormats, run, runAll);
+                inverted = decode(bits, toSource, attempt, rotationDegrees, confidence, invertedFormats, findAll, run, runAll);
             }
         }
         if (!findAll) {
@@ -170,17 +170,20 @@ public final class MatrixReader {
             int rotationDegrees,
             double confidence,
             Set<Symbology> symbologies,
+            boolean findAll,
             Consumer<List<Runnable>> runAll,
             Consumer<List<Runnable>> within
     ) {
         List<List<BarcodeHit>> found = new ArrayList<>(5);
-        runAll.accept(detectors(bits, toSource, attempt, rotationDegrees, confidence, symbologies, found, within));
+        runAll.accept(detectors(bits, toSource, attempt, rotationDegrees, confidence, symbologies, findAll, found, within));
         return joined(found);
     }
 
     /**
      * The detectors asked for, each putting its symbols in a list of its own, in order, in
      * {@code found}; {@code within}, when not null, runs the directions of the Data Matrix trace side by side.
+     * QR codes with a finder gone ({@link QrPair}) are looked for only with {@code findAll}: a read that ends
+     * at its first hit leaves them to the traces, so the EAN-13 or UPC-A beside one is read before it.
      */
     private static List<Runnable> detectors(
             Bits bits,
@@ -189,6 +192,7 @@ public final class MatrixReader {
             int rotationDegrees,
             double confidence,
             Set<Symbology> symbologies,
+            boolean findAll,
             List<List<BarcodeHit>> found,
             Consumer<List<Runnable>> within
     ) {
@@ -196,7 +200,7 @@ public final class MatrixReader {
         QrDetector.Finders finders = new QrDetector.Finders(bits);
         if (symbologies.contains(Symbology.QR_CODE)) {
             detectors.add(detector(found, hits -> {
-                for (QrDetector.Found symbol : QrDetector.read(bits, finders)) {
+                for (QrDetector.Found symbol : QrDetector.read(bits, finders, findAll)) {
                     add(hits, symbol.text(), symbol.bytes(), Symbology.QR_CODE, symbol.corners(), symbol.orientationDegrees(),
                             toSource, attempt, rotationDegrees, confidence);
                 }

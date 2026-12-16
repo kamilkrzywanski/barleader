@@ -37,8 +37,8 @@ class SharedFindersTest {
         bySize.sort((left, right) -> Double.compare(right.size, left.size));
         assertNotEquals(found, bySize, "the test needs patterns found out of their order of size");
 
-        assertEquals(texts(QrDetector.read(bits)), texts(QrDetector.read(bits, finders)));
-        assertEquals(List.of("LARGE ONE", "SMALL"), texts(QrDetector.read(bits, finders)).stream().sorted().toList());
+        assertEquals(texts(QrDetector.read(bits)), texts(QrDetector.read(bits, finders, true)));
+        assertEquals(List.of("LARGE ONE", "SMALL"), texts(QrDetector.read(bits, finders, true)).stream().sorted().toList());
         assertEquals(found, finders.get(), "QR sorts its own copy");
         assertEquals(MicroQrDetector.read(bits).size(), MicroQrDetector.read(bits, finders).size());
         assertEquals(RmqrDetector.read(bits).size(), RmqrDetector.read(bits, finders).size());

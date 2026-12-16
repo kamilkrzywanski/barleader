@@ -2514,7 +2514,42 @@ final class Scan {
         traceJob(jobs, Symbology.MICRO_QR, () -> microQrTrace(matrix.get()));
         traceJob(jobs, Symbology.AZTEC, () -> aztecTrace(matrix.get()));
         traceJob(jobs, Symbology.DATA_MATRIX, () -> dataMatrixTrace(matrix.get(), within()));
+        // Scratches and noise that break a finder ring of a large symbol are gone on the halved frame.
+        if (Math.min(gray.width, gray.height) >= HALVED_TRACE && unreadQrRing()) {
+            traceJob(jobs, Symbology.QR_CODE, () -> halvedQrTrace(gray));
+        }
         return matrix;
+    }
+
+    /** The least shorter side of a frame whose QR codes are traced on the halved frame as well. */
+    private static final int HALVED_TRACE = 400;
+
+    /** Whether {@link #matrixEvidence} saw a QR finder ring that lies under no read. */
+    private boolean unreadQrRing() {
+        if (hits.isEmpty()) {
+            return qrEvidence;
+        }
+        List<BarcodeHit> read = hits.list();
+        for (double[] ring : qrRings) {
+            if (!signRead(read, ring[0], ring[1])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The QR codes the trace reads on {@code gray} halved. */
+    private static List<BarcodeHit> halvedQrTrace(GrayU8 gray) {
+        Transformed half = Geometry.boxDownscaled(gray, 2);
+        List<BarcodeHit> read = new ArrayList<>();
+        for (QrDetector.Found hit : TraceMatrix.of(half.image()).qr()) {
+            List<ImagePoint> corners = new ArrayList<>(4);
+            for (ImagePoint corner : hit.corners()) {
+                corners.add(half.toSource().toSource(corner.x(), corner.y()));
+            }
+            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, corners, hit.orientationDegrees(), 0.84, "qr-trace-2", hit.bytes(), ""));
+        }
+        return read;
     }
 
     /** A trace of {@code symbology}, when asked for, that counts only while an attempt is left, as one. */

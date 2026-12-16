@@ -206,6 +206,11 @@ final class QrDecoder {
         return 17 + 4 * version;
     }
 
+    /** The rows, and columns, the alignment patterns of {@code version} are centred on, including the finder column at 6. */
+    static int[] alignmentCenters(int version) {
+        return version < 1 || version > 40 ? new int[0] : ALIGN[version];
+    }
+
     /**
      * Alignment centers, including the finder column at 6.
      * Version 1 is empty. A number outside 1..40 is not a model-2 version.

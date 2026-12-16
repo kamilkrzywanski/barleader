@@ -33,7 +33,8 @@ import java.util.function.Supplier;
  * <p>The image is binarized with the zxing-cpp local-average matrix binarizer.
  * Finder patterns are grouped with the spatial binning path, then each triple is
  * sampled and handed to the model-2 bit decoder. Micro QR is a separate attempt.
- * rMQR is not in this slice.
+ * rMQR is not in this slice. {@link QrPair}, which is not in zxing-cpp, then reads what two patterns
+ * without a third belong to.
  * {@code DetectPureQR} is not used: the default zxing-cpp read does not call it.
  */
 public final class QrDetector {
@@ -75,15 +76,15 @@ public final class QrDetector {
 
     /** Finder search on an existing matrix. {@code Scan} calls {@link #read(GrayU8)} once. */
     static List<Found> read(Bits bits) {
-        return read(bits, new Finders(bits));
+        return read(bits, new Finders(bits), true);
     }
 
-    /** {@link #read(Bits)} with the finder patterns of {@code finders}, which may be shared: it sorts a copy. */
-    static List<Found> read(Bits bits, Finders finders) {
+    /** {@link #read(Bits, List, boolean)} with the finder patterns of {@code finders}, which may be shared: it sorts a copy. */
+    static List<Found> read(Bits bits, Finders finders, boolean pairs) {
         if (bits == null || bits.width < 3 || bits.height < 3) {
             return List.of();
         }
-        return read(bits, new ArrayList<>(finders.get()));
+        return read(bits, new ArrayList<>(finders.get()), pairs);
     }
 
     /**
@@ -109,8 +110,11 @@ public final class QrDetector {
         }
     }
 
-    /** {@link #read(Bits)} with the finder patterns {@link #findFinderPatterns} found on {@code bits}, which it sorts. */
-    static List<Found> read(Bits bits, List<Ring> patterns) {
+    /**
+     * {@link #read(Bits)} with the finder patterns {@link #findFinderPatterns} found on {@code bits}, which
+     * it sorts; only with {@code pairs} the symbols that show two finder patterns as well ({@link QrPair}).
+     */
+    static List<Found> read(Bits bits, List<Ring> patterns, boolean pairs) {
         List<FinderSet> sets = generateSets(patterns);
         List<Ring> used = new ArrayList<>();
         List<Found> found = new ArrayList<>();
@@ -142,6 +146,12 @@ public final class QrDetector {
                 used.add(set.tl);
                 used.add(set.tr);
             }
+        }
+        if (pairs) {
+            // What is left may be two finders of a symbol whose third is damaged.
+            List<Ring> left = new ArrayList<>(patterns);
+            left.removeIf(ring -> used(used, ring));
+            found.addAll(QrPair.read(bits, left));
         }
         return found;
     }
@@ -446,7 +456,7 @@ public final class QrDetector {
         }
         int finalDimension = dimension;
         Warp finalWarp = warp;
-        later.add(() -> sampleRefined(image, finalDimension, finalWarp));
+        later.add(() -> sampleRefined(image, finalDimension, finalWarp, false));
         boolean offset = cornerOffset != 0;
         boolean lowResolution = !(blOuter.highRes() && blInner.highRes() && trOuter.highRes() && trInner.highRes());
         if (!bottomRightFound && ((dimension == 21 && offset) || (tilt(fp) < 1.1 && lowResolution))) {
@@ -468,9 +478,10 @@ public final class QrDetector {
      * the displacement, and a cubic in both module coordinates fitted to all of them, twice without
      * the points a third of a module off, moves the sample points. Three rounds. A symbol on a
      * bottle or a can, or under a wide lens, bends smoothly, and the field follows it where one
-     * homography cannot. Null when a walk leaves the image or too few edges fit.
+     * homography cannot. Null when a walk leaves the image or too few edges fit; with {@code clipped}
+     * a walk goes on where it comes back, and up to {@link #CLIPPED} of the modules may lie outside.
      */
-    private static Grid sampleRefined(Bits image, int dimension, Warp warp) {
+    static Grid sampleRefined(Bits image, int dimension, Warp warp, boolean clipped) {
         if (warp == null || !warp.valid()) {
             return null;
         }
@@ -481,8 +492,8 @@ public final class QrDetector {
             List<double[]> alongRows = new ArrayList<>();
             List<double[]> alongColumns = new ArrayList<>();
             for (int line = 0; line < dimension; line++) {
-                if (!edges(image, dimension, warp, fieldU, fieldV, line + 0.5, true, alongRows)
-                        || !edges(image, dimension, warp, fieldU, fieldV, line + 0.5, false, alongColumns)) {
+                if (!edges(image, dimension, warp, fieldU, fieldV, line + 0.5, true, clipped, alongRows)
+                        || !edges(image, dimension, warp, fieldU, fieldV, line + 0.5, false, clipped, alongColumns)) {
                     return null;
                 }
             }
@@ -495,12 +506,16 @@ public final class QrDetector {
             fieldV = nextV;
         }
         Bits bits = new Bits(dimension, dimension);
+        int outside = 0;
         for (int y = 0; y < dimension; y++) {
             for (int x = 0; x < dimension; x++) {
                 double u = x + 0.5;
                 double v = y + 0.5;
                 P pixel = warp.apply(u + field(fieldU, u, v, dimension), v + field(fieldV, u, v, dimension));
                 if (!image.isIn(pixel)) {
+                    if (clipped && ++outside <= CLIPPED * dimension * dimension) {
+                        continue;
+                    }
                     return null;
                 }
                 if (image.get(pixel)) {
@@ -508,12 +523,7 @@ public final class QrDetector {
                 }
             }
         }
-        P[] corners = {warp.apply(0, 0), warp.apply(dimension, 0), warp.apply(dimension, dimension), warp.apply(0, dimension)};
-        for (P corner : corners) {
-            corner.x = (int) (corner.x + 0.5);
-            corner.y = (int) (corner.y + 0.5);
-        }
-        return new Grid(bits, corners);
+        return new Grid(bits, corners(warp, dimension));
     }
 
     private static final int TERMS = 10;
@@ -523,7 +533,7 @@ public final class QrDetector {
      * field: each adds the displacement that puts the nearest module boundary on it.
      */
     private static boolean edges(Bits image, int dimension, Warp warp, double[] fieldU, double[] fieldV,
-                                 double at, boolean rows, List<double[]> out) {
+                                 double at, boolean rows, boolean clipped, List<double[]> out) {
         double step = 1 / 16.0;
         int hold = 3;
         Boolean colour = null;
@@ -534,6 +544,11 @@ public final class QrDetector {
             double v = rows ? at : t;
             P pixel = warp.apply(u + field(fieldU, u, v, dimension), v + field(fieldV, u, v, dimension));
             if (!image.isIn(pixel)) {
+                if (clipped) {
+                    colour = null;
+                    run = 0;
+                    continue;
+                }
                 return false;
             }
             boolean here = image.get(pixel);
@@ -1016,6 +1031,35 @@ public final class QrDetector {
         return Warp.between(source, destination);
     }
 
+    /** The largest share of a symbol {@link #sampleClipped} reads that may lie outside the image. */
+    private static final double CLIPPED = 0.15;
+
+    /** The grid of a symbol {@code dimension} modules a side under one homography, light where it lies outside the image; null when much does. */
+    static Grid sampleClipped(Bits image, int dimension, Warp warp) {
+        Bits bits = new Bits(dimension, dimension);
+        int outside = 0;
+        for (int y = 0; y < dimension; y++) {
+            for (int x = 0; x < dimension; x++) {
+                P pixel = warp.apply(x + 0.5, y + 0.5);
+                if (!image.isIn(pixel)) {
+                    outside++;
+                } else if (image.get(pixel)) {
+                    bits.set(x, y);
+                }
+            }
+        }
+        return outside > CLIPPED * dimension * dimension ? null : new Grid(bits, corners(warp, dimension));
+    }
+
+    private static P[] corners(Warp warp, int dimension) {
+        P[] corners = {warp.apply(0, 0), warp.apply(dimension, 0), warp.apply(dimension, dimension), warp.apply(0, dimension)};
+        for (P corner : corners) {
+            corner.x = (int) (corner.x + 0.5);
+            corner.y = (int) (corner.y + 0.5);
+        }
+        return corners;
+    }
+
     private static Grid sampleGrid(Bits image, int width, int height, List<Roi> rois) {
         if (width <= 0 || height <= 0) {
             return null;
@@ -1067,7 +1111,7 @@ public final class QrDetector {
         return new P(0, 0);
     }
 
-    private static Found decode(Grid grid) {
+    static Found decode(Grid grid) {
         Decoded decoded = QrDecoder.decodeContent(grid.bits);
         if (decoded == null || decoded.text().isBlank()) {
             return null;
@@ -1102,7 +1146,7 @@ public final class QrDetector {
     private record ScoredSet(double score, FinderSet set) {
     }
 
-    private record Grid(Bits bits, P[] corners) {
+    record Grid(Bits bits, P[] corners) {
     }
 
     private record Roi(int x0, int x1, int y0, int y1, Warp warp) {
