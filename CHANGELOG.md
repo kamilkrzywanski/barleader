@@ -4,6 +4,19 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+Over all 9,643 snapshot images, read beside 0.4.0 on the same efficiency cores, fast mode with `findAll` takes 12% less CPU time, reads 111 more codes and loses none; aggressive mode with `findAll` takes 27% less, reads 89 more and loses two Data Matrix that are not labelled.
+
+### Reading
+
+- A QR code is read from two of its finder patterns where the third is scratched, stained, under glare or past the edge of the photo: the squares of the two place the symbol, and what is left of the third and the alignment patterns correct it. With `findAll` every step looks for such a symbol; without it only the finder traces do, so a photo with an EAN or UPC beside one still returns the EAN or UPC. Where a finder ring lies unread the QR trace also looks at the halved frame (`qr-trace-2`). On the 2,037 images of our snapshot sets with QR codes fast mode with `findAll` reads 89 more, aggressive mode with `findAll` 73 and aggressive mode 43, and fast mode 48; no right read is lost and no new text is wrong.
+- With `findAll`, once something is read, the patches of the frame that look like a matrix symbol, compact and about square with edges in two directions, are read for QR Code, Micro QR, Data Matrix and Aztec by themselves. A Data Matrix shows the locators no other sign. Of 600 synthetic frames with a turned, blurred or faint one beside a sharp linear symbol fast mode reads 362 where 0.4.0 read 307 and 0.3.3 read 331, and aggressive mode 371 where they read 365 and 377.
+- Code 39 with narrow bars of about a pixel is read by fitting the gray profile of each strip of bars (`code39-fit`), as Code 128 and EAN-13 are. It has no check character, so a text counts only when two bands of the strip give the same one. On BarBeR this reads 13 more labelled codes in fast mode with `findAll`, on tags photographed at 640×480 pixels and on excise stamps, and none wrong.
+
+### Speed
+
+- With `findAll` only a QR finder ring and an Aztec bullseye that a square fits, as the detectors ask before they read a symbol, or a ring with another of its size near, keep a read going; before, every round spot in print that passed the finder search did. Aggressive mode reads each group of unread rings in a box of its own. On our 9,643 snapshot images fast mode with `findAll` takes 10% less CPU time and loses no read; aggressive mode with `findAll` takes 21% less, 27% on frames of 6 megapixels or more, and loses two Data Matrix that are not labelled.
+- Where the steps of fast mode read nothing, aggressive mode looks only for what the frame shows a sign of: linear symbols where a located box holds the edges of six bars, the matrix formats where there is a finder ring, a bullseye or a patch that looks like one, PDF417 with one of those or a start or stop pattern. A photo that shows none ends there. A photo without a barcode takes 372 ms of CPU in the median instead of 664 on an efficiency core, and 401 instead of 716 with `findAll`. On our sets no right read is lost, and aggressive mode reads nothing any more on our photos without a barcode, where it read one wrong EAN-13; on the Tapirscan set it reads one blurred EAN-8 less without `findAll`.
+
 ## 0.4.0
 
 ### In short
