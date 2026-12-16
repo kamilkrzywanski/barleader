@@ -141,7 +141,11 @@ final class Scan {
     private boolean aztecEvidence;
     /** The PDF417 start and stop patterns of the frame, as x and y ({@link #pdf417Shown}). */
     private List<int[]> pdf417Guards = List.of();
-    /** The QR finder rings and the Aztec bullseyes {@link #matrixEvidence} saw, as x, y and size in the frame's pixels. */
+    /**
+     * The QR finder rings and the Aztec bullseyes {@link #matrixEvidence} saw that look like one
+     * ({@link #squaresOrPairs}, {@link #squares}), as x, y and size in the frame's pixels. What gates the
+     * variants, {@link #qrEvidence} and {@link #aztecEvidence}, counts all it saw.
+     */
     private List<double[]> qrRings = List.of();
     private List<double[]> aztecRings = List.of();
     /** Where the linear readers of the whole-frame variants read ({@link #linearRegions(GrayU8)}). */
@@ -288,7 +292,55 @@ final class Scan {
     private List<BarcodeHit> runWhole(GrayU8 gray, GrayU8 original) {
         hits = new HitCollector(gray);
         tryOriginals(new GrayLuminanceSource(original));
-        return ladder(gray);
+        List<BarcodeHit> read = ladder(gray);
+        if (!options.findAll() || !whole || wholeTail || read.isEmpty() || options.mode() == DecodeMode.QUICK) {
+            return read;
+        }
+        readTextureBoxes(gray);
+        return hits.list();
+    }
+
+    /** Whether the steps of aggressive mode after its angles ran on the whole frame, which {@link #readTextureBoxes} then leaves out. */
+    private boolean wholeTail;
+    /** The most boxes {@link #readTextureBoxes} reads, the heaviest first. */
+    private static final int TEXTURE_BOXES = 4;
+    /** How far around a patch its box reaches, in its width and height. */
+    private static final double TEXTURE_MARGIN = 0.15;
+
+    /**
+     * With findAll, once something is read, a scan of its own for the matrix formats on each patch that
+     * looks like a matrix symbol ({@link TextureBoxes}) and lies under no read. A Data Matrix shows the
+     * stop rule no sign, and a blurred or faint QR Code or Aztec Code may show none, so the read ends
+     * beside them; a patch is small, and every step of the ladder on it costs little.
+     */
+    private void readTextureBoxes(GrayU8 gray) {
+        Set<Symbology> formats = EnumSet.copyOf(options.symbologies());
+        formats.retainAll(EnumSet.of(Symbology.DATA_MATRIX, Symbology.QR_CODE, Symbology.MICRO_QR, Symbology.AZTEC));
+        if (formats.isEmpty() || outOfTime()) {
+            return;
+        }
+        int read = 0;
+        for (TextureBoxes.Box patch : TextureBoxes.find(gray)) {
+            if (read == TEXTURE_BOXES || outOfTime()) {
+                return;
+            }
+            if (signRead(hits.list(), (patch.x0() + patch.x1()) / 2.0, (patch.y0() + patch.y1()) / 2.0)) {
+                continue;
+            }
+            read++;
+            int aroundX = (int) ((patch.x1() - patch.x0()) * TEXTURE_MARGIN);
+            int aroundY = (int) ((patch.y1() - patch.y0()) * TEXTURE_MARGIN);
+            readBox(gray, new int[]{Math.max(0, patch.x0() - aroundX), Math.max(0, patch.y0() - aroundY),
+                    Math.min(gray.width, patch.x1() + aroundX), Math.min(gray.height, patch.y1() + aroundY)}, formats);
+        }
+    }
+
+    /** Reads {@code box} of {@code gray}, as x0, y0, x1, y1, for {@code formats} with a scan of its own, and takes the hits back into the frame. */
+    private void readBox(GrayU8 gray, int[] box, Set<Symbology> formats) {
+        GrayU8 part = ContentBounds.crop(gray, box);
+        Scan crop = new Scan(options.symbologies(formats).timeBudgetMillis(remainingMillis()), fanout);
+        crop.whole = false;
+        accept(moved(crop.runWhole(part, part), PixelMap.IDENTITY, box[0], box[1]));
     }
 
     /** Whether the original attempt running now reads with its EAN/UPC reader first ({@link #tryOriginals}). */
@@ -582,26 +634,26 @@ final class Scan {
         // sets it read one value, a QR code of BoofCV under bright spots whose finder rings were not
         // found, and no other read changes; ended here, aggressive mode with findAll takes 11% less
         // CPU time on our sets.
-        // Where only QR finder rings and Aztec bullseyes lie unread, in a box of at most CROP_SHARE
-        // of the frame (unreadRingBox), a scan of its own reads that box, for the matrix formats, in
-        // place of the rest on the whole frame: on our sets it read two more QR codes of BoofCV and
-        // three QR codes that are not labelled, of shops and makers on KAIST packaging, and aggressive
-        // mode with findAll took 14% less CPU time on our sets.
+        // Where only QR finder rings and Aztec bullseyes lie unread, in boxes of at most CROP_SHARE of
+        // the frame together (unreadRingBoxes), scans of their own read those boxes, for the matrix
+        // formats, in place of the rest on the whole frame: one box around all of them read two more QR
+        // codes of BoofCV and three QR codes that are not labelled, of shops and makers on KAIST
+        // packaging, and aggressive mode with findAll took 14% less CPU time on our sets.
         if (fastRead) {
             symbologies = twoDimensional();
             List<BarcodeHit> read = covering(hits.list(), gray);
             if (symbologies.isEmpty() || matrixSignsRead(read)) {
                 return hits.list();
             }
-            int[] box = whole ? unreadRingBox(gray, read) : null;
-            if (box != null) {
-                GrayU8 part = ContentBounds.crop(gray, box);
-                Scan crop = new Scan(options.symbologies(symbologies).timeBudgetMillis(remainingMillis()), fanout);
-                crop.whole = false;
-                accept(moved(crop.runWhole(part, part), PixelMap.IDENTITY, box[0], box[1]));
+            List<int[]> boxes = whole ? unreadRingBoxes(gray, read) : List.of();
+            if (!boxes.isEmpty()) {
+                for (int[] box : boxes) {
+                    readBox(gray, box, symbologies);
+                }
                 return hits.list();
             }
         }
+        wholeTail = true;
         if (fanout.parallel()) {
             readTailSideBySide(gray);
         } else {
@@ -3393,17 +3445,21 @@ final class Scan {
                     Transformed half = built(built, 3, () -> Geometry.boxDownscaled(gray, 2));
                     at = scaled(TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(half.image())).getBlackMatrix()), 2);
                 }
-                qrRings = at;
+                qrRings = squaresOrPairs(at);
                 qrEvidence = !at.isEmpty();
             });
         }
         if (aztec) {
             signs.add(() -> {
                 List<double[]> at = frameTrace.get().aztecCentres();
-                if (at.isEmpty()) {
-                    at = TraceMatrix.aztecCentres(whole.get());
+                List<double[]> square = squares(at);
+                // Fast mode that stops at its first hit asks only whether there is a centre at all.
+                if (square.isEmpty() && (at.isEmpty() || options.findAll() || options.mode() == DecodeMode.AGGRESSIVE)) {
+                    List<double[]> hybrid = TraceMatrix.aztecCentres(whole.get());
+                    at = at.isEmpty() ? hybrid : at;
+                    square = squares(hybrid);
                 }
-                aztecRings = at;
+                aztecRings = square;
                 aztecEvidence = !at.isEmpty();
             });
         }
@@ -3413,11 +3469,44 @@ final class Scan {
         fanout.runAll(signs);
     }
 
+    /** The rings or bullseyes of {@code signs} a square fits. */
+    private static List<double[]> squares(List<double[]> signs) {
+        List<double[]> out = new ArrayList<>();
+        for (double[] sign : signs) {
+            if (sign[3] == 1) {
+                out.add(sign);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The QR finder rings of {@code rings} that {@link #everythingRead} asks a read for: those a square fits,
+     * and those with another of about their size as near as the finders of one symbol lie, as blur and glare
+     * round the rings of a whole symbol. Of 1,282 images of our sets with a ring under no read 448 keep one,
+     * and 27 of 2,592 QR codes read have none left.
+     */
+    private static List<double[]> squaresOrPairs(List<double[]> rings) {
+        List<double[]> out = new ArrayList<>();
+        for (double[] ring : rings) {
+            boolean kept = ring[3] == 1;
+            for (int i = 0; i < rings.size() && !kept; i++) {
+                double[] other = rings.get(i);
+                double apart = Math.hypot(ring[0] - other[0], ring[1] - other[1]) / ring[2];
+                kept = other[2] > 0.6 * ring[2] && other[2] < 1.6 * ring[2] && apart > 1.2 && apart < 25;
+            }
+            if (kept) {
+                out.add(ring);
+            }
+        }
+        return out;
+    }
+
     /** {@code points} of an image {@code factor} times smaller, in the frame's pixels. */
     private static List<double[]> scaled(List<double[]> points, int factor) {
         List<double[]> out = new ArrayList<>(points.size());
         for (double[] p : points) {
-            out.add(new double[]{p[0] * factor, p[1] * factor, p[2] * factor});
+            out.add(new double[]{p[0] * factor, p[1] * factor, p[2] * factor, p[3]});
         }
         return out;
     }
@@ -3459,21 +3548,21 @@ final class Scan {
         }
     }
 
-    /** False on the scan of a box of {@link #unreadRingBox}, which reads its box whole. */
+    /** False on the scan of a box of the frame ({@link #readBox}), which reads its box whole. */
     private boolean whole = true;
 
-    /** How far around an unread QR finder ring or Aztec bullseye a box of {@link #unreadRingBox} reaches, in the sizes of the ring. */
+    /** How far around an unread QR finder ring or Aztec bullseye a box of {@link #unreadRingBoxes} reaches, in the sizes of the ring. */
     private static final double RING_REACH = 10;
-    /** The largest share of the frame a box of {@link #unreadRingBox} may hold. */
+    /** The largest share of the frame the boxes of {@link #unreadRingBoxes} may hold together. */
     private static final double CROP_SHARE = 0.3;
 
     /**
-     * The box, in the frame, that reaches {@link #RING_REACH} ring sizes around each QR finder ring
-     * and Aztec bullseye not under one of {@code read}; null when a PDF417 sign that
-     * {@link #everythingRead} counts lies unread, or the box holds more than {@link #CROP_SHARE} of
-     * the frame.
+     * The boxes, in the frame, that reach {@link #RING_REACH} ring sizes around each QR finder ring and
+     * Aztec bullseye not under one of {@code read}, those that overlap as one; none when a PDF417 sign that
+     * {@link #everythingRead} counts lies unread, or the boxes hold more than {@link #CROP_SHARE} of the
+     * frame together.
      */
-    private int[] unreadRingBox(GrayU8 gray, List<BarcodeHit> read) {
+    private List<int[]> unreadRingBoxes(GrayU8 gray, List<BarcodeHit> read) {
         if (symbologies.contains(Symbology.PDF_417)) {
             List<double[]> regions = linearRegions;
             for (int[] guard : pdf417Guards) {
@@ -3481,14 +3570,11 @@ final class Scan {
                     continue;
                 }
                 if (!signRead(read, guard[0], guard[1])) {
-                    return null;
+                    return List.of();
                 }
             }
         }
-        double x0 = Double.MAX_VALUE;
-        double y0 = Double.MAX_VALUE;
-        double x1 = -Double.MAX_VALUE;
-        double y1 = -Double.MAX_VALUE;
+        List<int[]> boxes = new ArrayList<>();
         List<double[]> signs = new ArrayList<>(qrRings);
         signs.addAll(aztecRings);
         for (double[] ring : signs) {
@@ -3496,21 +3582,27 @@ final class Scan {
                 continue;
             }
             double reach = Math.max(32, RING_REACH * ring[2]);
-            x0 = Math.min(x0, ring[0] - reach);
-            y0 = Math.min(y0, ring[1] - reach);
-            x1 = Math.max(x1, ring[0] + reach);
-            y1 = Math.max(y1, ring[1] + reach);
+            int[] box = {(int) Math.max(0, Math.floor(ring[0] - reach)), (int) Math.max(0, Math.floor(ring[1] - reach)),
+                    (int) Math.min(gray.width, Math.ceil(ring[0] + reach)), (int) Math.min(gray.height, Math.ceil(ring[1] + reach))};
+            if (box[2] - box[0] < 2 || box[3] - box[1] < 2) {
+                return List.of();
+            }
+            // A box grown by one it overlaps may overlap another it did not.
+            for (int i = 0; i < boxes.size(); i++) {
+                int[] other = boxes.get(i);
+                if (box[0] < other[2] && other[0] < box[2] && box[1] < other[3] && other[1] < box[3]) {
+                    box = new int[]{Math.min(box[0], other[0]), Math.min(box[1], other[1]), Math.max(box[2], other[2]), Math.max(box[3], other[3])};
+                    boxes.remove(i);
+                    i = -1;
+                }
+            }
+            boxes.add(box);
         }
-        if (x1 < x0) {
-            return null;
+        double area = 0;
+        for (int[] box : boxes) {
+            area += (double) (box[2] - box[0]) * (box[3] - box[1]);
         }
-        int[] box = {(int) Math.max(0, Math.floor(x0)), (int) Math.max(0, Math.floor(y0)),
-                (int) Math.min(gray.width, Math.ceil(x1)), (int) Math.min(gray.height, Math.ceil(y1))};
-        if (box[2] - box[0] < 2 || box[3] - box[1] < 2
-                || (double) (box[2] - box[0]) * (box[3] - box[1]) > CROP_SHARE * gray.width * (double) gray.height) {
-            return null;
-        }
-        return box;
+        return area > CROP_SHARE * gray.width * gray.height ? List.of() : boxes;
     }
 
     /**
