@@ -23,12 +23,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FindAllBesideTest {
     @Test
     void fastModeReadsADataMatrixBesideALinearSymbol() {
-        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.fast(), 120, 64);
+        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.fast(), 120, 68);
     }
 
     @Test
     void aggressiveModeReadsADataMatrixBesideALinearSymbol() {
-        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.aggressive(), 60, 29);
+        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.aggressive(), 60, 32);
     }
 
     @Test
@@ -38,7 +38,7 @@ class FindAllBesideTest {
 
     @Test
     void fastModeReadsAnAztecCodeBesideALinearSymbol() {
-        assertReads(BarcodeType.AZTEC, ReadOptions.fast(), 60, 28);
+        assertReads(BarcodeType.AZTEC, ReadOptions.fast(), 60, 29);
     }
 
     private static void assertReads(BarcodeType type, ReadOptions mode, int frames, int least) {
