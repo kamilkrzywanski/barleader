@@ -46,6 +46,50 @@ class BarSegmentsTest {
     }
 
     /**
+     * Aggressive mode gives up on linear symbols where no box holds the edges of six bars, so the
+     * shortest symbols of the linear formats read by default have to show them, turned and blurred too.
+     */
+    @Test
+    void theShortestSymbolsShowTheBarsAggressiveModeAsksFor() {
+        java.util.Map<BarcodeType, String> shortest = java.util.Map.of(BarcodeType.EAN_8, "96385074", BarcodeType.UPC_E, "01234565",
+                BarcodeType.CODE_39, "A1", BarcodeType.CODE_128, "A1");
+        shortest.forEach((type, text) -> {
+            Barcode symbol = BarcodeWriter.encode(type, text);
+            for (int degrees = 0; degrees < 180; degrees += 20) {
+                GrayU8 frame = turned(symbol, 4, degrees);
+                double most = 0;
+                for (LinearBand.Crop box : BarSegments.find(frame, 16)) {
+                    most = Math.max(most, box.strength);
+                }
+                assertTrue(most >= Scan.BAR_EDGES, type + " at " + degrees + "°: " + most);
+            }
+        });
+    }
+
+    /** {@code symbol} on a frame of 700 by 600, its modules {@code module} pixels wide, its bars 110 high, over a ramp of light three pixels wide at each edge. */
+    private static GrayU8 turned(Barcode symbol, double module, int degrees) {
+        GrayU8 frame = new GrayU8(700, 600);
+        double cos = Math.cos(Math.toRadians(degrees));
+        double sin = Math.sin(Math.toRadians(degrees));
+        for (int y = 0; y < frame.height; y++) {
+            for (int x = 0; x < frame.width; x++) {
+                int ink = 0;
+                for (int part = 0; part < 9; part++) {
+                    double dx = x - 350 + part % 3 - 0.5;
+                    double dy = y - 300 + part / 3 - 0.5;
+                    double u = (dx * cos + dy * sin) / module + symbol.width() / 2.0;
+                    double v = -dx * sin + dy * cos;
+                    if (Math.abs(v) < 55 && u >= 0 && u < symbol.width() && symbol.isDark((int) u, 0)) {
+                        ink++;
+                    }
+                }
+                frame.set(x, y, 220 - 18 * ink);
+            }
+        }
+        return frame;
+    }
+
+    /**
      * A symbol close to the lens: modules of 24 pixels make a box longer than the 2,400 pixels a crop
      * is sampled at, which used to drop the box. It is now sampled more coarsely.
      */
