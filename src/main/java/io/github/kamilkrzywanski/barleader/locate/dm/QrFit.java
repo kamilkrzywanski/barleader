@@ -63,18 +63,25 @@ public final class QrFit {
     private final GrayU8[] copies = new GrayU8[6];
     private final List<List<ImagePoint>> read;
     private final List<Found> found = new ArrayList<>();
+    private final boolean all;
 
-    private QrFit(GrayU8 gray, List<List<ImagePoint>> read) {
+    /** Whether the one symbol asked for is read. */
+    private boolean done() {
+        return !all && !found.isEmpty();
+    }
+
+    private QrFit(GrayU8 gray, List<List<ImagePoint>> read, boolean all) {
+        this.all = all;
         copies[0] = gray;
         this.read = new ArrayList<>(read);
     }
 
-    /** The QR Codes of {@code gray}, whose trace matrix is {@code matrix}, that have no finder in the corners of a symbol already {@code read}. */
-    public static List<Found> read(GrayU8 gray, TraceMatrix matrix, List<List<ImagePoint>> read) {
+    /** The QR Codes of {@code gray}, whose trace matrix is {@code matrix}, that have no finder in the corners of a symbol already {@code read}; only the first without {@code all}. */
+    public static List<Found> read(GrayU8 gray, TraceMatrix matrix, List<List<ImagePoint>> read, boolean all) {
         if (gray.width < 21 || gray.height < 21) {
             return List.of();
         }
-        QrFit fit = new QrFit(gray, read);
+        QrFit fit = new QrFit(gray, read, all);
         List<Ring> rings = fit.rings(matrix);
         fit.sets(rings);
         fit.pairs(rings);
@@ -175,7 +182,7 @@ public final class QrFit {
             if (used(set.bl()) || used(set.tl()) || used(set.tr())) {
                 continue;
             }
-            if (++tried > MOST_SETS) {
+            if (done() || ++tried > MOST_SETS) {
                 return;
             }
             read(set);
@@ -195,7 +202,7 @@ public final class QrFit {
                 if (a.size > 1.5 * b.size || modules < 13 || modules > 120 || used(a) || used(b)) {
                     continue;
                 }
-                if (++tried > MOST_PAIRS) {
+                if (done() || ++tried > MOST_PAIRS) {
                     return;
                 }
                 pair(a, b);
@@ -209,6 +216,9 @@ public final class QrFit {
         left.removeIf(this::used);
         left.sort((a, b) -> Double.compare(b.size, a.size));
         for (Ring ring : left.subList(0, Math.min(MOST_SINGLES, left.size()))) {
+            if (done()) {
+                return;
+            }
             if (!used(ring)) {
                 single(ring);
             }

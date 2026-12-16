@@ -71,14 +71,40 @@ class QrFitTest {
         }
     }
 
+    /** Two codes on one photo: both with findAll, one without, as every read. */
+    @Test
+    void readsOneSymbolUnlessAskedForAll() {
+        GrayU8 one = new Photo(code(5), 8, 17).bend(0).defocus(0.9).image;
+        GrayU8 other = new Photo(QrCode.encode(TEXT + "/2", QrOptions.defaults().version(5)), 8, 17).bend(0).defocus(0.9).image;
+        GrayU8 both = new GrayU8(one.width + other.width, Math.max(one.height, other.height));
+        java.util.Arrays.fill(both.data, (byte) 210);
+        for (int y = 0; y < both.height; y++) {
+            for (int x = 0; x < both.width; x++) {
+                GrayU8 from = x < one.width ? one : other;
+                int at = x < one.width ? x : x - one.width;
+                if (y < from.height) {
+                    both.set(x, y, from.get(at, y));
+                }
+            }
+        }
+        for (ReadOptions options : List.of(ReadOptions.fast(), ReadOptions.aggressive())) {
+            assertEquals(1, read(both, options).size());
+            assertEquals(List.of(TEXT, TEXT + "/2"), read(both, options.findAll(true)).stream().map(BarcodeHit::text).sorted().toList());
+        }
+    }
+
+    private static List<BarcodeHit> read(GrayU8 image, ReadOptions options) {
+        return BarcodeReader.sequential().read(image.data, image.width, image.height, options.timeBudgetMillis(Long.MAX_VALUE));
+    }
+
     /** A symbol already read is left alone. */
     @Test
     void leavesOutWhatIsRead() {
         Photo photo = new Photo(code(5), 8, 17).bend(0).defocus(0.6);
         TraceMatrix matrix = TraceMatrix.of(photo.image);
-        List<QrDetector.Found> found = QrFit.read(photo.image, matrix, List.of());
+        List<QrDetector.Found> found = QrFit.read(photo.image, matrix, List.of(), true);
         assertEquals(1, found.size());
-        assertEquals(List.of(), QrFit.read(photo.image, matrix, List.of(found.get(0).corners())));
+        assertEquals(List.of(), QrFit.read(photo.image, matrix, List.of(found.get(0).corners()), true));
     }
 
     @Test
@@ -99,8 +125,8 @@ class QrFitTest {
         }
         TraceMatrix matrix = TraceMatrix.of(image);
         assertTrue(matrix.rings().size() >= 3);
-        assertEquals(List.of(), QrFit.read(image, matrix, List.of()));
-        assertEquals(List.of(), QrFit.read(new GrayU8(400, 300), TraceMatrix.of(new GrayU8(400, 300)), List.of()));
+        assertEquals(List.of(), QrFit.read(image, matrix, List.of(), true));
+        assertEquals(List.of(), QrFit.read(new GrayU8(400, 300), TraceMatrix.of(new GrayU8(400, 300)), List.of(), true));
     }
 
     /** Modules blurred over those around them come back as they were, but for a few the error correction takes. */
@@ -148,7 +174,7 @@ class QrFitTest {
     }
 
     private static void assertRead(Photo photo, String what) {
-        List<QrDetector.Found> found = QrFit.read(photo.image, TraceMatrix.of(photo.image), List.of());
+        List<QrDetector.Found> found = QrFit.read(photo.image, TraceMatrix.of(photo.image), List.of(), true);
         assertEquals(List.of(TEXT), found.stream().map(QrDetector.Found::text).toList(), what);
         List<ImagePoint> corners = found.get(0).corners();
         int n = photo.code.size();

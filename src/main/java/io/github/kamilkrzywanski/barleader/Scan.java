@@ -244,6 +244,10 @@ final class Scan {
         if (found == null) {
             found = runWhole(work, workOriginal);
         }
+        // A step that reads a frame as a whole, as the QR trace, may come back with several symbols.
+        if (!options.findAll() && found.size() > 1) {
+            found = List.of(found.get(0));
+        }
         return box == null ? found : moved(found, PixelMap.IDENTITY, box[0], box[1]);
     }
 
@@ -2686,10 +2690,10 @@ final class Scan {
                 || !hits.isEmpty() && !(options.findAll() && evidence && unreadQrRing())) {
             return;
         }
-        accept(qrFit(gray, trace(gray), hits.list()));
+        accept(qrFit(gray, trace(gray), hits.list(), options.findAll()));
     }
 
-    private static List<BarcodeHit> qrFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before) {
+    private static List<BarcodeHit> qrFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before, boolean findAll) {
         List<List<ImagePoint>> corners = new ArrayList<>();
         for (BarcodeHit hit : before) {
             if (hit.corners().size() > 2) {
@@ -2697,7 +2701,7 @@ final class Scan {
             }
         }
         List<BarcodeHit> read = new ArrayList<>();
-        for (QrDetector.Found hit : QrFit.read(gray, matrix, corners)) {
+        for (QrDetector.Found hit : QrFit.read(gray, matrix, corners, findAll)) {
             read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, hit.corners(), hit.orientationDegrees(), 0.83, "qr-fit", hit.bytes(), "", hit.details()));
         }
         return read;
@@ -3486,7 +3490,7 @@ final class Scan {
         }
         if (symbologies.contains(Symbology.QR_CODE)) {
             jobs.add(() -> {
-                List<BarcodeHit> read = qrFit(gray, matrix.get(), List.of());
+                List<BarcodeHit> read = qrFit(gray, matrix.get(), List.of(), options.findAll());
                 return () -> accept(read);
             });
         }
