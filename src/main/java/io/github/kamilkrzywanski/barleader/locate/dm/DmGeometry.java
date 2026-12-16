@@ -541,6 +541,38 @@ final class DmGeometry {
         return new P(x, y);
     }
 
+    /** The solution of the linear equations in the rows of {@code a}, whose last column is their right side; null without one. It writes to {@code a}. */
+    static double[] solve(double[][] a) {
+        int n = a.length;
+        for (int column = 0; column < n; column++) {
+            int pivot = column;
+            for (int r = column + 1; r < n; r++) {
+                if (Math.abs(a[r][column]) > Math.abs(a[pivot][column])) {
+                    pivot = r;
+                }
+            }
+            double[] swap = a[column];
+            a[column] = a[pivot];
+            a[pivot] = swap;
+            if (Math.abs(a[column][column]) < 1e-12) {
+                return null;
+            }
+            for (int r = 0; r < n; r++) {
+                if (r != column) {
+                    double factor = a[r][column] / a[column][column];
+                    for (int k = column; k <= n; k++) {
+                        a[r][k] -= factor * a[column][k];
+                    }
+                }
+            }
+        }
+        double[] x = new double[n];
+        for (int i = 0; i < n; i++) {
+            x[i] = a[i][n] / a[i][i];
+        }
+        return x;
+    }
+
     /** Perspective map from zxing-cpp {@code PerspectiveTransform}. Points are TL, TR, BR, BL. */
     static final class Warp {
         private double a11, a12, a13, a21, a22, a23, a31, a32, a33 = Double.NaN;
@@ -613,31 +645,9 @@ final class DmGeometry {
                     }
                 }
             }
-            double[] h = new double[8];
-            for (int column = 0; column < 8; column++) {
-                int pivot = column;
-                for (int r = column + 1; r < 8; r++) {
-                    if (Math.abs(a[r][column]) > Math.abs(a[pivot][column])) {
-                        pivot = r;
-                    }
-                }
-                double[] swap = a[column];
-                a[column] = a[pivot];
-                a[pivot] = swap;
-                if (Math.abs(a[column][column]) < 1e-12) {
-                    return null;
-                }
-                for (int r = 0; r < 8; r++) {
-                    if (r != column) {
-                        double factor = a[r][column] / a[column][column];
-                        for (int k = column; k < 9; k++) {
-                            a[r][k] -= factor * a[column][k];
-                        }
-                    }
-                }
-            }
-            for (int i = 0; i < 8; i++) {
-                h[i] = a[i][8] / a[i][i];
+            double[] h = solve(a);
+            if (h == null) {
+                return null;
             }
             // Back from the scaled coordinates: u = x / size - 0.5 before, at * scale + m after.
             double g = h[6] / size;

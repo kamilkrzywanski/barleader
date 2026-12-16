@@ -58,7 +58,7 @@ public final class TraceMatrix {
     }
 
     /** The QR finder patterns of the matrix as it is, which the signs, the QR and the Micro QR trace all look for. */
-    private synchronized List<Ring> rings() {
+    synchronized List<Ring> rings() {
         if (rings == null) {
             rings = bits == null ? List.of() : QrDetector.findFinderPatterns(bits, true);
         }
