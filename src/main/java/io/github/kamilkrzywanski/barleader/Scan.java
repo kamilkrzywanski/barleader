@@ -592,6 +592,19 @@ final class Scan {
                 return hits.list();
             }
         }
+        // Where the steps of fast mode read nothing the rest looks only for what the frame shows a sign
+        // of, and where it shows none it ends here (shown). The sweep of LinearBand alone took a tenth of
+        // the CPU time of aggressive mode with findAll on our sets, most of it on photos without a barcode.
+        if (hits.isEmpty()) {
+            if (!evidence) {
+                linearRegions(gray);
+                matrixEvidence(gray, built);
+            }
+            symbologies = shown(gray);
+            if (symbologies.isEmpty()) {
+                return hits.list();
+            }
+        }
         // Whether fast mode read something, taken before the angles: a read of theirs leaves the rest
         // of aggressive mode looking for every format.
         boolean fastRead = options.findAll() && !hits.isEmpty();
@@ -4220,6 +4233,53 @@ final class Scan {
         EnumSet<Symbology> formats = EnumSet.copyOf(symbologies);
         formats.remove(Symbology.DATA_MATRIX);
         return formats;
+    }
+
+    /**
+     * The least segments, the long edges of bars, a box of {@link BarSegments} holds for the frame to show a
+     * linear symbol: the edges of six bars, where an EAN-8 has 22 and a UPC-E 17. Of the images of our
+     * sets fast mode reads nothing on, every one on which the rest of aggressive mode reads a linear symbol
+     * right has a box of 16 or more, all but one of 28; of the 22 such cases of the Tapirscan set three
+     * blurred ones have 13, 12 and 6. Every second photo without a barcode has no box of 12.
+     */
+    static final int BAR_EDGES = 12;
+    /** Frames of at most this many pixels are read for the matrix formats whatever they show: a symbol may fill them, and reading them costs little. */
+    private static final long SMALL_FRAME = 640 * 480;
+
+    /**
+     * What is asked for and the frame shows a sign of, for the steps of aggressive mode after those of fast
+     * mode read nothing. With a box of {@link #BAR_EDGES} that is every format, and the attempts stay as they
+     * were. Without one the linear formats go, and the matrix formats with them unless there is a QR finder
+     * ring, an Aztec bullseye a square fits or a patch of {@link TextureBoxes}, or the frame is small; PDF417
+     * stays with one of those or a start or stop pattern ({@link #pdf417Shown}). A format that is not read by
+     * default, for which this was not measured, stays.
+     */
+    private Set<Symbology> shown(GrayU8 gray) {
+        if (postal() || barsShown(gray)) {
+            return symbologies;
+        }
+        EnumSet<Symbology> shown = EnumSet.copyOf(symbologies);
+        for (Symbology symbology : Symbology.defaults()) {
+            if (symbology.linear()) {
+                shown.remove(symbology);
+            }
+        }
+        if (pixels(gray) > SMALL_FRAME && !qrEvidence && aztecRings.isEmpty() && TextureBoxes.find(gray).isEmpty()) {
+            shown.removeAll(EnumSet.of(Symbology.QR_CODE, Symbology.MICRO_QR, Symbology.AZTEC, Symbology.DATA_MATRIX));
+            if (!pdf417Shown()) {
+                shown.remove(Symbology.PDF_417);
+            }
+        }
+        return shown;
+    }
+
+    private boolean barsShown(GrayU8 gray) {
+        for (LinearBand.Crop box : segments(gray, 16)) {
+            if (box.strength >= BAR_EDGES) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
