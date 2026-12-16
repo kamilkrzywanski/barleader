@@ -262,9 +262,7 @@ public final class AztecDetector {
             dataBlocks = parameters[1];
             readerInitialisation = parameters[2] == 1;
         }
-        int dimension = mode.radius == 5
-                ? 4 * layers + 11
-                : 4 * layers + 2 * ((2 * layers + 6) / 15) + 15;
+        int dimension = dimension(layers, mode.radius == 5);
         if (dimension <= 0) {
             return null;
         }
@@ -292,6 +290,37 @@ public final class AztecDetector {
         }
         return new Found(decoded.text(), decoded.bytes(), List.copyOf(corners), orientation(grid.corners[0], grid.corners[1]),
                 new SymbolDetails(details.identifier(), details.ecis(), details.sequence(), readerInitialisation));
+    }
+
+    /**
+     * What the modules around the centre of a symbol tell about it: the turns and whether it is mirrored, as
+     * {@link #rotatedCorners} takes them, whether it is compact, its side in modules, its layers and data blocks, and
+     * whether it sets up the reader.
+     */
+    record Symbol(int turns, boolean mirror, boolean compact, int dimension, int layers, int dataBlocks, boolean readerInitialisation) {
+        Decoded decode(Bits modules) {
+            return AztecDecoder.decodeContent(modules, compact, layers, dataBlocks);
+        }
+    }
+
+    /**
+     * The symbol whose {@code modules}, an odd number of them a side, lie around its centre; null when they hold no mode
+     * message. A rune is none, as nothing but its mode message would tell it from noise.
+     */
+    static Symbol symbol(Bits modules) {
+        double middle = modules.width / 2.0;
+        P[] source = centeredSquare(7);
+        Mode mode = new Mode();
+        if (!mode.parse(modules, source, move(source, middle, middle)) || mode.rune) {
+            return null;
+        }
+        boolean compact = mode.radius == 5;
+        int[] parameters = parameters(mode.message, compact);
+        return new Symbol(mode.rotate, mode.mirror, compact, dimension(parameters[0], compact), parameters[0], parameters[1], parameters[2] == 1);
+    }
+
+    private static int dimension(int layers, boolean compact) {
+        return compact ? 4 * layers + 11 : 4 * layers + 2 * ((2 * layers + 6) / 15) + 15;
     }
 
     private static Decoded rune(int value) {
@@ -540,7 +569,7 @@ public final class AztecDetector {
         return moved;
     }
 
-    private static P[] rotatedCorners(P[] quad, int turns, boolean mirror) {
+    static P[] rotatedCorners(P[] quad, int turns, boolean mirror) {
         int shift = Math.floorMod(turns, 4);
         P[] turned = new P[4];
         for (int i = 0; i < 4; i++) {

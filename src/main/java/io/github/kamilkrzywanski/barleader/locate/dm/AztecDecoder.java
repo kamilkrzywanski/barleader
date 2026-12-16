@@ -145,22 +145,23 @@ final class AztecDecoder {
         return matrix.get(x, y);
     }
 
+    /** The words of a symbol that check the others. */
+    static int checkWords(boolean compact, int layers, int dataBlocks) {
+        return totalBits(layers, compact) / wordSize(layers) - dataBlocks;
+    }
+
+    private static int wordSize(int layers) {
+        return layers <= 2 ? 6 : layers <= 8 ? 8 : layers <= 22 ? 10 : 12;
+    }
+
     private static boolean[] correctBits(boolean[] raw, int layers, int dataBlocks) {
-        int wordSize;
-        ReedSolomon.Field field;
-        if (layers <= 2) {
-            wordSize = 6;
-            field = ReedSolomon.AZTEC_6;
-        } else if (layers <= 8) {
-            wordSize = 8;
-            field = ReedSolomon.AZTEC_8;
-        } else if (layers <= 22) {
-            wordSize = 10;
-            field = ReedSolomon.AZTEC_10;
-        } else {
-            wordSize = 12;
-            field = ReedSolomon.AZTEC_12;
-        }
+        int wordSize = wordSize(layers);
+        ReedSolomon.Field field = switch (wordSize) {
+            case 6 -> ReedSolomon.AZTEC_6;
+            case 8 -> ReedSolomon.AZTEC_8;
+            case 10 -> ReedSolomon.AZTEC_10;
+            default -> ReedSolomon.AZTEC_12;
+        };
         int words = raw.length / wordSize;
         if (words < dataBlocks) {
             return null;

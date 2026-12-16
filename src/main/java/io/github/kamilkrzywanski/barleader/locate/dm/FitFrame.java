@@ -16,7 +16,7 @@ import io.github.kamilkrzywanski.barleader.locate.dm.QrConcentric.Ring;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The frame {@link QrFit} and {@link DmFit} read from: its halved copies, and the symbols already read on it. */
+/** The frame {@link QrFit}, {@link DmFit} and {@link AztecFit} read from: its halved copies, and the symbols already read on it. */
 final class FitFrame {
     /** How many copies there are, the frame itself among them. */
     static final int LEVELS = 6;

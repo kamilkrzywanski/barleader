@@ -27,6 +27,7 @@ import io.github.kamilkrzywanski.barleader.image.PixelMap;
 import io.github.kamilkrzywanski.barleader.image.Transformed;
 import io.github.kamilkrzywanski.barleader.locate.RegionLocalizer;
 import io.github.kamilkrzywanski.barleader.locate.dm.AztecDetector;
+import io.github.kamilkrzywanski.barleader.locate.dm.AztecFit;
 import io.github.kamilkrzywanski.barleader.locate.dm.DataMatrixDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.DmFit;
 import io.github.kamilkrzywanski.barleader.locate.dm.MicroQrDetector;
@@ -603,6 +604,7 @@ final class Scan {
         int before = attempts;
         if (!together) {
             tryQrFit(gray);
+            tryAztecFit(gray);
             if ((hits.isEmpty() || options.findAll()) && !stop()) {
                 if (!early && !candidatesFirst) {
                     readCandidates(gray);
@@ -2687,11 +2689,13 @@ final class Scan {
 
     /** Whether {@link #matrixEvidence} saw a QR finder ring that lies under no read. */
     private boolean unreadQrRing() {
-        if (hits.isEmpty()) {
-            return qrEvidence;
-        }
+        return hits.isEmpty() ? qrEvidence : unread(qrRings);
+    }
+
+    /** Whether one of {@code signs} lies under no read. */
+    private boolean unread(List<double[]> signs) {
         List<BarcodeHit> read = hits.list();
-        for (double[] ring : qrRings) {
+        for (double[] ring : signs) {
             if (!signRead(read, ring[0], ring[1])) {
                 return true;
             }
@@ -2726,6 +2730,18 @@ final class Scan {
     }
 
     /**
+     * The Aztec Codes whose bullseye shows and whose modules no black matrix gave right, read from the gray
+     * ({@link AztecFit}). It takes no attempt, and once something is read it runs only while a bullseye lies under no read.
+     */
+    private void tryAztecFit(GrayU8 gray) {
+        if (!symbologies.contains(Symbology.AZTEC) || outOfTime()
+                || !hits.isEmpty() && !(options.findAll() && evidence && unread(aztecRings))) {
+            return;
+        }
+        accept(aztecFit(gray, trace(gray), hits.list(), options.findAll()));
+    }
+
+    /**
      * The Data Matrix symbols outside those read that the edge trace gave none of, read from the gray
      * ({@link DmFit}). It takes no attempt. On a frame it comes last of the steps of fast mode and
      * only when they read nothing: most frames without a read at that point show no Data Matrix.
@@ -2740,6 +2756,14 @@ final class Scan {
         List<BarcodeHit> read = new ArrayList<>();
         for (DataMatrixDetector.Found hit : DmFit.read(gray, outlines(before), findAll)) {
             read.add(new BarcodeHit(hit.text(), Symbology.DATA_MATRIX, hit.corners(), hit.orientationDegrees(), 0.82, "dm-fit", hit.bytes(), "", hit.details()));
+        }
+        return read;
+    }
+
+    private static List<BarcodeHit> aztecFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before, boolean findAll) {
+        List<BarcodeHit> read = new ArrayList<>();
+        for (AztecDetector.Found hit : AztecFit.read(gray, matrix, outlines(before), findAll)) {
+            read.add(new BarcodeHit(hit.text(), Symbology.AZTEC, hit.corners(), hit.orientationDegrees(), 0.83, "aztec-fit", hit.bytes(), "", hit.details()));
         }
         return read;
     }
@@ -3497,7 +3521,7 @@ final class Scan {
      * The traces of a frame the variants read nothing on, without findAll and after the
      * candidates, and unless a read of the candidates waits ({@link #held}) the steps after them:
      * the deblurred crops, the Code 128 and EAN fits, the EAN halves, the colour channels, and the
-     * QR and Data Matrix fits. Each
+     * QR, Aztec and Data Matrix fits. Each
      * reads only while the steps before it read nothing, and none uses the work of another, so
      * they run side by side and their reads are taken in this order, as the steps one after
      * another took them. On a frame nothing reads they all run anyway, in less time together.
@@ -3548,6 +3572,12 @@ final class Scan {
         if (symbologies.contains(Symbology.QR_CODE)) {
             jobs.add(() -> {
                 List<BarcodeHit> read = qrFit(gray, matrix.get(), List.of(), options.findAll());
+                return () -> accept(read);
+            });
+        }
+        if (symbologies.contains(Symbology.AZTEC)) {
+            jobs.add(() -> {
+                List<BarcodeHit> read = aztecFit(gray, matrix.get(), List.of(), options.findAll());
                 return () -> accept(read);
             });
         }
