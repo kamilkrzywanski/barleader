@@ -53,7 +53,7 @@ import java.util.stream.Stream;
  * <p>The sets in the repository are the Arte-Lab photos and the zxing-cpp samples. With
  * {@code --external} the sets {@code scripts/fetch-datasets.sh} unpacks there join them under
  * {@code external/}, and BarBeR too when its archive, which needs an account, was given to the script.
- * The frames of {@link BesideFrame}, made as they are read, come under {@code synthetic/}.
+ * The frames of {@link BesideFrame} and the photos of {@link DegradedSymbol}, made as they are read, come under {@code synthetic/}.
  *
  * <p>One TSV line per image and configuration: path, configuration, read count, then one
  * {@code symbology|text|attempt|orientation|confidence|corners} field per read. Control characters,
@@ -77,6 +77,9 @@ public final class Snapshot {
     /** One image: where it is, and the path the TSV prints for it. A synthetic frame has only the path. */
     record Source(Path file, String name) {
         BufferedImage image() throws IOException {
+            if (DegradedSymbol.is(name)) {
+                return DegradedSymbol.at(name).image();
+            }
             return Labels.set(name).equals("synthetic") ? BesideFrame.at(name).image() : ImageIO.read(file.toFile());
         }
     }
@@ -173,6 +176,9 @@ public final class Snapshot {
         }
         for (BesideFrame frame : BesideFrame.all()) {
             sources.add(new Source(Path.of(frame.path()), frame.path()));
+        }
+        for (DegradedSymbol symbol : DegradedSymbol.all()) {
+            sources.add(new Source(Path.of(symbol.path()), symbol.path()));
         }
         return sources;
     }
