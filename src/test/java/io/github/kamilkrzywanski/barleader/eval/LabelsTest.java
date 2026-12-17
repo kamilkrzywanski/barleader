@@ -98,6 +98,23 @@ class LabelsTest {
     }
 
     @Test
+    void degradedSymbolsAreLabelledByTheirPath() {
+        DegradedSymbol symbol = new DegradedSymbol(BarcodeType.DATA_MATRIX, 7);
+        assertEquals("synthetic/data-matrix-degraded/007", symbol.path());
+        assertEquals("synthetic", Labels.set(symbol.path()));
+        assertEquals("data-matrix-degraded", Labels.family(symbol.path()));
+        assertEquals(800, DegradedSymbol.all().size());
+        for (DegradedSymbol each : DegradedSymbol.all()) {
+            assertTrue(DegradedSymbol.is(each.path()));
+            assertEquals(each, DegradedSymbol.at(each.path()));
+        }
+        assertFalse(DegradedSymbol.is(new BesideFrame(BarcodeType.AZTEC, 1).path()));
+        Codes codes = (Codes) Labels.of(Path.of(symbol.path()), symbol.path());
+        assertEquals(new RegionScore(1, 1, 0), Labels.judgeCodes(codes, List.of(read("DATA_MATRIX", symbol.text()))));
+        assertEquals(new RegionScore(0, 1, 1), Labels.judgeCodes(codes, List.of(read("DATA_MATRIX", "another"))));
+    }
+
+    @Test
     void barberTextsMatchTheirLineBreaksAndCodePage437() {
         assertTrue(Labels.sameBarberText("22N00001CPZL59NU3RF3TG75", "22N00001CPZL59NU3RF3\nTG75"));
         assertTrue(Labels.sameBarberText("DEMO\n\r<?xml", "DEMO\n\n<?xml"));

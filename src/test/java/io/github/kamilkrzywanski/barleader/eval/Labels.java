@@ -35,7 +35,7 @@ import java.util.stream.Stream;
  *   <li>BarBeR: one VIA file a source set under {@code Annotations/VIA} gives every code of every
  *       image its type, polygon and text; the text is {@code -1} or {@code ^} where the authors
  *       could not decode it.</li>
- *   <li>Synthetic frames: {@link BesideFrame} knows both texts it draws.</li>
+ *   <li>Synthetic frames: {@link BesideFrame} knows both texts it draws, {@link DegradedSymbol} its one.</li>
  * </ul>
  */
 final class Labels {
@@ -122,6 +122,10 @@ final class Labels {
                     return codes == null ? new Unlabelled() : new Codes(codes);
                 }
                 case "synthetic": {
+                    if (DegradedSymbol.is(name)) {
+                        DegradedSymbol symbol = DegradedSymbol.at(name);
+                        return new Codes(List.of(new Code(symbol.type().name(), symbol.text(), List.of())));
+                    }
                     BesideFrame frame = BesideFrame.at(name);
                     return new Codes(List.of(new Code(frame.linearType().name(), frame.linearText(), List.of()),
                             new Code(frame.type().name(), frame.text(), List.of())));
