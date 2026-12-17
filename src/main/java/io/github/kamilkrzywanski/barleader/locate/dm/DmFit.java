@@ -60,8 +60,6 @@ public final class DmFit {
     private static final double BEGIN = 0.65;
     private static final double ROUGH = 0.85;
     private static final double SURE = 0.85;
-    /** The same before it is bent and its blur is taken out, which takes longer. */
-    private static final double SURER = 0.9;
     /** How many sizes are decoded as they are, and then bent and with their blur taken out, the best first. */
     private static final int PLAIN = 8;
     private static final int THOROUGH = 3;
@@ -426,7 +424,7 @@ public final class DmFit {
 
     private boolean decode(Try one, int sign, boolean thorough) {
         GridFit fit = one.fit;
-        if (fit.agreement < (thorough ? SURER : SURE)) {
+        if (fit.agreement < SURE) {
             return false;
         }
         GrayU8 gray = copy(one.level, sign);
