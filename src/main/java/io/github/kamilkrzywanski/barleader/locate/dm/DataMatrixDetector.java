@@ -168,6 +168,18 @@ public final class DataMatrixDetector {
         if (turns == 0) {
             return null;
         }
+        // The other two sides, right and top once turned, must show the timing pattern detectPure asks
+        // for, before the box is copied: on a photo whose dark border makes two sides of the box solid,
+        // the copies of the whole frame and its turns held 80 MB at once on a frame of 20 megapixels.
+        int right = (turns + 2) % 4;
+        int above = (turns + 3) % 4;
+        int dimR = edges[right] + 1;
+        int dimT = edges[above] + 1;
+        double modR = (double) (right % 2 == 0 ? height : width) / dimR;
+        double modT = (double) (above % 2 == 0 ? height : width) / dimT;
+        if (dimT % 2 != 0 || dimR % 2 != 0 || dimT < 10 || dimT > 144 || dimR < 8 || dimR > 144 || Math.abs(modT - modR) > 1) {
+            return null;
+        }
         Bits[] stages = new Bits[turns + 1];
         stages[0] = new Bits(width, height);
         for (int y = 0; y < height; y++) {
