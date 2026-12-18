@@ -413,6 +413,9 @@ final class DataBarExpandedReader {
             return List.of();
         }
         for (Pair first : firsts) {
+            if (!repeated(first)) {
+                continue;
+            }
             int index = sequenceIndex(first.left.value);
             if (index < 0 || index >= SEQUENCES.length || all.size() < index + 2) {
                 continue;
@@ -429,7 +432,7 @@ final class DataBarExpandedReader {
     /** Tries the two most common pairs at this finder. A skipped half pair still uses one of the two slots. */
     private static boolean fill(Map<Integer, List<Pair>> all, int[] sequence, int at, List<Pair> stack) {
         if (at == sequence.length) {
-            return checksumValid(stack);
+            return besideRepeated(stack) && checksumValid(stack);
         }
         List<Pair> options = all.get(sequence[at]);
         if (options == null) {
@@ -451,6 +454,37 @@ final class DataBarExpandedReader {
             stack.remove(stack.size() - 1);
         }
         return false;
+    }
+
+    /**
+     * Whether the pair was seen on two rows. Unlike zxing-cpp, a sequence starts only from such a
+     * pair, and takes a pair seen once only where it lies by those seen twice ({@link #besideRepeated}):
+     * the binarized noise of a plain background shows dozens of pairs a finder, each on one row, and
+     * with the two most common of each tried, five of them above a tilted symbol made a sequence whose
+     * checksum, one in 211, held. A printed symbol is many rows high, so its pairs repeat; a pair of it
+     * that blur lets through on one row only is still taken.
+     */
+    private static boolean repeated(Pair pair) {
+        return pair.lastY > pair.y;
+    }
+
+    /** Every pair seen once lies within the rows of the pairs seen twice, widened by its own width. */
+    private static boolean besideRepeated(List<Pair> pairs) {
+        int top = Integer.MAX_VALUE;
+        int bottom = Integer.MIN_VALUE;
+        for (Pair pair : pairs) {
+            if (repeated(pair)) {
+                top = Math.min(top, pair.y);
+                bottom = Math.max(bottom, pair.lastY);
+            }
+        }
+        for (Pair pair : pairs) {
+            int width = pair.xStop - pair.xStart;
+            if (!repeated(pair) && (pair.y < top - width || pair.y > bottom + width)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean checksumValid(List<Pair> pairs) {

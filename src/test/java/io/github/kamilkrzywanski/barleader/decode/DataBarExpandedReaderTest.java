@@ -42,18 +42,49 @@ class DataBarExpandedReaderTest {
 
     @Test
     void readsALinearSampleRow() {
-        assertEquals("101", DataBarExpandedReader.decode(new boolean[][]{pixels(LINEAR, 1)}));
-        assertEquals("101", DataBarExpandedReader.decode(new boolean[][]{pixels(LINEAR, 2)}));
-        assertEquals("101", DataBarExpandedReader.decode(new boolean[][]{pixels(LINEAR, 3)}));
-        assertEquals("101", DataBarExpandedReader.decode(new boolean[][]{reverse(pixels(LINEAR, 2))}));
+        assertEquals("101", DataBarExpandedReader.decode(twice(pixels(LINEAR, 1))));
+        assertEquals("101", DataBarExpandedReader.decode(twice(pixels(LINEAR, 2))));
+        assertEquals("101", DataBarExpandedReader.decode(twice(pixels(LINEAR, 3))));
+        assertEquals("101", DataBarExpandedReader.decode(twice(reverse(pixels(LINEAR, 2)))));
+    }
+
+    /**
+     * A sequence starts from a pair seen on two rows, and takes a pair seen once only by the rows of
+     * those: pairs seen once, as the binarized noise of a plain background shows them by the dozen,
+     * made a sequence whose checksum held.
+     */
+    @Test
+    void aSymbolSeenOnOneRowIsNotRead() {
+        boolean[] row = pixels(LINEAR, 2);
+        assertNull(DataBarExpandedReader.decode(new boolean[][]{row}));
+        assertNull(DataBarExpandedReader.decode(new boolean[][]{row, new boolean[row.length], new boolean[row.length]}));
+        assertEquals("101", DataBarExpandedReader.decode(new boolean[][]{row, new boolean[row.length], row}));
+    }
+
+    /** The top and the bottom row of the stacked sample hold every pair of its sequence. */
+    @Test
+    void aPairSeenOnceFarFromTheOthersIsNotTaken() {
+        boolean[] top = pixels(STACKED_TOP, 1);
+        boolean[] bottom = pixels(STACKED_BOTTOM, 1);
+        boolean[][] rows = new boolean[202][];
+        rows[0] = top;
+        rows[1] = top;
+        rows[200] = bottom;
+        assertNull(DataBarExpandedReader.decode(rows));
+        rows[201] = bottom;
+        assertEquals("105678" + GS + "11010101", DataBarExpandedReader.decode(rows));
+        rows[200] = null;
+        rows[201] = null;
+        rows[2] = bottom;
+        assertEquals("105678" + GS + "11010101", DataBarExpandedReader.decode(rows));
     }
 
     @Test
     void keepsTheFnc1FromALinearSample() {
         assertEquals("1056789" + GS + "11010101",
-                DataBarExpandedReader.decode(new boolean[][]{pixels(WITH_FNC1, 1)}));
+                DataBarExpandedReader.decode(twice(pixels(WITH_FNC1, 1))));
         assertEquals("1056789" + GS + "11010101",
-                DataBarExpandedReader.decode(new boolean[][]{pixels(WITH_FNC1, 2)}));
+                DataBarExpandedReader.decode(twice(pixels(WITH_FNC1, 2))));
     }
 
     @Test
@@ -64,10 +95,14 @@ class DataBarExpandedReaderTest {
         assertNull(DataBarExpandedReader.decode(new boolean[][]{top}));
         assertNull(DataBarExpandedReader.decode(new boolean[][]{middle}));
         assertNull(DataBarExpandedReader.decode(new boolean[][]{bottom}));
-        assertNull(DataBarExpandedReader.decode(new boolean[][]{top, middle}));
-        assertEquals("105678" + GS + "11010101", DataBarExpandedReader.decode(new boolean[][]{top, middle, bottom}));
+        assertNull(DataBarExpandedReader.decode(new boolean[][]{top, top, middle, middle}));
+        assertNull(DataBarExpandedReader.decode(new boolean[][]{top, middle, bottom}));
+        assertEquals("105678" + GS + "11010101", DataBarExpandedReader.decode(new boolean[][]{top, top, middle, middle, bottom, bottom}));
+        boolean[] top2 = pixels(STACKED_TOP, 2);
+        boolean[] middle2 = pixels(STACKED_MIDDLE, 2);
+        boolean[] bottom2 = pixels(STACKED_BOTTOM, 2);
         assertEquals("105678" + GS + "11010101", DataBarExpandedReader.decode(new boolean[][]{
-                pixels(STACKED_TOP, 2), pixels(STACKED_MIDDLE, 2), pixels(STACKED_BOTTOM, 2)}));
+                top2, top2, middle2, middle2, bottom2, bottom2}));
     }
 
     @Test
@@ -84,7 +119,8 @@ class DataBarExpandedReaderTest {
     }
 
     /**
-     * Stacked DataBar Expanded picture from zxing-cpp {@code ThresholdBinarizerTest}.
+     * Stacked DataBar Expanded picture from zxing-cpp {@code ThresholdBinarizerTest}, a pixel a
+     * module, each row drawn twice: a pair has to be seen on two rows.
      * The HRI form is parentheses around AI 91. This text is the element string.
      */
     @Test
@@ -133,12 +169,17 @@ class DataBarExpandedReaderTest {
 01000111000101111010011000000000101011110100111000010
                 """.replace("\n", "").replace(" ", "");
         assertEquals(41 * 53, bits.length());
-        boolean[][] rows = new boolean[41][53];
+        boolean[][] rows = new boolean[82][53];
         for (int i = 0; i < bits.length(); i++) {
-            rows[i / 53][i % 53] = bits.charAt(i) == '1';
+            rows[2 * (i / 53)][i % 53] = bits.charAt(i) == '1';
+            rows[2 * (i / 53) + 1][i % 53] = bits.charAt(i) == '1';
         }
         assertEquals("9112345678901234567890123456789012345678901234567890123456789012345678",
                 DataBarExpandedReader.decode(rows));
+    }
+
+    private static boolean[][] twice(boolean[] row) {
+        return new boolean[][]{row, row.clone()};
     }
 
     /** First run is white, matching {@code OneDRow.runs}. A leading zero starts the row on black. */
