@@ -13,6 +13,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -27,9 +28,16 @@ final class Fanout {
     private static final Fanout SEQUENTIAL = new Fanout(null);
 
     private final Executor executor;
+    /** The most pieces of one {@link #inOrder} call that run at once, or 0 for as many as there are threads. */
+    private final int running;
 
     private Fanout(Executor executor) {
+        this(executor, 0);
+    }
+
+    private Fanout(Executor executor, int running) {
         this.executor = executor;
+        this.running = running;
     }
 
     static Fanout sequential() {
@@ -47,6 +55,14 @@ final class Fanout {
      */
     static Fanout shared() {
         return SharedPool.FANOUT;
+    }
+
+    /**
+     * This fanout with at most {@code running} pieces of each {@link #inOrder} call running at once. Each
+     * piece of a large frame holds copies of it, and four at once held 80 MB more than two at 20 megapixels.
+     */
+    Fanout limited(int running) {
+        return executor == null || running == this.running ? this : new Fanout(executor, running);
     }
 
     /** Whether the pieces may run side by side, on an executor. */
@@ -85,9 +101,19 @@ final class Fanout {
             return;
         }
         List<FutureTask<T>> futures = new ArrayList<>(jobs.size());
+        // A piece waits for a permit only while it runs, and the pieces do not wait for each other, so a
+        // piece that holds one always finishes; one that calls runAll runs what no thread has started itself.
+        Semaphore permits = running > 0 ? new Semaphore(running) : null;
         try {
             for (Callable<T> job : jobs) {
-                futures.add(submit(new FutureTask<>(job)));
+                futures.add(submit(new FutureTask<>(permits == null ? job : () -> {
+                    permits.acquireUninterruptibly();
+                    try {
+                        return job.call();
+                    } finally {
+                        permits.release();
+                    }
+                })));
             }
             for (FutureTask<T> future : futures) {
                 if (stop.getAsBoolean()) {
