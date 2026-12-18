@@ -32,6 +32,8 @@ for (BarcodeHit hit : reader.read(ImageIO.read(new File("label.jpg")))) {
 
 Java 17 or later, and nothing else at run time. On the module path the module is `io.github.kamilkrzywanski.barleader`. Only the package `io.github.kamilkrzywanski.barleader` is exported; everything else is internal.
 
+On Android: Android 7.0 (API 24) and later, and API 21 to 23 with core library desugaring. An app reads luminance arrays, such as the Y plane of a camera frame, with `read(byte[] luminance, int width, int height, ReadOptions)`, and draws what it writes from `Barcode.isDark(x, y)`; the `BufferedImage` overloads, `toImage`, `toSvg` and `toPdf` need `java.awt`, which Android does not have. [docs/ANDROID.md](docs/ANDROID.md) says how this is checked and which Java APIs the library leaves alone because Android lacks them.
+
 ## Options
 
 ```java
@@ -224,6 +226,7 @@ This needs JDK 17 or later and Maven 3.9. CI builds on JDK 17, 21 and 25: [.gith
 
 - Detection and decoding follow zxing-cpp 3.1.1. Every ported class names its source file, and [NOTICE](NOTICE) lists them.
 - Writing follows ZXing's writers module for module, and Barcode-Lib4J's where ZXing has none.
+- It runs on Android from API 24, so it uses no Java API that Android adds later, such as `VarHandle` or `CharSequence.isEmpty()`; `scripts/android-api-check.sh` checks every push ([docs/ANDROID.md](docs/ANDROID.md)).
 - A false read is worse than no read. A linear symbol has to repeat on a parallel strip; a full EAN-13 or UPC-A may instead repeat on any other row, as zxing-cpp requires, except on shrunken images and band crops. Variants that only make sense for matrix codes do not decode linear ones.
 
 ## License

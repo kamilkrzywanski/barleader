@@ -6,12 +6,7 @@
 package io.github.kamilkrzywanski.barleader.encode;
 
 
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
-import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
 import java.util.Locale;
-import java.util.Map;
 import java.util.regex.Pattern;
 
 
@@ -385,29 +380,38 @@ public final class Gs1 {
 
 
 
+    /**
+     * Whether {@code data} is a real date YYMMDD of the years 2000 to 2099, followed by an hour,
+     * minutes and seconds as far as its length goes: what a strict java.time pattern "uuMMddHHmmss"
+     * accepts. By hand, because Android has java.time from API 26 only (see docs/ANDROID.md).
+     */
+    static boolean dateTime(String data, int minLength, int maxLength) {
+        int n = data.length();
+        if (n < minLength || n > maxLength || n % 2 != 0) {
+            return false;
+        }
+        for (int i = 0; i < n; i++) {
+            if (data.charAt(i) < '0' || data.charAt(i) > '9') {
+                return false;
+            }
+        }
+        int year = 2000 + twoDigits(data, 0), month = twoDigits(data, 2), day = twoDigits(data, 4);
+        if (month < 1 || month > 12 || day < 1) {
+            return false;
+        }
+        boolean leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        int days = month == 2 ? (leap ? 29 : 28) : month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31;
+        return day <= days
+                && (n < 8 || twoDigits(data, 6) <= 23)
+                && (n < 10 || twoDigits(data, 8) <= 59)
+                && (n < 12 || twoDigits(data, 10) <= 59);
+    }
+
+    private static int twoDigits(String data, int at) {
+        return (data.charAt(at) - '0') * 10 + data.charAt(at + 1) - '0';
+    }
+
     private static class AI {
-
-        private static final Map<Integer,DateTimeFormatter> dateTimeFormatters = Map.of(
-
-            // AI 11, 12, 13, 15, 16, 17, 7006
-            6,    new DateTimeFormatterBuilder().parseStrict().appendPattern("uuMMdd")     // YYMMDD
-                                .toFormatter().withResolverStyle(ResolverStyle.STRICT),
-
-            // AI 7003
-            10,   new DateTimeFormatterBuilder().parseStrict().appendPattern("uuMMddHHmm") // YYMMDDHHMM
-                                .toFormatter().withResolverStyle(ResolverStyle.STRICT),
-
-            // AI 8008
-            8008, new DateTimeFormatterBuilder().parseStrict()
-                                .appendPattern("uuMMddHH")               // Date (YYMMDD) and Hour (HH)
-                                .optionalStart()
-                                        .appendPattern("mm")                 // Minutes (MM), if present
-                                        .optionalStart()
-                                                .appendPattern("ss")             // Seconds (SS), if present
-                                        .optionalEnd()
-                                .optionalEnd()
-                                .toFormatter().withResolverStyle(ResolverStyle.STRICT)
-        );
 
         String appId;
         int maxY;
@@ -443,12 +447,11 @@ public final class Gs1 {
         boolean matches(String data) {
             if (pattern != null)
                 return pattern.matcher(data).matches();
-            try {
-                dateTimeFormatters.get(delimiter > 0 ? delimiter : Integer.parseInt(appId)).parse(data);
-                return true;
-            } catch (DateTimeParseException e) {
-                return false;
-            }
+            // AI 11, 12, 13, 15, 16, 17 and 7006 are YYMMDD, 7003 YYMMDDHHMM, 8008 YYMMDDHH with minutes
+            // and seconds when present
+            return delimiter == 6 ? Gs1.dateTime(data, 6, 6)
+                    : delimiter == 10 ? Gs1.dateTime(data, 10, 10)
+                    : Gs1.dateTime(data, 8, 12);
         }
     }
 
@@ -464,7 +467,7 @@ public final class Gs1 {
         }
 
         private static void validateNotEmpty(CharSequence content) {
-                if (content.isEmpty()) {
+                if (content.length() == 0) {
                         throw new IllegalArgumentException("Content is empty");
                 }
         }

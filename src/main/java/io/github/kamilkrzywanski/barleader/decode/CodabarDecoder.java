@@ -78,7 +78,7 @@ final class CodabarDecoder {
             return null;
         }
         int right = next.pixelsInFront() + next.sum(0) - 1;
-        if (right < left || text.isEmpty()) {
+        if (right < left || text.length() == 0) {
             return null;
         }
         return new Span(text.toString(), left, right);

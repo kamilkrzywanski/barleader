@@ -192,7 +192,7 @@ final class GenericGFPoly {
                     }
                     coefficient = -coefficient;
                 } else {
-                    if (!result.isEmpty()) {
+                    if (result.length() != 0) {
                         result.append(" + ");
                     }
                 }

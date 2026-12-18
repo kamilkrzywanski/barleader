@@ -580,7 +580,7 @@ public final class FourStateReader {
                 return null;
             }
         }
-        return text.isEmpty() ? null : text.toString();
+        return text.length() == 0 ? null : text.toString();
     }
 
     private static int indexOf(int[] values, int value) {

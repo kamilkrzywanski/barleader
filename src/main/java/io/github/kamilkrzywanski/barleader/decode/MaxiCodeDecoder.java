@@ -620,7 +620,7 @@ final class MaxiCodeDecoder {
                     builder.append(TextDecoder.decodeOrLatin1(Arrays.copyOfRange(raw, from, to), sets.get(i)));
                 }
             }
-            return builder.isEmpty() ? null : builder.toString();
+            return builder.length() == 0 ? null : builder.toString();
         }
     }
 }

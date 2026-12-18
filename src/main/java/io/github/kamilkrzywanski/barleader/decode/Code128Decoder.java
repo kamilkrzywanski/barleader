@@ -324,7 +324,7 @@ final class Code128Decoder {
         }
 
         private void fnc1(boolean codeSetC) {
-            if (!fnc1Seen && text.isEmpty()) {
+            if (!fnc1Seen && text.length() == 0) {
                 identifier = "]C1";
                 fnc1Seen = true;
                 return;

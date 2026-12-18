@@ -42,7 +42,7 @@ class C40Encoder implements Encoder {
                 context.pos = backtrackStartPosition;
             }
         }
-        if (!buffer.isEmpty()) {
+        if (buffer.length() != 0) {
             context.writeCodeword(HighLevelEncoder.LATCH_TO_C40);
         }
 

@@ -215,7 +215,7 @@ final class DataBarExpandedDecoder {
                 }
             }
         }
-        if (!text.isEmpty() && text.charAt(text.length() - 1) == GS) {
+        if (text.length() != 0 && text.charAt(text.length() - 1) == GS) {
             text.setLength(text.length() - 1);
         }
         return text.toString();
