@@ -65,7 +65,7 @@ public final class DataMatrixDetector {
      */
     static List<Found> read(Bits bits, java.util.function.Consumer<List<Runnable>> runAll) {
         List<Grid> grids = new ArrayList<>();
-        Grid pure = detectPure(bits);
+        Grid pure = detectPureAnyTurn(bits);
         if (pure != null) {
             Found pureHit = decode(pure);
             if (pureHit != null) {
@@ -125,9 +125,84 @@ public final class DataMatrixDetector {
 
     private static Grid detectPure(Bits image) {
         int[] box = boundingBox(image, 8);
+        return box == null ? null : detectPure(image, box);
+    }
+
+    /**
+     * {@link #detectPure} for a pure symbol in any of its four turns. zxing-cpp looks for the solid L
+     * along the left and the bottom of the bounding box only and leaves a symbol turned another way to
+     * the edge tracer, which traces most of them but not all: of its samples it misses EDIFACT and X12
+     * turned by 90 or 180 degrees, one without a quiet zone and one with modules of a pixel in every
+     * turn but upright. Where two other neighbouring sides of the box are solid, the box is turned so
+     * that they lie left and below, and the corners are turned back.
+     */
+    private static Grid detectPureAnyTurn(Bits image) {
+        int[] box = boundingBox(image, 8);
         if (box == null) {
             return null;
         }
+        Grid upright = detectPure(image, box);
+        if (upright != null) {
+            return upright;
+        }
+        int left = box[0];
+        int top = box[1];
+        int width = box[2];
+        int height = box[3];
+        Cursor cur = new Cursor(image, left, top, 0, 1);
+        int[] edges = new int[4];
+        for (int side = 0; side < 4; side++) {
+            if (side > 0) {
+                cur.turnLeft();
+            }
+            edges[side] = cur.countEdges((side % 2 == 0 ? height : width) - 1);
+        }
+        // Sides in the order the cursor walks them: left, bottom, right, top. Turning the box
+        // clockwise `turns` times brings the solid pair starting at side `turns` to the left and bottom.
+        int turns = 0;
+        for (int side = 1; side < 4 && turns == 0; side++) {
+            if (edges[side] == 0 && edges[(side + 1) % 4] == 0) {
+                turns = side;
+            }
+        }
+        if (turns == 0) {
+            return null;
+        }
+        Bits[] stages = new Bits[turns + 1];
+        stages[0] = new Bits(width, height);
+        for (int y = 0; y < height; y++) {
+            System.arraycopy(image.data, (top + y) * image.width + left, stages[0].data, y * width, width);
+        }
+        for (int i = 0; i < turns; i++) {
+            stages[i + 1] = turnedClockwise(stages[i]);
+        }
+        Grid turned = detectPure(stages[turns]);
+        if (turned == null) {
+            return null;
+        }
+        P[] corners = new P[turned.corners.length];
+        for (int c = 0; c < corners.length; c++) {
+            P p = turned.corners[c];
+            for (int i = turns - 1; i >= 0; i--) {
+                p = new P(p.y, stages[i].height - 1 - p.x);
+            }
+            corners[c] = new P(p.x + left, p.y + top);
+        }
+        return new Grid(turned.bits, corners);
+    }
+
+    /** {@code bits} turned by 90 degrees clockwise: turned(x, y) = bits(y, height - 1 - x). */
+    private static Bits turnedClockwise(Bits bits) {
+        Bits turned = new Bits(bits.height, bits.width);
+        for (int y = 0; y < turned.height; y++) {
+            for (int x = 0; x < turned.width; x++) {
+                turned.data[y * turned.width + x] = bits.data[(bits.height - 1 - x) * bits.width + y];
+            }
+        }
+        return turned;
+    }
+
+    private static Grid detectPure(Bits image, int[] box) {
         int left = box[0];
         int top = box[1];
         int width = box[2];
