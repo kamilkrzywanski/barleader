@@ -539,6 +539,20 @@ final class Scan {
                         return readTurned(smaller.image(), smaller.toSource(), "downscale-2-90", false, across, 0.76, all);
                     });
                 }
+                // The padded and quartered frames were read upright only, so a vertical symbol that only
+                // they read was lost although the same photo held upright gave it. They come last, on the
+                // same sizes as upright. The doubled frame turned read nothing more on any of our sets and
+                // scans four times the pixels, so it stays upright only.
+                crossed.add(() -> {
+                    Transformed shifted = Geometry.pad(gray, 4);
+                    return readTurned(shifted.image(), shifted.toSource(), "pad-4-90", false, across, 0.80, all);
+                });
+                if (Math.min(gray.width, gray.height) >= 1400) {
+                    crossed.add(() -> {
+                        Transformed smaller = Geometry.boxDownscaled(gray, 4);
+                        return readTurned(smaller.image(), smaller.toSource(), "downscale-4-90", false, across, 0.76, all);
+                    });
+                }
                 fanout.inOrder(crossed, () -> outOfTime() || !all && !hits.isEmpty(), found -> {
                     if (found != null) {
                         accept(found);
