@@ -35,7 +35,8 @@ import java.util.stream.Stream;
  *   <li>BarBeR: one VIA file a source set under {@code Annotations/VIA} gives every code of every
  *       image its type, polygon and text; the text is {@code -1} or {@code ^} where the authors
  *       could not decode it.</li>
- *   <li>Synthetic frames: {@link BesideFrame} knows both texts it draws, {@link DegradedSymbol} its one.</li>
+ *   <li>Synthetic frames: {@link BesideFrame} knows both texts it draws, {@link DegradedSymbol} its one,
+ *       {@link DataMatrixSheet} those of every symbol on the page.</li>
  * </ul>
  */
 final class Labels {
@@ -125,6 +126,13 @@ final class Labels {
                     if (DegradedSymbol.is(name)) {
                         DegradedSymbol symbol = DegradedSymbol.at(name);
                         return new Codes(List.of(new Code(symbol.type().name(), symbol.text(), List.of())));
+                    }
+                    if (DataMatrixSheet.is(name)) {
+                        List<Code> codes = new ArrayList<>();
+                        for (String text : DataMatrixSheet.at(name).texts()) {
+                            codes.add(new Code("DATA_MATRIX", text, List.of()));
+                        }
+                        return new Codes(codes);
                     }
                     BesideFrame frame = BesideFrame.at(name);
                     return new Codes(List.of(new Code(frame.linearType().name(), frame.linearText(), List.of()),

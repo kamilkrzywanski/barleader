@@ -14,6 +14,7 @@ import io.github.kamilkrzywanski.barleader.eval.Labels.Text;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -112,6 +113,31 @@ class LabelsTest {
         Codes codes = (Codes) Labels.of(Path.of(symbol.path()), symbol.path());
         assertEquals(new RegionScore(1, 1, 0), Labels.judgeCodes(codes, List.of(read("DATA_MATRIX", symbol.text()))));
         assertEquals(new RegionScore(0, 1, 1), Labels.judgeCodes(codes, List.of(read("DATA_MATRIX", "another"))));
+    }
+
+    @Test
+    void dataMatrixSheetsAreLabelledByTheirPath() {
+        DataMatrixSheet sheet = new DataMatrixSheet(7);
+        assertEquals("synthetic/data-matrix-sheet/007", sheet.path());
+        assertEquals("synthetic", Labels.set(sheet.path()));
+        assertEquals("data-matrix-sheet", Labels.family(sheet.path()));
+        assertEquals(160, DataMatrixSheet.all().size());
+        for (DataMatrixSheet each : DataMatrixSheet.all()) {
+            assertTrue(DataMatrixSheet.is(each.path()));
+            assertEquals(each, DataMatrixSheet.at(each.path()));
+            assertTrue(each.texts().size() >= 2 && each.texts().size() <= 5, each.path());
+        }
+        assertFalse(DataMatrixSheet.is(new DegradedSymbol(BarcodeType.DATA_MATRIX, 7).path()));
+        assertFalse(DegradedSymbol.is(sheet.path()));
+        assertEquals(sheet.texts(), sheet.page().texts());
+        Codes codes = (Codes) Labels.of(Path.of(sheet.path()), sheet.path());
+        List<Read> all = new ArrayList<>();
+        for (String text : sheet.texts()) {
+            all.add(read("DATA_MATRIX", text));
+        }
+        int count = sheet.texts().size();
+        assertEquals(new RegionScore(count, count, 0), Labels.judgeCodes(codes, all));
+        assertEquals(new RegionScore(1, count, 1), Labels.judgeCodes(codes, List.of(all.get(0), read("DATA_MATRIX", "another"))));
     }
 
     @Test
