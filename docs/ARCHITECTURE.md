@@ -48,8 +48,8 @@ BarcodeReader.read(image, ReadOptions)
    inverted-luma, pad-4, contrast-stretch, illumination,
    rotate-90/180/270 (linear and PDF417 only), adaptive-mean, otsu,
    scale-2, downscale-2, downscale-4,
-   then contrast-stretch, illumination, adaptive-mean, otsu and
-   downscale-2 turned by 90° (linear only), without an attempt slot
+   then contrast-stretch, illumination, adaptive-mean, otsu, downscale-2,
+   pad-4 and downscale-4 turned by 90° (linear only), without an attempt slot
 4. finders: qr-trace, mqr-trace, aztec-trace, dm-trace, and qr-trace-2 on the halved frame where a QR finder ring lies unread
       ↓ on an image nothing has read, or with findAll
 5. qr-fit, the deblurred copies of the crops,
