@@ -302,7 +302,7 @@ final class Scan {
 
     private List<BarcodeHit> runWhole(GrayU8 gray, GrayU8 original) {
         hits = new HitCollector(gray);
-        tryOriginals(new GrayLuminanceSource(original));
+        tryOriginals(gray, original);
         List<BarcodeHit> read = ladder(gray);
         if (!options.findAll() || !whole || wholeTail || read.isEmpty() || options.mode() == DecodeMode.QUICK) {
             return read;
@@ -372,14 +372,15 @@ final class Scan {
     /** Whether the original attempt running now reads with its EAN/UPC reader first ({@link #tryOriginals}). */
     private boolean retailFirst;
 
-    private void tryOriginals(GrayLuminanceSource original) {
+    private void tryOriginals(GrayU8 gray, GrayU8 luma) {
+        GrayLuminanceSource original = new GrayLuminanceSource(luma);
         // In fast and aggressive mode without findAll the EAN/UPC reader goes first on the original,
         // before the matrix detectors, which took a third of the CPU of fast mode on our sets, searching
         // the hybrid matrix in both polarities on the many photos whose EAN or UPC the original then read.
         // A photo with a QR code or a Data Matrix beside its EAN returns the EAN: of our 9,643 snapshot
         // images 46 return another first symbol in fast mode and 44 in aggressive mode, each with 20 more
         // labelled codes and 20 fewer wrong texts, and the median read takes 39% and 44% less CPU.
-        retailFirst = options.mode() != DecodeMode.QUICK && !options.findAll();
+        retailFirst = retailFirstApplies();
         tryOriginal(original, false, "original-hybrid", 0.92, options.findAll(), symbologies);
         retailFirst = false;
         // The global binarizer changes only the black matrix. The other linear readers threshold
@@ -388,6 +389,48 @@ final class Scan {
         Set<Symbology> matrix = EnumSet.copyOf(symbologies);
         matrix.removeAll(ROW_READERS);
         tryOriginal(original, true, "original-global", 0.84, false, matrix);
+        retailTurned(gray, luma);
+    }
+
+    private boolean retailFirstApplies() {
+        return options.mode() != DecodeMode.QUICK && !options.findAll();
+    }
+
+    /** The EAN/UPC formats {@link #tryOriginals} reads first. */
+    private static final Set<Symbology> RETAIL = EnumSet.of(Symbology.EAN_13, Symbology.EAN_8, Symbology.UPC_A, Symbology.UPC_E);
+
+    /**
+     * The EAN/UPC reader of the original reads its rows, so a photo turned by 90 degrees returned the
+     * QR code, Data Matrix or PDF417 beside its EAN where the same photo held upright returned the EAN.
+     * Where the original read only such a symbol, its EAN/UPC reader reads the original turned as well,
+     * and an EAN or UPC it reads comes first.
+     */
+    private void retailTurned(GrayU8 gray, GrayU8 original) {
+        if (!retailFirstApplies() || hits.isEmpty() || outOfTime()) {
+            return;
+        }
+        for (BarcodeHit hit : hits.list()) {
+            if (hit.symbology().linear()) {
+                return;
+            }
+        }
+        Set<Symbology> retail = EnumSet.copyOf(symbologies);
+        retail.retainAll(RETAIL);
+        if (retail.isEmpty()) {
+            return;
+        }
+        Transformed turned = Geometry.rotateOrthogonal(original, 90);
+        attempts++;
+        List<BarcodeHit> found = BitmapDecoder.read(turned.image(), turned.toSource(), "original-retail-90", 90, 0.80, retail,
+                false, false, options.eanAddOn());
+        if (!found.isEmpty()) {
+            HitCollector before = hits;
+            hits = new HitCollector(gray);
+            accept(found);
+            if (hits.isEmpty()) {
+                hits = before;
+            }
+        }
     }
 
     private List<BarcodeHit> ladder(GrayU8 gray) {
@@ -569,6 +612,10 @@ final class Scan {
                         Transformed smaller = Geometry.boxDownscaled(gray, 4);
                         return readTurned(smaller.image(), smaller.toSource(), "downscale-4-90", false, across, 0.76, all);
                     });
+                }
+                // A light symbol on a dark ground, as on a can, read upright only from the inverted frame.
+                if (!readFirst) {
+                    crossed.add(() -> readTurned(GrayImages.invert(gray), PixelMap.IDENTITY, "inverted-luma-90", false, across, 0.84, all));
                 }
                 fanout.inOrder(crossed, () -> outOfTime() || !all && !hits.isEmpty(), found -> {
                     if (found != null) {

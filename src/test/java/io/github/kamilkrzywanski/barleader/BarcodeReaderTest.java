@@ -69,6 +69,17 @@ class BarcodeReaderTest {
         }
     }
 
+    /** A Code 128 printed light on dark reads turned by 90 degrees either way, as it does upright, from the inverted frame turned. */
+    @Test
+    void aSymbolLightOnDarkReadsTurned() {
+        Sample sample = sample("inverted-code128");
+        for (int degrees : new int[]{90, 270}) {
+            BufferedImage turned = io.github.kamilkrzywanski.barleader.image.Samples.rotate(sample.image(), degrees);
+            assertCovers(sample, texts(reader.read(turned, ReadOptions.fast())));
+            assertCovers(sample, texts(reader.read(turned, ReadOptions.aggressive())));
+        }
+    }
+
     @Test
     void rotatedCode128ReportsCornersInsideTheImage() {
         Sample sample = sample("code128");

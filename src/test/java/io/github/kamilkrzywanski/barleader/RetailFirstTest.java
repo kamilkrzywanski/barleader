@@ -38,6 +38,18 @@ class RetailFirstTest {
     }
 
     @Test
+    void anEanBesideAQrCodeComesFirstOnAPhotoTurnedBy90Degrees() {
+        BufferedImage both = turned(beside(BarcodeWriter.encode(BarcodeType.QR_CODE, "https://example.com/item/42").toImage(6),
+                BarcodeWriter.encode(BarcodeType.EAN_13, "5901234123457").toImage(4)));
+        for (BarcodeReader reader : new BarcodeReader[]{BarcodeReader.sequential(), BarcodeReader.parallel()}) {
+            assertEquals(List.of("EAN_13|5901234123457"), texts(reader.read(both, ReadOptions.fast())));
+            assertEquals(List.of("EAN_13|5901234123457"), texts(reader.read(both, ReadOptions.aggressive())));
+            assertEquals(Set.of("EAN_13|5901234123457", "QR_CODE|https://example.com/item/42"),
+                    new TreeSet<>(texts(reader.read(both, ReadOptions.fast().findAll(true)))));
+        }
+    }
+
+    @Test
     void otherLinearCodesStillComeAfterTheMatrixSymbols() {
         BufferedImage both = beside(BarcodeWriter.encode(BarcodeType.PDF_417, "DL 12345678 DOE JOHN").toImage(3),
                 BarcodeWriter.encode(BarcodeType.CODE_128, "ABC-123456").toImage(3));
@@ -55,6 +67,17 @@ class RetailFirstTest {
 
     private static List<String> texts(List<BarcodeHit> hits) {
         return hits.stream().map(hit -> hit.symbology() + "|" + hit.text()).toList();
+    }
+
+    /** {@code image} turned by 90 degrees clockwise. */
+    private static BufferedImage turned(BufferedImage image) {
+        BufferedImage out = new BufferedImage(image.getHeight(), image.getWidth(), BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                out.setRGB(image.getHeight() - 1 - y, x, image.getRGB(x, y));
+            }
+        }
+        return out;
     }
 
     private static BufferedImage beside(BufferedImage left, BufferedImage right) {

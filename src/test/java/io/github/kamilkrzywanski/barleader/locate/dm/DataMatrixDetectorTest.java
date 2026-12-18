@@ -15,6 +15,37 @@ class DataMatrixDetectorTest {
         assertReads("datamatrix", "DM-PRO-123");
     }
 
+    /**
+     * zxing-cpp samples its pure detection read upright only: a symbol without a quiet zone, one with
+     * modules of a pixel and two the edge trace misses turned by 90 or 180 degrees read in every turn.
+     */
+    @Test
+    void readsPureSymbolsInEveryTurn() throws Exception {
+        java.nio.file.Path root = java.nio.file.Path.of(DataMatrixDetectorTest.class.getResource("/official/manifest.txt").toURI()).getParent();
+        for (String name : List.of("#378", "EDIFACT", "X12", "mod-size-1")) {
+            java.nio.file.Path image = root.resolve("datamatrix-1/" + name + ".png");
+            String text = java.nio.file.Files.readString(root.resolve("datamatrix-1/" + name + ".txt"), java.nio.charset.StandardCharsets.UTF_8);
+            GrayU8 gray = GrayImages.from(javax.imageio.ImageIO.read(image.toFile()));
+            for (int turn = 0; turn < 4; turn++) {
+                List<DataMatrixDetector.Found> found = DataMatrixDetector.read(gray);
+                int degrees = turn * 90;
+                assertTrue(found.stream().anyMatch(hit -> text.equals(hit.text()) && hit.orientationDegrees() == degrees),
+                        name + " turned by " + degrees + ": " + found);
+                gray = turnedClockwise(gray);
+            }
+        }
+    }
+
+    private static GrayU8 turnedClockwise(GrayU8 gray) {
+        GrayU8 turned = new GrayU8(gray.height, gray.width);
+        for (int y = 0; y < turned.height; y++) {
+            for (int x = 0; x < turned.width; x++) {
+                turned.set(x, y, gray.get(y, gray.height - 1 - x));
+            }
+        }
+        return turned;
+    }
+
     @Test
     void readsPerspectiveDataMatrixFromEitherPolarity() {
         assertReads("perspective-datamatrix", "DM-SKEW");
