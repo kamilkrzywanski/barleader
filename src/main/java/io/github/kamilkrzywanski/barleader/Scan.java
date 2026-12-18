@@ -1367,7 +1367,7 @@ final class Scan {
                 kept.add(samples[i]);
             }
         }
-        return kept.toArray(int[][]::new);
+        return kept.toArray(new int[0][]);
     }
 
     /** Mean of the rows from 20% to 80% whose gradient is at or above the 75th percentile. */
@@ -1634,13 +1634,11 @@ final class Scan {
      * strip sampled, by the first fit that asks, and the same for the other, even side by side.
      */
     private StripBands stripBands(int index) {
-        StripBands bands = stripBands.get(index);
+        AtomicReferenceArray<StripBands> all = stripBands;
+        StripBands bands = all.get(index);
         if (bands == null) {
             StripBands made = new StripBands(barStrips.get(index).image());
-            bands = stripBands.compareAndExchange(index, null, made);
-            if (bands == null) {
-                bands = made;
-            }
+            bands = all.compareAndSet(index, null, made) ? made : all.get(index);
         }
         return bands;
     }

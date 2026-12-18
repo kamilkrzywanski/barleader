@@ -16,6 +16,7 @@ import io.github.kamilkrzywanski.barleader.locate.dm.DmGeometry.Bits;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Aztec bit decoder ported from zxing-cpp 3.1.1 {@code AZDecoder.cpp}.
@@ -257,7 +258,7 @@ final class AztecDecoder {
         }
         int kind = fnc1 ? stripFnc1(out) : 0;
         String text = out.render();
-        List<Integer> ecis = out.encodings.stream().map(encoding -> encoding[0]).toList();
+        List<Integer> ecis = out.encodings.stream().map(encoding -> encoding[0]).collect(Collectors.toList());
         int modifier = kind + (sequence == null ? 0 : 6);
         return text == null ? null : new Decoded(text, out.raw(),
                 new SymbolDetails("]z" + modifier, ecis, sequence, false));
@@ -438,7 +439,7 @@ final class AztecDecoder {
                     text.append(decode(position, end, encodings.get(i)[0]));
                 }
             }
-            return text.isEmpty() ? null : text.toString();
+            return text.length() == 0 ? null : text.toString();
         }
 
         private String decode(int from, int to, int eci) {

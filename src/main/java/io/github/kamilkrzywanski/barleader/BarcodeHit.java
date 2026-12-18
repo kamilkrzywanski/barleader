@@ -130,7 +130,7 @@ public record BarcodeHit(
             case EAN_13, UPC_A, UPC_E -> addOn.isEmpty() ? "]E0" : "]E3";
             case EAN_8 -> addOn.isEmpty() ? "]E4" : "]E3";
             case CODE_128 -> "]C0";
-            case CODE_39 -> text.chars().allMatch(c -> "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*".indexOf(c) >= 0) ? "]A0" : "]A4";
+            case CODE_39 -> code39Only(text) ? "]A0" : "]A4";
             case CODE_93 -> "]G0";
             case CODABAR -> "]F0";
             case ITF -> checkDigit(text) ? "]I1" : "]I0";
@@ -143,6 +143,16 @@ public record BarcodeHit(
             case TELEPEN -> "]B0";
             default -> "";
         };
+    }
+
+    /** Whether every character is one Code 39 has without its full ASCII mode. A loop, not {@code chars()}, which Android has from API 24 only. */
+    private static boolean code39Only(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if ("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*".indexOf(text.charAt(i)) < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether the last digit is the check digit of the others, weighed 3 and 1 from the right as in a GTIN. */

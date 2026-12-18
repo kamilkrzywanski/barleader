@@ -27,6 +27,14 @@ jobs:
           cache: maven
       - name: Verify
         run: mvn -B verify
+      # Nothing the library calls may be missing on Android API 24, nor on API 21 with core library
+      # desugaring (docs/ANDROID.md); the runner has the Android SDK.
+      - name: Android API level
+        if: matrix.java == '21'
+        run: |
+          jar=$(ls target/barleader-*.jar | grep -v -e sources -e javadoc | head -1)
+          scripts/android-api-check.sh "$jar"
+          ANDROID_MIN_API=21 scripts/android-api-check.sh "$jar"
       - name: Release artifacts build without signing
         if: matrix.java == '21'
         run: mvn -B -P release -Dgpg.skip -DskipTests package

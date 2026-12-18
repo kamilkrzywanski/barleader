@@ -539,7 +539,7 @@ final class DmDecoder {
             }
             firstCodeword = false;
         }
-        if (!trailer.isEmpty()) {
+        if (trailer.length() != 0) {
             content.append(trailer.toString());
         }
         return new Decoded(content.render(), content.raw(), content.details());

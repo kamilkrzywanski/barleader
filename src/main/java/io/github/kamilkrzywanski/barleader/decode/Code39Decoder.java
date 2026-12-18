@@ -151,7 +151,7 @@ final class Code39Decoder {
         if (valid) {
             text.append(last);
         }
-        return text.isEmpty() ? null : text.toString();
+        return text.length() == 0 ? null : text.toString();
     }
 
     /** {@code DecodeCode39AndCode93FullASCII} with the Code 39 shift characters. Null is a format error. */

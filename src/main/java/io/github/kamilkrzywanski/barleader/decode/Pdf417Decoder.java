@@ -754,7 +754,7 @@ final class Pdf417Decoder {
             while (codeIndex < codewords[0]
                     && codewords[codeIndex] != MACRO_TERMINATOR
                     && codewords[codeIndex] != MACRO_OPTIONAL) {
-                file.append("%03d".formatted(codewords[codeIndex]));
+                file.append(String.format("%03d", codewords[codeIndex]));
                 codeIndex++;
             }
             while (codeIndex < codewords[0]) {
@@ -926,7 +926,7 @@ final class Pdf417Decoder {
                     builder.append(TextDecoder.decodeOrLatin1(Arrays.copyOfRange(raw, start, end), sets.get(i)));
                 }
             }
-            return builder.isEmpty() ? null : builder.toString();
+            return builder.length() == 0 ? null : builder.toString();
         }
     }
 }

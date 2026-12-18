@@ -314,7 +314,7 @@ final class RunEan {
         for (int i = digits.length() - 1, k = 0; i >= 0; i--, k++) {
             sum += (digits.charAt(i) - '0') * (k % 2 == 0 ? 1 : 3);
         }
-        return !digits.isEmpty() && sum % 10 == 0;
+        return digits.length() != 0 && sum % 10 == 0;
     }
 
     /** The UPC-A a UPC-E of eight digits stands for. */

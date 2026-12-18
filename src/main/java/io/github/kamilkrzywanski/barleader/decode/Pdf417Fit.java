@@ -14,6 +14,7 @@ import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * PDF417 symbols read from the gray image by their start pattern, where ink that spread, blur or bent paper leaves
@@ -96,7 +97,7 @@ public final class Pdf417Fit {
         List<Found> found = new ArrayList<>();
         int tried = 0;
         for (Track track : tracks) {
-            if (covered(track, read) || covered(track, found.stream().map(Found::corners).toList())) {
+            if (covered(track, read) || covered(track, found.stream().map(Found::corners).collect(Collectors.toList()))) {
                 continue;
             }
             if (++tried > MOST_TRACKS) {

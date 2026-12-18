@@ -289,7 +289,8 @@ final class MicroQrDecoder {
                     default -> false;
                 };
                 if (mode == 0 || mode == 1) {
-                    content.writeBytes(text.substring(before).getBytes(StandardCharsets.US_ASCII));
+                    byte[] ascii = text.substring(before).getBytes(StandardCharsets.US_ASCII);
+                    content.write(ascii, 0, ascii.length);
                 } else if (mode == 2) {
                     content.write(byteData.toByteArray(), bytesBefore, byteData.size() - bytesBefore);
                 }
@@ -310,7 +311,7 @@ final class MicroQrDecoder {
                 text.insert(segment[0], TextDecoder.decodeOrLatin1(raw, eci));
             }
         }
-        if (text.isEmpty()) {
+        if (text.length() == 0) {
             return null;
         }
         return new Decoded(text.toString(), content.toByteArray());
@@ -395,7 +396,7 @@ final class MicroQrDecoder {
             raw[i * 2 + 1] = (byte) assembled;
         }
         text.append(TextDecoder.decodeOrLatin1(raw, 20));
-        content.writeBytes(raw);
+        content.write(raw, 0, raw.length);
         return true;
     }
 

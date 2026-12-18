@@ -8,8 +8,7 @@ package io.github.kamilkrzywanski.barleader.image;
 
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
+import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -273,6 +272,8 @@ public final class Geometry {
         GrayU8 dest = new GrayU8(newWidth, newHeight);
         byte[] in = source.data;
         byte[] out = dest.data;
+        ByteBuffer inLongs = longs(in);
+        ByteBuffer outLongs = longs(out);
         int stride = source.stride;
         int start = source.startIndex;
         if (turns == 180) {
@@ -285,7 +286,7 @@ public final class Geometry {
                 // the source row read backwards, 8 bytes at a time
                 int x = 0;
                 for (; x + 8 <= newWidth; x += 8) {
-                    LONGS.set(out, to + x, Long.reverseBytes((long) LONGS.get(in, from + width - 8 - x)));
+                    outLongs.putLong(to + x, Long.reverseBytes(inLongs.getLong(from + width - 8 - x)));
                 }
                 for (; x < newWidth; x++) {
                     out[to + x] = in[from + width - 1 - x];
@@ -313,7 +314,7 @@ public final class Geometry {
                         int from = turns == 90 ? start + (height - 1 - x0) * stride + y : start + x0 * stride + width - 1 - y;
                         int x = x0;
                         for (; x + 8 <= x1; x += 8, from += 8 * step) {
-                            LONGS.set(out, to + x, (in[from] & 0xFFL)
+                            outLongs.putLong(to + x, (in[from] & 0xFFL)
                                     | (in[from + step] & 0xFFL) << 8
                                     | (in[from + 2 * step] & 0xFFL) << 16
                                     | (in[from + 3 * step] & 0xFFL) << 24
@@ -338,8 +339,15 @@ public final class Geometry {
      */
     private static final int TURN_TILE = 32;
 
-    /** Eight bytes of a byte array as one long, the first byte lowest. */
-    private static final VarHandle LONGS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    /**
+     * A byte array read and written eight bytes at a time as one long, the first byte lowest. A
+     * ByteBuffer and not a VarHandle from MethodHandles.byteArrayViewVarHandle: Android has VarHandle
+     * from API 33 only, and a VarHandle call compiles to invoke-polymorphic, which Android runs from
+     * API 26 only, so with it the reader failed on every older device (see docs/ANDROID.md).
+     */
+    private static ByteBuffer longs(byte[] bytes) {
+        return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+    }
 
     private static boolean anyMarked(boolean[] rows, int from, int to) {
         for (int y = from; y < to; y++) {

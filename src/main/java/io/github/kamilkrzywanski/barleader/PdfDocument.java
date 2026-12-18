@@ -88,7 +88,7 @@ final class PdfDocument {
                 + "] /Resources << >> /Contents 4 0 R >>");
         offsets.add(out.size());
         ascii(out, "4 0 obj\n<< /Length " + stream.length + " /Filter /FlateDecode >>\nstream\n");
-        out.writeBytes(stream);
+        out.write(stream, 0, stream.length);
         ascii(out, "\nendstream\nendobj\n");
         object(out, offsets, "<< /Producer (Barleader) /Title " + textString(title) + " >>");
         int xref = out.size();
@@ -109,7 +109,8 @@ final class PdfDocument {
 
     /** ISO-8859-1, so that the binary marker of the header is four bytes above 127. */
     private static void ascii(ByteArrayOutputStream out, String text) {
-        out.writeBytes(text.getBytes(StandardCharsets.ISO_8859_1));
+        byte[] bytes = text.getBytes(StandardCharsets.ISO_8859_1);
+        out.write(bytes, 0, bytes.length);
     }
 
     /** A text string in UTF-16 with its byte order mark, written in hexadecimal: any text, no escapes. */

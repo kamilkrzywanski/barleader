@@ -70,7 +70,7 @@ final class BlobContours {
                     }
                 }
                 if (edge.size() >= minPoints) {
-                    blobs.add(edge.toArray(ImagePoint[]::new));
+                    blobs.add(edge.toArray(new ImagePoint[0]));
                 }
             }
         }
