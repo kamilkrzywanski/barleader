@@ -39,6 +39,14 @@ Over all 9,643 snapshot images fast mode with `findAll` reads 237 more codes tha
 - With `findAll` only a QR finder ring and an Aztec bullseye that a square fits, as the detectors ask before they read a symbol, or a ring with another of its size near, keep a read going; before, every round spot in print that passed the finder search did. Aggressive mode reads each group of unread rings in a box of its own. On our 9,643 snapshot images fast mode with `findAll` takes 10% less CPU time and loses no read; aggressive mode with `findAll` takes 21% less, 27% on frames of 6 megapixels or more, and loses two Data Matrix that are not labelled.
 - Where the steps of fast mode read nothing, aggressive mode looks only for what the frame shows a sign of: linear symbols where a located box holds the edges of six bars, the matrix formats where there is a finder ring, a bullseye or a patch that looks like one, PDF417 with one of those or a start or stop pattern. A photo that shows none ends there. A photo without a barcode takes 372 ms of CPU in the median instead of 664 on an efficiency core, and 401 instead of 716 with `findAll`. On our sets no right read is lost, and aggressive mode reads nothing any more on our photos without a barcode, where it read one wrong EAN-13; on the Tapirscan set it reads one blurred EAN-8 less without `findAll`.
 
+### Memory
+
+- A read of a large frame needs less heap beside the image. Measured as the least `-Xmx` at which a read returns what it returns with 4 GB: a photo of 5440×3648 pixels with QR codes, read in fast mode with `findAll` for the matrix formats on `parallel()`, needed 287 MB beside the image and now needs 212; a photo of 20 megapixels on which fast mode reads nothing needed 403 MB on `parallel()` and 243 one piece at a time, and now 267 and 223. A read that finds its symbol in the first attempts needs about 50 MB, as before; ZXing with `TRY_HARDER` needs 44 MB for the first photo.
+  - On a frame of 8 megapixels or more an executor runs at most two pieces of a step at once. Each holds a copy of the frame, its black matrix and the matrices of the Data Matrix detector, some 80 MB at 20 megapixels. On 161 photos of 8 megapixels or more `parallel()` takes 7% more time; smaller frames run as before.
+  - The illumination and the two thresholds of the frame, kept for the turned copies, are let go after them, and ZXing's luminance of a colour image, which only the first two attempts read, after those.
+
+  No read changes on our 9,643 snapshot images, and paired runs show no change in CPU time.
+
 ## 0.4.0
 
 ### In short

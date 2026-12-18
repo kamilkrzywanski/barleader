@@ -59,7 +59,8 @@ final class Scan {
     /** Set by {@link #run(GrayU8, GrayU8)}, which knows the image the corners are in. */
     private HitCollector hits = new HitCollector();
     private final RegionLocalizer localizer = new RegionLocalizer();
-    private final Fanout fanout;
+    /** Limited to {@link #SIDE_BY_SIDE} pieces at once on a frame of {@link #SIDE_BY_SIDE_PIXELS} or more. */
+    private Fanout fanout;
     private final long startNanos;
     /** {@code Long.MAX_VALUE} when the read has no time budget. */
     private final long budgetNanos;
@@ -75,8 +76,23 @@ final class Scan {
     private List<LinearBand.Crop> bandCrops = List.of();
     /** The colour image read, whose brightest and darkest channels fast mode reads last ({@link #channelReads}). */
     private BufferedImage colour;
+    /**
+     * What the first two attempts read ({@link #tryOriginals}), which let it go: ZXing's own luminance of a
+     * colour image is a second copy of the frame, 20 MB at 20 megapixels, and was held to the end of the read.
+     * Kept here and not in a local, so no frame of the read holds it after them.
+     */
+    private GrayU8 luma;
     /** Whether {@link #bandCrops} are the crops of {@link BarSegments}, which {@link Deblur} sharpens. */
     private boolean segmentCrops;
+    /**
+     * Frames of at least this many pixels run at most {@link #SIDE_BY_SIDE} pieces of a step at once with
+     * an executor. Each piece holds a copy of the frame, its black matrix and the matrices of the Data Matrix
+     * detector, some 80 MB at 20 megapixels: four at once, on the pool of {@link BarcodeReader#parallel()} and
+     * the calling thread, needed 400 MB of heap beside the image where the same read one piece at a time
+     * needed 245. Two at once needed 290 MB on a frame of 19.8 megapixels instead of 345, and took 3% longer.
+     */
+    private static final long SIDE_BY_SIDE_PIXELS = 8_000_000L;
+    private static final int SIDE_BY_SIDE = 2;
     /** Frames of at least this many pixels are read where they hold anything ({@link ContentBounds}). */
     private static final long CROP_PIXELS = 20_000_000L;
     /**
@@ -195,7 +211,10 @@ final class Scan {
         }
         GrayImages.Converted converted = GrayImages.convert(image, true, fanout::runAll);
         colour = image;
-        return run(converted.gray(), converted.zxing());
+        GrayU8 gray = converted.gray();
+        luma = converted.zxing();
+        converted = null;
+        return runFrame(gray);
     }
 
     /**
@@ -204,6 +223,12 @@ final class Scan {
      *                 or {@code gray} itself for luminance input. Nothing writes to either.
      */
     List<BarcodeHit> run(GrayU8 gray, GrayU8 original) {
+        luma = original;
+        return runFrame(gray);
+    }
+
+    /** Reads {@code gray}, whose first two attempts read {@link #luma}. */
+    private List<BarcodeHit> runFrame(GrayU8 gray) {
         if (gray.width < 2 || gray.height < 2) {
             return List.of();
         }
@@ -213,14 +238,16 @@ final class Scan {
         // anything, and the corners moved back.
         int[] box = (long) gray.width * gray.height >= CROP_PIXELS ? ContentBounds.find(gray) : null;
         GrayU8 work = gray;
-        GrayU8 workOriginal = original;
+        if (pixels(gray) >= SIDE_BY_SIDE_PIXELS) {
+            fanout = fanout.limited(SIDE_BY_SIDE);
+        }
         if (box != null || pixels(gray) >= CROP_PIXELS) {
             // The colour channels are in the coordinates of the whole frame.
             colour = null;
         }
         if (box != null) {
             work = ContentBounds.crop(gray, box);
-            workOriginal = original == gray ? work : ContentBounds.crop(original, box);
+            luma = luma == gray ? work : ContentBounds.crop(luma, box);
         }
         List<BarcodeHit> found = null;
         long pixels = (long) work.width * work.height;
@@ -244,7 +271,7 @@ final class Scan {
             }
         }
         if (found == null) {
-            found = runWhole(work, workOriginal);
+            found = runWhole(work, null);
         }
         // A step that reads a frame as a whole, as the QR trace, may come back with several symbols.
         if (!options.findAll() && found.size() > 1) {
@@ -300,9 +327,13 @@ final class Scan {
         return Math.max(1, (budgetNanos - (System.nanoTime() - startNanos)) / 1_000_000L);
     }
 
+    /** Reads {@code gray} whole; {@code original} is what its first two attempts read, or null for {@link #luma}. */
     private List<BarcodeHit> runWhole(GrayU8 gray, GrayU8 original) {
+        if (original != null) {
+            luma = original;
+        }
         hits = new HitCollector(gray);
-        tryOriginals(gray, original);
+        tryOriginals(gray);
         List<BarcodeHit> read = ladder(gray);
         if (!options.findAll() || !whole || wholeTail || read.isEmpty() || options.mode() == DecodeMode.QUICK) {
             return read;
@@ -372,7 +403,9 @@ final class Scan {
     /** Whether the original attempt running now reads with its EAN/UPC reader first ({@link #tryOriginals}). */
     private boolean retailFirst;
 
-    private void tryOriginals(GrayU8 gray, GrayU8 luma) {
+    private void tryOriginals(GrayU8 gray) {
+        GrayU8 luma = this.luma;
+        this.luma = null;
         GrayLuminanceSource original = new GrayLuminanceSource(luma);
         // In fast and aggressive mode without findAll the EAN/UPC reader goes first on the original,
         // before the matrix detectors, which took a third of the CPU of fast mode on our sets, searching
@@ -630,6 +663,12 @@ final class Scan {
                     }
                 });
             }
+        }
+        // The illumination and the two thresholds of the frame are read no more: the steps after this
+        // point build what they read themselves, and the three frames held 60 MB at 20 megapixels.
+        // The halved frame stays for matrixEvidence.
+        for (int slot = 0; slot < 3; slot++) {
+            built.set(slot, null);
         }
         if (candidatesFirst && everythingRead(gray)) {
             lookForDataMatrix(gray);
