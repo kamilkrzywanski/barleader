@@ -24,9 +24,10 @@ if [ -z "$sdk" ] || [ ! -d "$sdk/build-tools" ] || [ ! -d "$sdk/platforms" ]; th
   exit 2
 fi
 build_tools=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
-platform=$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)
-if [ ! -f "$platform/data/api-versions.xml" ]; then
-  echo "$platform has no data/api-versions.xml." >&2
+# The newest released platform: android-36, android-37.2, not a beta or an extension SDK.
+platform=$(ls -d "$sdk"/platforms/android-* | grep -E '/android-[0-9]+(\.[0-9]+)?$' | sort -V | tail -1)
+if [ -z "$platform" ] || [ ! -f "$platform/data/api-versions.xml" ]; then
+  echo "No released platform with data/api-versions.xml in $sdk/platforms." >&2
   exit 2
 fi
 

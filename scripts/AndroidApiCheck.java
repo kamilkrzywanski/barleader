@@ -154,20 +154,26 @@ public final class AndroidApiCheck {
         return best;
     }
 
+    /** The API level of a {@code since}: "24", or from Android 16 on "36.1", "37.0", whose minor version does not matter here. */
+    private static int level(String since) {
+        int dot = since.indexOf('.');
+        return Integer.parseInt(dot < 0 ? since : since.substring(0, dot));
+    }
+
     private static Map<String, Api> load(Path xml) throws Exception {
         NodeList classes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.toFile())
                 .getDocumentElement().getElementsByTagName("class");
         Map<String, Api> out = new HashMap<>();
         for (int i = 0; i < classes.getLength(); i++) {
             Element c = (Element) classes.item(i);
-            int since = c.hasAttribute("since") ? Integer.parseInt(c.getAttribute("since")) : 1;
+            int since = c.hasAttribute("since") ? level(c.getAttribute("since")) : 1;
             Map<String, Integer> members = new HashMap<>();
             List<String> supers = new ArrayList<>();
             for (Node n = c.getFirstChild(); n != null; n = n.getNextSibling()) {
                 if (n instanceof Element e) {
                     switch (e.getTagName()) {
                         case "method", "field" -> members.put(e.getAttribute("name"),
-                                e.hasAttribute("since") ? Integer.parseInt(e.getAttribute("since")) : since);
+                                e.hasAttribute("since") ? level(e.getAttribute("since")) : since);
                         case "extends", "implements" -> supers.add(e.getAttribute("name"));
                         default -> { }
                     }
