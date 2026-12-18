@@ -28,10 +28,12 @@ public final class MatrixReader {
     /**
      * Variants of the ladder that look for a symbol in one polarity. {@code inverted-luma} and the
      * originals keep both, so a white-on-black symbol still has its attempts. On the 16382 snapshot
-     * images a second pass on these variants read nothing the others did not.
+     * images a second pass on these variants read nothing the others did not. The mean threshold of a
+     * frame that gave a Data Matrix ({@code adaptive-mean-dm}) is of one polarity as well.
      */
     private static final Set<String> ONE_POLARITY = Set.of(
-            "pad-4", "contrast-stretch", "illumination", "adaptive-mean", "otsu", "scale-2", "downscale-2", "downscale-4");
+            "pad-4", "contrast-stretch", "illumination", "adaptive-mean", "otsu", "scale-2", "downscale-2", "downscale-4",
+            "adaptive-mean-dm");
 
     /**
      * Variants that do not look for Data Matrix, even with findAll. On the 16395 images of our sets

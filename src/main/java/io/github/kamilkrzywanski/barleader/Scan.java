@@ -489,12 +489,18 @@ final class Scan {
             }
             return hits.list();
         }
+        // Where everything the locators found is read but a Data Matrix is among the reads, the variants
+        // still read the frame, for Data Matrix alone (dataMatrixRead).
+        boolean dataMatrixOnly = false;
         if (candidatesFirst) {
             matrixEvidence(gray, built);
             tryPdf417Fit(gray, built);
             if (everythingRead(gray)) {
                 lookForDataMatrix(gray);
-                return hits.list();
+                if (!dataMatrixRead()) {
+                    return hits.list();
+                }
+                dataMatrixOnly = true;
             }
         }
         if (!stop() && !variants.isEmpty()) {
@@ -512,7 +518,7 @@ final class Scan {
                     return hits.list();
                 }
             }
-            Set<Symbology> read = gated(variants);
+            Set<Symbology> read = dataMatrixOnly ? EnumSet.of(Symbology.DATA_MATRIX) : gated(variants);
             boolean readVariants = !read.isEmpty();
             List<Callable<List<BarcodeHit>>> jobs = new ArrayList<>();
             // With findAll every variant returns all it reads, as the original does: on a label
@@ -535,7 +541,7 @@ final class Scan {
                 jobs.add(() -> readVariant(
                         built(built, 0, () -> GrayImages.flattenIllumination(gray)), PixelMap.IDENTITY, "illumination", 0, false, read, 0.74, all));
             }
-            Set<Symbology> turned = gated(rotationFormats());
+            Set<Symbology> turned = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
             for (int angle : turned.isEmpty() ? new int[0] : new int[]{90, 180, 270}) {
                 jobs.add(() -> {
                     Transformed rotated = Geometry.rotateOrthogonal(gray, angle,
@@ -577,12 +583,13 @@ final class Scan {
                 }
             }
             runAttempts(jobs);
+            readMoreDataMatrix(gray, built, readFirst);
             // The variants scan rows only, and rotate-90 turns only the original: a vertical symbol
             // that needs a threshold, the illumination or the halved frame was lost. Turned by 90
             // degrees as well, for the linear formats, they read 57 more snapshot images in fast
             // mode, and of 930 photos turned by 90 degrees 827 read instead of 805. They come last,
             // and like the fits they take no attempt slot, so the steps after them keep theirs.
-            Set<Symbology> across = gated(rotationFormats());
+            Set<Symbology> across = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
             if (!across.isEmpty() && (hits.isEmpty() || all) && !outOfTime()) {
                 List<Callable<List<BarcodeHit>>> crossed = new ArrayList<>();
                 if (stretched != gray) {
@@ -3849,6 +3856,41 @@ final class Scan {
                 accept(moved(dataMatrixTrace(TraceMatrix.of(half.image()), within()), half.toSource(), 0, 0));
             }
         }
+    }
+
+    /**
+     * Whether a read with findAll that asks for Data Matrix has read one. A Data Matrix shows the locators
+     * no sign, so the read of one is the only sign a frame gives of them, and sheets and labels carry
+     * several: the variants then read the frame for Data Matrix even where everything the locators found
+     * is read, and the mean threshold that findAll leaves out once something is read reads it for Data
+     * Matrix as well ({@link #readMoreDataMatrix}).
+     */
+    private boolean dataMatrixRead() {
+        if (!options.findAll() || !symbologies.contains(Symbology.DATA_MATRIX)) {
+            return false;
+        }
+        for (BarcodeHit hit : hits.list()) {
+            if (hit.symbology() == Symbology.DATA_MATRIX) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * On a frame that gave a Data Matrix ({@link #dataMatrixRead}) and something before the variants, the
+     * mean threshold, which findAll then leaves out, read for Data Matrix alone. A faint symbol, of ink a few tens of
+     * levels darker than the paper, is read there and not on the frame, whose threshold the darker print
+     * around it sets. The inverted frame and the illumination read a few more such symbols on scanned
+     * pages, for three times the CPU time, and are left out.
+     */
+    private void readMoreDataMatrix(GrayU8 gray, AtomicReferenceArray<Object> built, boolean readFirst) {
+        if (!readFirst || !dataMatrixRead() || stop()) {
+            return;
+        }
+        Set<Symbology> dataMatrix = EnumSet.of(Symbology.DATA_MATRIX);
+        runAttempts(List.of(() -> readVariant(built(built, 1, () -> GrayImages.binaryToLuma(Thresholds.mean(gray))),
+                PixelMap.IDENTITY, "adaptive-mean-dm", 0, true, dataMatrix, 0.68, true)));
     }
 
     /** False on the scan of a box of the frame ({@link #readBox}), which reads its box whole. */
