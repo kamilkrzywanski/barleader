@@ -90,11 +90,16 @@ final class DmGeometry {
 
         /** Larger component becomes ±1. Matches {@code bresenhamDirection}. */
         static P bresenham(P d) {
-            double m = maxAbs(d);
+            return bresenham(d.x, d.y);
+        }
+
+        /** {@link #bresenham(P)} of the vector ({@code x}, {@code y}). */
+        static P bresenham(double x, double y) {
+            double m = Math.max(Math.abs(x), Math.abs(y));
             if (m == 0.0) {
                 return new P(0, 0);
             }
-            return new P(d.x / m, d.y / m);
+            return new P(x / m, y / m);
         }
 
         /** Keeps only the dominant axis. Ties keep the vertical component. */
@@ -249,37 +254,89 @@ final class DmGeometry {
         }
     }
 
-    /** Regression line from zxing-cpp {@code RegressionLine}. */
+    /**
+     * Regression line from zxing-cpp {@code RegressionLine}. The points are kept in a pool that outlives
+     * {@link #reset}: a tracer adds a point a step and resets its four lines at each start, and a copy a point
+     * and a list a line were half of what a read with the Data Matrix detector allocated.
+     */
     static final class Line {
-        final List<P> points = new ArrayList<>();
-        private P inward = new P(0, 0);
+        /** The first {@link #size} hold the line; the rest are kept for the next points. */
+        private P[] points = new P[16];
+        private int size;
+        /** The points {@link #evaluate(double, boolean)} keeps, reused. */
+        private P[] kept = new P[0];
+        private final P inward = new P(0, 0);
         private double a = Double.NaN;
         private double b = Double.NaN;
         private double c = Double.NaN;
 
         void reset() {
-            points.clear();
-            inward = new P(0, 0);
+            size = 0;
+            inward.x = 0;
+            inward.y = 0;
             a = b = c = Double.NaN;
         }
 
+        int size() {
+            return size;
+        }
+
+        boolean isEmpty() {
+            return size == 0;
+        }
+
+        /** Point {@code i}, the line's own: valid until the line next changes, copied by whoever keeps it. */
+        P point(int i) {
+            return points[i];
+        }
+
+        P first() {
+            return points[0];
+        }
+
+        P last() {
+            return points[size - 1];
+        }
+
         void reverse() {
-            java.util.Collections.reverse(points);
+            for (int i = 0, j = size - 1; i < j; i++, j--) {
+                P swap = points[i];
+                points[i] = points[j];
+                points[j] = swap;
+            }
         }
 
         void add(P p) {
-            points.add(p.copy());
-            if (points.size() == 1) {
-                c = P.dot(normal(), p);
+            if (size == points.length) {
+                points = Arrays.copyOf(points, size * 2);
+            }
+            P slot = points[size];
+            if (slot == null) {
+                points[size] = new P(p.x, p.y);
+            } else {
+                slot.x = p.x;
+                slot.y = p.y;
+            }
+            size++;
+            if (size == 1) {
+                c = dotNormal(p.x, p.y);
             }
         }
 
         void pop() {
-            points.remove(points.size() - 1);
+            size--;
         }
 
+        /** {@code P.normalized(d)}, into the line's own vector. */
         void setInward(P d) {
-            inward = P.normalized(d);
+            double len = P.length(d);
+            if (len == 0.0) {
+                inward.x = 0;
+                inward.y = 0;
+            } else {
+                inward.x = d.x / len;
+                inward.y = d.y / len;
+            }
         }
 
         boolean valid() {
@@ -289,7 +346,7 @@ final class DmGeometry {
         /** Two-point fit. The inward normal stays unset, matching the zxing-cpp constructor. */
         static Line through(P a, P b) {
             Line line = new Line();
-            line.evaluate(java.util.List.of(a, b));
+            line.evaluate(new P[] {a, b}, 2);
             return line;
         }
 
@@ -297,7 +354,7 @@ final class DmGeometry {
         static Line fit(List<P> source) {
             Line line = new Line();
             if (source.size() >= 2) {
-                line.evaluate(source);
+                line.evaluate(source.toArray(new P[0]), source.size());
             }
             return line;
         }
@@ -307,14 +364,15 @@ final class DmGeometry {
          * Matches {@code RegressionLine::isHighRes}.
          */
         boolean highRes() {
-            if (points.isEmpty()) {
+            if (size == 0) {
                 return false;
             }
-            double minX = points.get(0).x;
+            double minX = points[0].x;
             double maxX = minX;
-            double minY = points.get(0).y;
+            double minY = points[0].y;
             double maxY = minY;
-            for (P point : points) {
+            for (int i = 0; i < size; i++) {
+                P point = points[i];
                 minX = Math.min(minX, point.x);
                 maxX = Math.max(maxX, point.x);
                 minY = Math.min(minY, point.y);
@@ -328,18 +386,23 @@ final class DmGeometry {
         }
 
         int length() {
-            if (points.size() < 2) {
+            if (size < 2) {
                 return 0;
             }
-            return (int) P.distance(points.get(0), points.get(points.size() - 1));
+            return (int) P.distance(points[0], points[size - 1]);
         }
 
         P normal() {
             return valid() ? new P(a, b) : inward.copy();
         }
 
+        /** {@code P.dot(normal(), (x, y))} without the point. */
+        private double dotNormal(double x, double y) {
+            return valid() ? a * x + b * y : inward.x * x + inward.y * y;
+        }
+
         double signedDistance(P p) {
-            return P.dot(normal(), p) - c;
+            return dotNormal(p.x, p.y) - c;
         }
 
         double distance(P p) {
@@ -347,68 +410,86 @@ final class DmGeometry {
         }
 
         P project(P p) {
-            return P.sub(p, P.mul(normal(), signedDistance(p)));
+            boolean valid = valid();
+            double nx = valid ? a : inward.x;
+            double ny = valid ? b : inward.y;
+            double distance = signedDistance(p);
+            return new P(p.x - nx * distance, p.y - ny * distance);
         }
 
         P centroid() {
             double x = 0;
             double y = 0;
-            for (P p : points) {
-                x += p.x;
-                y += p.y;
+            for (int i = 0; i < size; i++) {
+                x += points[i].x;
+                y += points[i].y;
             }
-            int n = points.size();
-            return new P(x / n, y / n);
+            return new P(x / size, y / size);
         }
 
         boolean evaluate() {
-            return evaluate(points);
+            return evaluate(points, size);
         }
 
         boolean evaluate(double maxSignedDist, boolean updatePoints) {
-            boolean ok = evaluate(points);
+            boolean ok = evaluate(points, size);
             if (maxSignedDist > 0) {
-                List<P> kept = new ArrayList<>(points);
+                if (kept.length < size) {
+                    kept = new P[points.length];
+                }
+                System.arraycopy(points, 0, kept, 0, size);
+                int count = size;
                 while (true) {
-                    int before = kept.size();
-                    kept.removeIf(p -> {
-                        double sd = signedDistance(p);
-                        return sd > maxSignedDist || sd < -2 * maxSignedDist;
-                    });
-                    if (kept.size() < before / 2 || kept.size() < 2) {
+                    int before = count;
+                    count = 0;
+                    for (int i = 0; i < before; i++) {
+                        double sd = signedDistance(kept[i]);
+                        if (!(sd > maxSignedDist || sd < -2 * maxSignedDist)) {
+                            kept[count++] = kept[i];
+                        }
+                    }
+                    if (count < before / 2 || count < 2) {
                         return false;
                     }
-                    if (before == kept.size()) {
+                    if (before == count) {
                         break;
                     }
-                    ok = evaluate(kept);
+                    ok = evaluate(kept, count);
                 }
                 if (updatePoints) {
-                    points.clear();
-                    points.addAll(kept);
+                    // the kept points to the front in their order, the others behind them for the next points
+                    for (int i = 0, k = 0; i < size && k < count; i++) {
+                        if (points[i] == kept[k]) {
+                            P swap = points[k];
+                            points[k] = points[i];
+                            points[i] = swap;
+                            k++;
+                        }
+                    }
+                    size = count;
                 }
             }
             return ok;
         }
 
-        private boolean evaluate(List<P> source) {
-            if (source.size() < 2) {
+        private boolean evaluate(P[] source, int count) {
+            if (count < 2) {
                 return false;
             }
             double mx = 0;
             double my = 0;
-            for (P p : source) {
-                mx += p.x;
-                my += p.y;
+            for (int i = 0; i < count; i++) {
+                mx += source[i].x;
+                my += source[i].y;
             }
-            mx /= source.size();
-            my /= source.size();
+            mx /= count;
+            my /= count;
             double sumXX = 0;
             double sumYY = 0;
             double sumXY = 0;
-            for (P p : source) {
-                double dx = p.x - mx;
-                double dy = p.y - my;
+            for (int i = 0; i < count; i++) {
+                double dx = source[i].x - mx;
+                double dy = source[i].y - my;
                 sumXX += dx * dx;
                 sumYY += dy * dy;
                 sumXY += dx * dy;
@@ -432,34 +513,33 @@ final class DmGeometry {
                 na = sumXY / l;
                 nb = -sumXX / l;
             }
-            if (P.dot(inward, new P(na, nb)) < 0) {
+            if (inward.x * na + inward.y * nb < 0) {
                 na = -na;
                 nb = -nb;
             }
             a = na;
             b = nb;
-            c = P.dot(normal(), new P(mx, my));
-            return P.dot(inward, normal()) > 0.5;
+            c = dotNormal(mx, my);
+            return valid() ? inward.x * a + inward.y * b > 0.5 : inward.x * inward.x + inward.y * inward.y > 0.5;
         }
-
         /**
          * Module count along the timing edge. {@code modules()} in {@code DMRegressionLine}.
          * Returns the number of two-module steps; the caller doubles it.
          */
         double modules(P beg, P end) {
-            if (points.size() <= 3) {
+            if (size <= 3) {
                 return 0;
             }
             evaluate(1.2, true);
-            if (points.size() < 2) {
+            if (size < 2) {
                 return 0;
             }
             List<Double> gaps = new ArrayList<>();
-            for (int i = 1; i < points.size(); i++) {
-                gaps.add(P.distance(project(points.get(i)), project(points.get(i - 1))));
+            for (int i = 1; i < size; i++) {
+                gaps.add(P.distance(project(points[i]), project(points[i - 1])));
             }
-            double unit = P.length(P.bresenham(P.sub(points.get(points.size() - 1), points.get(0))));
-            double sumFront = P.distance(beg, project(points.get(0))) - unit;
+            double unit = P.length(P.bresenham(P.sub(points[size - 1], points[0])));
+            double sumFront = P.distance(beg, project(points[0])) - unit;
             double sumBack = 0;
             List<Double> mods = new ArrayList<>();
             for (double dist : gaps) {
@@ -477,7 +557,7 @@ final class DmGeometry {
             if (mods.isEmpty()) {
                 return 0;
             }
-            mods.add(sumFront + P.distance(end, project(points.get(points.size() - 1))));
+            mods.add(sumFront + P.distance(end, project(points[size - 1])));
             mods.set(0, 0.0);
             double lineLength = P.distance(beg, end) - unit;
             double min = Double.POSITIVE_INFINITY;
@@ -507,38 +587,38 @@ final class DmGeometry {
         }
 
         boolean truncateIfL() {
-            int n = points.size();
+            int n = size;
             if (n < 16) {
                 return false;
             }
             Line chord = new Line();
-            chord.points.add(points.get(0));
-            chord.points.add(points.get(n - 1));
+            chord.add(points[0]);
+            chord.add(points[n - 1]);
             chord.evaluate();
-            if (chord.distance(points.get(n / 2)) < 5) {
+            if (chord.distance(points[n / 2]) < 5) {
                 return false;
             }
             int maxIndex = 0;
             double maxD = 0;
             for (int i = 0; i < n; i++) {
-                double d = chord.distance(points.get(i));
+                double d = chord.distance(points[i]);
                 if (d > maxD) {
                     maxD = d;
                     maxIndex = i;
                 }
             }
-            P corner = points.get(maxIndex);
-            double lenL = P.distance(points.get(0), corner) - 1;
-            double lenB = P.distance(corner, points.get(n - 1)) - 1;
+            P corner = points[maxIndex];
+            double lenL = P.distance(points[0], corner) - 1;
+            double lenB = P.distance(corner, points[n - 1]) - 1;
             if (maxD < Math.min(lenL, lenB) / 2) {
                 return false;
             }
-            setInward(P.sub(points.get(n - 1), corner));
+            setInward(P.sub(points[n - 1], corner));
             if (maxIndex <= 1) {
                 return false;
             }
-            points.subList(maxIndex - 1, points.size()).clear();
-            return points.size() >= 2;
+            size = maxIndex - 1;
+            return size >= 2;
         }
 
         private static double averagePositive(List<Double> values) {

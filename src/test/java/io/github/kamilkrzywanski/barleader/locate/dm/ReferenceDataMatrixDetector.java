@@ -347,7 +347,7 @@ final class ReferenceDataMatrixDetector {
             return;
         }
         if (lineL.truncateIfL()) {
-            t.p = lineL.points.get(lineL.points.size() - 1).copy();
+            t.p = lineL.last().copy();
         }
         if (!t.updateFromOrigin(corner[0])) {
             return;
@@ -394,7 +394,7 @@ final class ReferenceDataMatrixDetector {
         double lenT = P.distance(tl, tr) - 1;
         double lenR = P.distance(tr, br) - 1;
         if (!(Math.abs(lenT - lenB) / lenB < 0.5 && Math.abs(lenR - lenL) / lenL < 0.5
-                && lineT.points.size() >= 5 && lineR.points.size() >= 5)) {
+                && lineT.size() >= 5 && lineR.size() >= 5)) {
             return;
         }
         if (!tlTracer.traceGaps(tlTracer.right(), lineT, maxStep, lineR, 0)) {
@@ -456,11 +456,11 @@ final class ReferenceDataMatrixDetector {
         P topLeft = source[0];
         P topRight = source[1];
         P bottomRight = source[2];
-        double[] topLut = moduleCenters(lineT.points, topLeft, topRight, dimT, frac -> {
+        double[] topLut = moduleCenters(lineT, topLeft, topRight, dimT, frac -> {
             P mod = pix2Mod.apply(P.add(P.mul(topLeft, 1 - frac), P.mul(topRight, frac)));
             return mod.x;
         });
-        double[] rightLut = moduleCenters(lineR.points, topRight, bottomRight, dimR, frac -> {
+        double[] rightLut = moduleCenters(lineR, topRight, bottomRight, dimR, frac -> {
             P mod = pix2Mod.apply(P.add(P.mul(topRight, 1 - frac), P.mul(bottomRight, frac)));
             return mod.y;
         });
@@ -684,7 +684,7 @@ final class ReferenceDataMatrixDetector {
     }
 
     /** {@code BuildModuleCenterLUT}. Empty when the edge is close enough to uniform. */
-    private static double[] moduleCenters(List<P> points, P start, P end, int modules, ModuleMap edgeToModule) {
+    private static double[] moduleCenters(Line points, P start, P end, int modules, ModuleMap edgeToModule) {
         if (points.size() < 5 || modules < 2) {
             return new double[0];
         }
@@ -697,7 +697,7 @@ final class ReferenceDataMatrixDetector {
         double moduleSize = edgeLength / modules;
         double[] projected = new double[points.size()];
         for (int i = 0; i < points.size(); i++) {
-            projected[i] = P.dot(P.sub(points.get(i), start), unit);
+            projected[i] = P.dot(P.sub(points.point(i), start), unit);
         }
         boolean startsWithGap = false;
         if (projected[0] > projected[projected.length - 1]) {
@@ -903,12 +903,12 @@ final class ReferenceDataMatrixDetector {
             line.setInward(edge);
             while (true) {
                 line.add(p);
-                if (line.points.size() % 50 == 10 && !updateFromCentroid(line)) {
+                if (line.size() % 50 == 10 && !updateFromCentroid(line)) {
                     return false;
                 }
                 Step stepped = traceStep(edge, 1, line.valid());
                 if (stepped != Step.FOUND) {
-                    return stepped == Step.OPEN && line.points.size() > 1 && updateFromCentroid(line);
+                    return stepped == Step.OPEN && line.size() > 1 && updateFromCentroid(line);
                 }
             }
         }
@@ -940,28 +940,28 @@ final class ReferenceDataMatrixDetector {
                         return false;
                     }
                     P projected = line.project(p);
-                    P last = line.project(line.points.get(line.points.size() - 1));
+                    P last = line.project(line.last());
                     int guard = 0;
                     while (P.distance(projected, last) < 1 && guard++ < 8) {
                         projected = P.add(projected, d);
                     }
                     p = P.centered(projected);
                 } else {
-                    P delta = line.points.isEmpty() ? new P(0, 0) : P.sub(p, line.points.get(line.points.size() - 1));
-                    double along = line.points.isEmpty() ? 0 : P.dot(P.main(d), delta);
+                    P delta = line.isEmpty() ? new P(0, 0) : P.sub(p, line.last());
+                    double along = line.isEmpty() ? 0 : P.dot(P.main(d), delta);
                     line.add(p);
                     if (along > 1 || P.maxAbs(delta) >= 2) {
                         gaps++;
-                        if (gaps >= 2 || line.points.size() > 5) {
+                        if (gaps >= 2 || line.size() > 5) {
                             if (!updateFromLine(line)) {
                                 return false;
                             }
-                            if (minDistance > 0 && gaps >= 4 && P.distance(p, line.points.get(0)) > minDistance) {
+                            if (minDistance > 0 && gaps >= 4 && P.distance(p, line.first()) > minDistance) {
                                 line.pop();
                                 return true;
                             }
                         }
-                    } else if (gaps == 0 && line.points.size() >= 2L * maxStep) {
+                    } else if (gaps == 0 && line.size() >= 2L * maxStep) {
                         return false;
                     }
                 }
@@ -1001,15 +1001,15 @@ final class ReferenceDataMatrixDetector {
         }
 
         private boolean updateFromLine(Line line) {
-            if (!line.evaluate(1.5, false) || line.points.isEmpty()) {
+            if (!line.evaluate(1.5, false) || line.isEmpty()) {
                 return false;
             }
-            P origin = P.add(P.sub(p, line.project(p)), line.points.get(0));
+            P origin = P.add(P.sub(p, line.project(p)), line.first());
             return updateFromOrigin(origin);
         }
 
         private boolean updateFromCentroid(Line line) {
-            if (line.points.isEmpty()) {
+            if (line.isEmpty()) {
                 return false;
             }
             return updateFromOrigin(line.centroid());
