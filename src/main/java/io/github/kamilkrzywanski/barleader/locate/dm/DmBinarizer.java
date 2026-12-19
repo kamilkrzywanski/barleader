@@ -122,10 +122,13 @@ final class DmBinarizer {
                 int x0 = Math.min(x * BLOCK, gray.width - BLOCK);
                 int threshold = thresholds[y * subWidth + x];
                 for (int yy = 0; yy < BLOCK; yy++) {
-                    for (int xx = 0; xx < BLOCK; xx++) {
-                        if (gray.get(x0 + xx, y0 + yy) <= threshold) {
-                            bits.set(x0 + xx, y0 + yy);
-                        }
+                    int row = gray.startIndex + (y0 + yy) * gray.stride + x0;
+                    long block = 0;
+                    for (int xx = BLOCK - 1; xx >= 0; xx--) {
+                        block = block << 1 | ((gray.data[row + xx] & 0xFF) <= threshold ? 1L : 0L);
+                    }
+                    if (block != 0) {
+                        bits.setBits(x0, y0 + yy, block);
                     }
                 }
             }

@@ -130,13 +130,20 @@ final class DmGeometry {
     static final class Bits {
         final int width;
         final int height;
-        /** Row-major, {@code true} for black; read directly by the walks of {@link DataMatrixDetector}. */
-        final boolean[] data;
+        /** Words a row: 64 pixels a word. */
+        final int stride;
+        /**
+         * Row-major, 64 pixels a word with the first pixel lowest, 1 for black; the bits past the width of a
+         * row are 0. A bit a pixel and not a boolean: a frame of 20 megapixels takes 2.5 MB instead of 20, and a
+         * read held several such matrices of the frame at once. Read directly by the walks of {@link DataMatrixDetector}.
+         */
+        final long[] words;
 
         Bits(int width, int height) {
             this.width = width;
             this.height = height;
-            this.data = new boolean[width * height];
+            this.stride = (width + 63) >>> 6;
+            this.words = new long[stride * height];
         }
 
         /** A copy of {@code matrix}, which other readers of the attempt share; {@link #flipAll} changes this one. */
@@ -144,16 +151,14 @@ final class DmGeometry {
             int width = matrix.width();
             int height = matrix.height();
             Bits bits = new Bits(width, height);
-            for (int y = 0; y < height; y++) {
-                matrix.copyRow(y, bits.data, y * width);
-            }
+            System.arraycopy(matrix.words(), 0, bits.words, 0, bits.words.length);
             return bits;
         }
 
         /** A copy of these bits, which {@link #flipAll} can change without touching them. */
         Bits copy() {
             Bits bits = new Bits(width, height);
-            System.arraycopy(data, 0, bits.data, 0, data.length);
+            System.arraycopy(words, 0, bits.words, 0, words.length);
             return bits;
         }
 
@@ -166,7 +171,7 @@ final class DmGeometry {
         }
 
         boolean get(int x, int y) {
-            return data[y * width + x];
+            return (words[y * stride + (x >>> 6)] >>> x & 1L) != 0;
         }
 
         boolean get(P p) {
@@ -174,13 +179,28 @@ final class DmGeometry {
         }
 
         void set(int x, int y) {
-            data[y * width + x] = true;
+            words[y * stride + (x >>> 6)] |= 1L << x;
+        }
+
+        /** Sets the pixels of row {@code y} from {@code x} on whose bits are set in {@code bits}, the lowest first; none past the width. */
+        void setBits(int x, int y, long bits) {
+            int at = y * stride + (x >>> 6);
+            int shift = x & 63;
+            words[at] |= bits << shift;
+            if (shift != 0 && (x >>> 6) + 1 < stride) {
+                words[at + 1] |= bits >>> (64 - shift);
+            }
         }
 
         /** {@code BitMatrix::flipAll}. Inverted reflectance is this matrix, not a new threshold. */
         void flipAll() {
-            for (int i = 0; i < data.length; i++) {
-                data[i] = !data[i];
+            int tail = width & 63;
+            long last = tail == 0 ? -1L : (1L << tail) - 1;
+            for (int base = 0; base < words.length; base += stride) {
+                for (int w = 0; w < stride - 1; w++) {
+                    words[base + w] = ~words[base + w];
+                }
+                words[base + stride - 1] = ~words[base + stride - 1] & last;
             }
         }
 
