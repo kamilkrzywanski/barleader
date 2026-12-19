@@ -472,7 +472,7 @@ final class Scan {
         // together and keeps the earliest hit in this same order.
         Set<Symbology> variants = variantFormats();
         // The turned variants below read four of these images again: each is built once.
-        AtomicReferenceArray<Object> built = new AtomicReferenceArray<>(4);
+        AtomicReferenceArray<Object> built = new AtomicReferenceArray<>(BUILT);
         // Without findAll the symbols the linear locators found are read first, as tapirscan
         // reads its candidates before anything else: the patches of BarStrips, the crops of
         // BarSegments and their rescue. Only a miss there builds the variants of the whole frame,
@@ -566,13 +566,24 @@ final class Scan {
                     return readVariant(shifted.image(), shifted.toSource(), "pad-4", 0, false, read, 0.82, all);
                 });
             }
+            // The stretched frame is kept in its slot, not in a local the frame of this method would hold to its end.
             GrayU8 stretched = readVariants ? GrayImages.stretch(gray) : gray;
-            if (stretched != gray) {
-                jobs.add(() -> readVariant(stretched, PixelMap.IDENTITY, "contrast-stretch", 0, false, read, 0.74, all));
+            boolean stretches = stretched != gray;
+            if (stretches) {
+                built.set(STRETCHED, stretched);
+            }
+            stretched = null;
+            // On a large frame the stretched frame and the illumination are made again for their turned copies,
+            // not kept beside the variants: at 20 megapixels the two held 40 MB through them.
+            boolean keep = pixels(gray) < SIDE_BY_SIDE_PIXELS;
+            if (stretches) {
+                jobs.add(() -> readVariant(keep ? built(built, STRETCHED, () -> GrayImages.stretch(gray)) : taken(built, STRETCHED, () -> GrayImages.stretch(gray)),
+                        PixelMap.IDENTITY, "contrast-stretch", 0, false, read, 0.74, all));
             }
             if (readVariants) {
                 jobs.add(() -> readVariant(
-                        built(built, 0, () -> GrayImages.flattenIllumination(gray)), PixelMap.IDENTITY, "illumination", 0, false, read, 0.74, all));
+                        keep ? built(built, 0, () -> GrayImages.flattenIllumination(gray)) : GrayImages.flattenIllumination(gray),
+                        PixelMap.IDENTITY, "illumination", 0, false, read, 0.74, all));
             }
             Set<Symbology> turned = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
             for (int angle : turned.isEmpty() ? new int[0] : new int[]{90, 180, 270}) {
@@ -585,10 +596,10 @@ final class Scan {
             }
             if (readVariants && !readFirst) {
                 jobs.add(() -> readVariant(
-                        built(built, 1, () -> GrayImages.binaryToLuma(Thresholds.mean(gray))),
+                        GrayImages.luma(built(built, 1, () -> Thresholds.meanBits(gray))),
                         PixelMap.IDENTITY, "adaptive-mean", 0, true, read, 0.68, all));
                 jobs.add(() -> readVariant(
-                        built(built, 2, () -> GrayImages.binaryToLuma(Thresholds.otsu(gray))),
+                        GrayImages.luma(built(built, 2, () -> Thresholds.otsuBits(gray))),
                         PixelMap.IDENTITY, "otsu", 0, true, read, 0.68, all));
             }
             if (readVariants && Math.min(gray.width, gray.height) <= 900 && Geometry.withinPixelBudget(gray.width, gray.height, 2.0)) {
@@ -625,13 +636,14 @@ final class Scan {
             Set<Symbology> across = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
             if (!across.isEmpty() && (hits.isEmpty() || all) && !outOfTime()) {
                 List<Callable<List<BarcodeHit>>> crossed = new ArrayList<>();
-                if (stretched != gray) {
-                    crossed.add(() -> readTurned(stretched, PixelMap.IDENTITY, "contrast-stretch-90", false, across, 0.72, all));
+                // Each turned copy takes its frame out of the slot: once read, nothing reads it again.
+                if (stretches) {
+                    crossed.add(() -> readTurned(taken(built, STRETCHED, () -> GrayImages.stretch(gray)), PixelMap.IDENTITY, "contrast-stretch-90", false, across, 0.72, all));
                 }
-                crossed.add(() -> readTurned(built(built, 0, () -> GrayImages.flattenIllumination(gray)), PixelMap.IDENTITY, "illumination-90", false, across, 0.72, all));
+                crossed.add(() -> readTurned(taken(built, 0, () -> GrayImages.flattenIllumination(gray)), PixelMap.IDENTITY, "illumination-90", false, across, 0.72, all));
                 if (!readFirst) {
-                    crossed.add(() -> readTurned(built(built, 1, () -> GrayImages.binaryToLuma(Thresholds.mean(gray))), PixelMap.IDENTITY, "adaptive-mean-90", true, across, 0.66, all));
-                    crossed.add(() -> readTurned(built(built, 2, () -> GrayImages.binaryToLuma(Thresholds.otsu(gray))), PixelMap.IDENTITY, "otsu-90", true, across, 0.66, all));
+                    crossed.add(() -> readTurned(GrayImages.luma(taken(built, 1, () -> Thresholds.meanBits(gray))), PixelMap.IDENTITY, "adaptive-mean-90", true, across, 0.66, all));
+                    crossed.add(() -> readTurned(GrayImages.luma(taken(built, 2, () -> Thresholds.otsuBits(gray))), PixelMap.IDENTITY, "otsu-90", true, across, 0.66, all));
                 }
                 if (Math.min(gray.width, gray.height) >= halving) {
                     crossed.add(() -> {
@@ -670,6 +682,7 @@ final class Scan {
         for (int slot = 0; slot < 3; slot++) {
             built.set(slot, null);
         }
+        built.set(STRETCHED, null);
         if (candidatesFirst && everythingRead(gray)) {
             lookForDataMatrix(gray);
             return hits.list();
@@ -3026,6 +3039,20 @@ final class Scan {
     }
 
     /**
+     * The slots of the frames the variants of {@link #ladder} build once and read again turned: the
+     * illumination, the mean and the Otsu threshold, as bits, the halved frame and the stretched frame.
+     */
+    private static final int BUILT = 5;
+    private static final int STRETCHED = 4;
+
+    /** The image in {@code slot}, built by {@code make} if no job built it, and the slot emptied: its last reader takes it. */
+    @SuppressWarnings("unchecked")
+    private static <T> T taken(AtomicReferenceArray<Object> slots, int slot, java.util.function.Supplier<T> make) {
+        Object image = slots.getAndSet(slot, null);
+        return image == null ? make.get() : (T) image;
+    }
+
+    /**
      * The image in {@code slot}, built by {@code make} the first time it is asked for. Two jobs
      * asking at once may both build it; either copy is the same image.
      */
@@ -3928,7 +3955,7 @@ final class Scan {
             return;
         }
         Set<Symbology> dataMatrix = EnumSet.of(Symbology.DATA_MATRIX);
-        runAttempts(List.of(() -> readVariant(built(built, 1, () -> GrayImages.binaryToLuma(Thresholds.mean(gray))),
+        runAttempts(List.of(() -> readVariant(GrayImages.luma(built(built, 1, () -> Thresholds.meanBits(gray))),
                 PixelMap.IDENTITY, "adaptive-mean-dm", 0, true, dataMatrix, 0.68, true)));
     }
 

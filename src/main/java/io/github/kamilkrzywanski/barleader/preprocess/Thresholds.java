@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.preprocess;
 
+import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.List;
@@ -19,6 +20,16 @@ public final class Thresholds {
 
     public static GrayU8 mean(GrayU8 gray) {
         return Binarize.localMean(gray, radius(gray, 12));
+    }
+
+    /** {@link #mean} as black bits, a bit a pixel, made without a frame of means or of output. */
+    public static BlackMatrix meanBits(GrayU8 gray) {
+        return Binarize.localMeanBits(gray, radius(gray, 12));
+    }
+
+    /** {@link #otsu} as black bits, a bit a pixel. */
+    public static BlackMatrix otsuBits(GrayU8 gray) {
+        return Binarize.otsuBits(gray);
     }
 
     public static GrayU8 gaussian(GrayU8 gray) {

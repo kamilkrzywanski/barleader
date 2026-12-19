@@ -9,6 +9,31 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class ThresholdsTest {
+    /** The bits the ladder keeps of the mean and the Otsu threshold are the thresholded frames, pixel for pixel. */
+    @Test
+    void theBitsOfTheThresholdsAreTheThresholdedFrames() {
+        java.util.Random random = new java.util.Random(31);
+        for (int k = 0; k < 60; k++) {
+            GrayU8 gray = k == 0 ? barsUnderUnevenLight(480, 240) : new GrayU8(1 + random.nextInt(300), 1 + random.nextInt(200));
+            if (k > 0) {
+                int lo = random.nextInt(128);
+                for (int i = 0; i < gray.data.length; i++) {
+                    gray.data[i] = (byte) (lo + random.nextInt(256 - lo));
+                }
+            }
+            GrayU8 mean = Thresholds.mean(gray);
+            GrayU8 otsu = Thresholds.otsu(gray);
+            io.github.kamilkrzywanski.barleader.image.BlackMatrix meanBits = Thresholds.meanBits(gray);
+            io.github.kamilkrzywanski.barleader.image.BlackMatrix otsuBits = Thresholds.otsuBits(gray);
+            for (int y = 0; y < gray.height; y++) {
+                for (int x = 0; x < gray.width; x++) {
+                    assertEquals(mean.get(x, y) != 0, meanBits.get(x, y), "mean " + gray.width + "x" + gray.height + " at " + x + "," + y);
+                    assertEquals(otsu.get(x, y) != 0, otsuBits.get(x, y), "otsu " + gray.width + "x" + gray.height + " at " + x + "," + y);
+                }
+            }
+        }
+    }
+
     /** Dark bars on a background that brightens from left to right, as under a lamp at one side. */
     private static GrayU8 barsUnderUnevenLight(int width, int height) {
         GrayU8 gray = new GrayU8(width, height);
