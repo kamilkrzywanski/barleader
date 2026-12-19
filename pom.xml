@@ -247,6 +247,28 @@
             </build>
         </profile>
         <!--
+            mvn -q -Ppeak-heap test-compile exec:java -Dexec.args="(two dashes)least FAST_ALL_PARALLEL_QR"
+            The least -Xmx at which a read of a large synthetic frame returns what it returns with 4 GB,
+            each try in a JVM of its own; PeakHeapTest pins a limit for each scenario. A comment cannot
+            hold two dashes: the option is spelled out in the javadoc of PeakHeap.
+        -->
+        <profile>
+            <id>peak-heap</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.6.4</version>
+                        <configuration>
+                            <mainClass>io.github.kamilkrzywanski.barleader.eval.PeakHeap</mainClass>
+                            <classpathScope>test</classpathScope>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!--
             mvn -P release deploy
             Sources, javadoc and GPG signatures, uploaded to the Central Portal as a deployment
             that waits for a manual publish.

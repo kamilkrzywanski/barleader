@@ -134,6 +134,18 @@ diff target/snapshot-before.tsv target/snapshot-after.tsv
 
 Larger public sets are fetched outside the repository by `scripts/fetch-datasets.sh` (by default into `~/.cache/barleader/datasets`, checked by SHA-256): KAIST DEAL, the ZXing 3.5.4 test images and BoofCV's QR set. BarBeR needs an account and is only unpacked from a given archive (`BARBER_ZIP=<path>`). Add them to a snapshot with `--external <dir>`. The README has the resulting tables.
 
+### Memory
+
+A read holds few frames at once, and a black and white matrix as a bit a pixel. On a photo of 20 megapixels a frame of bytes is 20 MB; 0.5.0 needed up to 510 MB of heap beside the image, and 0.5.1 needs 75 to 270 MB ([#72](https://github.com/kamilkrzywanski/barleader/issues/72)). A change keeps to these rules, which Android, with heaps of 256 to 512 MB, depends on:
+
+- A matrix of black and white pixels keeps a bit a pixel, 64 a word (`BlackMatrix`, `DmGeometry.Bits`). A reader that wants booleans takes a row at a time, and the readers of formats outside the defaults take the rows unpacked only when they are asked for.
+- No frame outlives its last reader. A frame built once for two readers waits in a slot the last of them empties (`Scan.taken`), not in a local of a method that runs to the end of the read: an interpreted method keeps every local it holds, and `Scan.run`, `runWhole` and `ladder` are interpreted for most applications.
+- A filter over a window comes a row at a time (`BoxMean.rows`, `BoxMean.FloatRows`), keeping the rows its window covers and not frames of sums; where a later step needs a statistic of the whole frame, as Sauvola its largest deviation, it is taken in a pass of its own.
+- A search over the pixels keeps what it has seen as bits, and what waits in a queue that grows only as far as it needs.
+- On a frame of 8 megapixels or more an executor runs at most two pieces of a step at once (`Fanout.limited`).
+
+`PeakHeapTest` reads large synthetic frames, made in the run (`PeakHeap`): a page of print with a QR code on it, read as issue 72 read it, and a page of print with a comb of bars on it that no reader takes for a symbol, so a read runs every step of its mode. Each read runs in a JVM of its own under a pinned `-Xmx`, about a seventh above the most it needs on JDK 17, 21 and 25, where 0.5.0 fails each; a change that holds more fails it. To see what a read needs, `mvn -q -Ppeak-heap test-compile exec:java -Dexec.args="--least <scenario>"` finds the least `-Xmx`. To see what holds it, run the read with a little less and `-XX:+HeapDumpOnOutOfMemoryError`, and look in the dump for the arrays of the size of the frame and what refers to them: a field, or a local of a frame of the stack.
+
 ## Out of scope
 
 - JNI, JavaCV, native OpenCV, libdmtx, zint, or binding zxing-cpp as a C++ library.
