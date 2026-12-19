@@ -23,27 +23,30 @@ final class BlobContours {
     static List<ImagePoint[]> external(GrayU8 binary, int minPoints) {
         int width = binary.width;
         int height = binary.height;
-        boolean[] seen = new boolean[width * height];
-        int[] qx = new int[width * height];
-        int[] qy = new int[width * height];
+        // A pixel seen is a bit, and the pixels waiting are a queue that grows as the front of a blob does: a boolean
+        // and two ints a pixel of the frame took 180 MB at 20 megapixels, the peak of aggressive mode. The queue hands
+        // the pixels out in the order they came, so every blob keeps its points in the same order.
+        long[] seen = new long[(int) (((long) width * height + 63) >>> 6)];
+        int[] queue = new int[1024];
         List<ImagePoint[]> blobs = new ArrayList<>();
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int start = y * width + x;
-                if (seen[start] || binary.get(x, y) != 1) {
+                if ((seen[start >>> 6] >>> start & 1L) != 0 || binary.get(x, y) != 1) {
                     continue;
                 }
                 int head = 0;
-                int tail = 0;
-                qx[tail] = x;
-                qy[tail] = y;
-                tail++;
-                seen[start] = true;
+                int size = 0;
+                queue[0] = start;
+                size++;
+                seen[start >>> 6] |= 1L << start;
                 List<ImagePoint> edge = new ArrayList<>();
-                while (head < tail) {
-                    int cx = qx[head];
-                    int cy = qy[head];
-                    head++;
+                while (size > 0) {
+                    int at = queue[head];
+                    head = (head + 1) & (queue.length - 1);
+                    size--;
+                    int cx = at % width;
+                    int cy = at / width;
                     boolean boundary = false;
                     for (int dy = -1; dy <= 1; dy++) {
                         int ny = cy + dy;
@@ -57,11 +60,14 @@ final class BlobContours {
                                 continue;
                             }
                             int index = ny * width + nx;
-                            if (!seen[index]) {
-                                seen[index] = true;
-                                qx[tail] = nx;
-                                qy[tail] = ny;
-                                tail++;
+                            if ((seen[index >>> 6] >>> index & 1L) == 0) {
+                                seen[index >>> 6] |= 1L << index;
+                                if (size == queue.length) {
+                                    queue = grown(queue, head);
+                                    head = 0;
+                                }
+                                queue[(head + size) & (queue.length - 1)] = index;
+                                size++;
                             }
                         }
                     }
@@ -76,5 +82,13 @@ final class BlobContours {
         }
         blobs.sort(Comparator.comparingInt((ImagePoint[] points) -> points.length).reversed());
         return blobs;
+    }
+
+    /** {@code queue}, full from {@code head} round to it, in an array twice as long from index 0. */
+    private static int[] grown(int[] queue, int head) {
+        int[] out = new int[queue.length * 2];
+        System.arraycopy(queue, head, out, 0, queue.length - head);
+        System.arraycopy(queue, 0, out, queue.length - head, head);
+        return out;
     }
 }

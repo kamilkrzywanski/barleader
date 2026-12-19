@@ -129,33 +129,138 @@ public final class BoxMean {
         }
     }
 
-    /** Float box mean, same window, no intermediate rounding. */
-    public static float[] meanFloat(GrayU8 input, int radius) {
-        int width = input.width;
-        int height = input.height;
-        float[] src = new float[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                src[y * width + x] = input.get(x, y);
-            }
-        }
-        return meanFloat(src, width, height, radius);
+    /** Fills {@code out} with row {@code y} of the values a float box mean is taken of. */
+    public interface FloatSource {
+        void row(int y, float[] out);
     }
 
-    /** Float box mean of values that do not fit in a byte, such as squared samples. */
-    public static float[] meanFloat(float[] src, int width, int height, int radius) {
-        if (radius <= 0) {
-            throw new IllegalArgumentException("radius must be > 0");
+    /**
+     * The float box mean of a frame of {@code width} by {@code height} values, the window {@code radius} each way,
+     * no rounding between the passes, a row at a time from the top ({@link #next}): Sauvola takes the mean of the
+     * gray and of its squares, and two frames of floats for each, 80 MB a frame at 20 megapixels, set the peak of
+     * aggressive mode. Only the means along the rows the window down covers are kept, and each sum is taken in the
+     * order the two passes took it, so every mean is the float they gave: the rows at the top add one row more each
+     * time, the rows inside take one row off and add one, and the rows at the bottom start from their own sum and
+     * take one row off each time. A window taller than the frame sums each column afresh.
+     */
+    public static final class FloatRows {
+        private final int width;
+        private final int height;
+        private final int offset;
+        private final int length;
+        private final FloatSource source;
+        private final float[] in;
+        private final float[][] ring;
+        private final float[] totals;
+        private final float[] out;
+        private int computed;
+        private int y;
+
+        public FloatRows(int width, int height, int radius, FloatSource source) {
+            if (radius <= 0) {
+                throw new IllegalArgumentException("radius must be > 0");
+            }
+            this.width = width;
+            this.height = height;
+            this.offset = radius;
+            this.length = radius * 2 + 1;
+            this.source = source;
+            this.in = new float[width];
+            this.ring = new float[length > height ? height : length + 1][];
+            this.totals = new float[width];
+            this.out = new float[width];
         }
-        if (src.length < width * height) {
-            throw new IllegalArgumentException("buffer");
+
+        /** The means of the next row, in an array filled again by the next call. */
+        public float[] next() {
+            int row = y++;
+            if (length > height) {
+                // as direct() takes a window taller than the frame: each column summed afresh, top down
+                int y0 = Math.max(0, row - offset);
+                int y1 = Math.min(height - 1, row + offset);
+                for (int x = 0; x < width; x++) {
+                    float total = 0.0f;
+                    for (int at = y0; at <= y1; at++) {
+                        total += across(at)[x];
+                    }
+                    out[x] = total / (y1 - y0 + 1);
+                }
+                return out;
+            }
+            int bottom = height - length + 1;
+            if (row < offset) {
+                int count = length - offset + row;
+                if (row == 0) {
+                    System.arraycopy(across(0), 0, totals, 0, width);
+                    for (int at = 1; at < count; at++) {
+                        add(across(at));
+                    }
+                } else {
+                    add(across(count - 1));
+                }
+                divide(count);
+            } else if (row <= height - 1 - offset) {
+                int k = row - offset;
+                if (k == 0) {
+                    System.arraycopy(across(0), 0, totals, 0, width);
+                    for (int at = 1; at < length; at++) {
+                        add(across(at));
+                    }
+                } else {
+                    float[] leaving = across(k - 1);
+                    float[] entering = across(k - 1 + length);
+                    for (int x = 0; x < width; x++) {
+                        float total = totals[x] - leaving[x];
+                        total += entering[x];
+                        totals[x] = total;
+                    }
+                }
+                divide(length);
+            } else {
+                int start = row - offset;
+                if (start == bottom) {
+                    System.arraycopy(across(start), 0, totals, 0, width);
+                    for (int at = start + 1; at < height; at++) {
+                        add(across(at));
+                    }
+                } else {
+                    float[] leaving = across(start - 1);
+                    for (int x = 0; x < width; x++) {
+                        totals[x] -= leaving[x];
+                    }
+                }
+                divide(height - start);
+            }
+            return out;
         }
-        int length = radius * 2 + 1;
-        float[] horizontal = new float[width * height];
-        horizontal(src, horizontal, width, height, radius, length);
-        float[] vertical = new float[width * height];
-        vertical(horizontal, vertical, width, height, radius, length);
-        return vertical;
+
+        private void add(float[] row) {
+            for (int x = 0; x < width; x++) {
+                totals[x] += row[x];
+            }
+        }
+
+        private void divide(int count) {
+            float divisor = count;
+            for (int x = 0; x < width; x++) {
+                out[x] = totals[x] / divisor;
+            }
+        }
+
+        /** The means along row {@code at}, computed when first asked for and kept while the window may need them. */
+        private float[] across(int at) {
+            while (computed <= at) {
+                float[] row = ring[computed % ring.length];
+                if (row == null) {
+                    row = new float[width];
+                    ring[computed % ring.length] = row;
+                }
+                source.row(computed, in);
+                horizontal(in, row, width, 1, offset, length);
+                computed++;
+            }
+            return ring[at % ring.length];
+        }
     }
 
     /**
@@ -228,79 +333,6 @@ public final class BoxMean {
                 total += input[indexIn];
                 indexIn++;
                 output[indexOut++] = total / length;
-            }
-        }
-    }
-
-    private static void vertical(float[] input, float[] output, int width, int height, int offset, int length) {
-        if (length > height) {
-            direct(input, output, width, height, offset, false);
-            return;
-        }
-        float[] totals = new float[width];
-        for (int count = length - offset; count < length; count++) {
-            if (count == length - offset) {
-                System.arraycopy(input, 0, totals, 0, width);
-                for (int y = 1; y < count; y++) {
-                    int row = y * width;
-                    for (int x = 0; x < width; x++) {
-                        totals[x] += input[row + x];
-                    }
-                }
-            } else {
-                int row = (count - 1) * width;
-                for (int x = 0; x < width; x++) {
-                    totals[x] += input[row + x];
-                }
-            }
-            int outRow = (count - (length - offset)) * width;
-            for (int x = 0; x < width; x++) {
-                output[outRow + x] = totals[x] / count;
-            }
-        }
-        for (int yStart = height - length + 1; yStart < height - offset; yStart++) {
-            if (yStart == height - length + 1) {
-                int row = yStart * width;
-                System.arraycopy(input, row, totals, 0, width);
-                for (int y = yStart + 1; y < height; y++) {
-                    int src = y * width;
-                    for (int x = 0; x < width; x++) {
-                        totals[x] += input[src + x];
-                    }
-                }
-            } else {
-                int row = (yStart - 1) * width;
-                for (int x = 0; x < width; x++) {
-                    totals[x] -= input[row + x];
-                }
-            }
-            int count = height - yStart;
-            int outRow = (yStart + offset) * width;
-            for (int x = 0; x < width; x++) {
-                output[outRow + x] = totals[x] / count;
-            }
-        }
-        float divisor = length;
-        int step = length * width;
-        System.arraycopy(input, 0, totals, 0, width);
-        for (int y = 1; y < length; y++) {
-            int row = y * width;
-            for (int x = 0; x < width; x++) {
-                totals[x] += input[row + x];
-            }
-        }
-        int out = offset * width;
-        for (int x = 0; x < width; x++) {
-            output[out + x] = totals[x] / divisor;
-        }
-        for (int y = 0; y < height - length; y++) {
-            int src = y * width;
-            out = (offset + y + 1) * width;
-            for (int x = 0; x < width; x++) {
-                float total = totals[x] - input[src + x];
-                total += input[src + x + step];
-                output[out + x] = total / divisor;
-                totals[x] = total;
             }
         }
     }

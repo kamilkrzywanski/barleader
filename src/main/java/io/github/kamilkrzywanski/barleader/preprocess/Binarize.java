@@ -361,30 +361,53 @@ final class Binarize {
         }
     }
 
+    /**
+     * The Sauvola threshold. Its deviations are measured against the largest of the frame, which is known only
+     * once every mean is, so the means of the gray and of its squares come a row at a time twice
+     * ({@link BoxMean.FloatRows}): once for that largest deviation and once for the threshold. Kept for the second
+     * look, they took four frames of floats, 320 MB at 20 megapixels, and set the peak of aggressive mode.
+     */
     static GrayU8 sauvola(GrayU8 gray, int window) {
         int radius = window / 2;
-        float[] mean = BoxMean.meanFloat(gray, radius);
-        float[] squares = meanOfSquares(gray, radius);
         float maxStdev = 0.0f;
-        float[] stdev = new float[mean.length];
-        for (int i = 0; i < mean.length; i++) {
-            float variance = squares[i] - mean[i] * mean[i];
-            float deviation = (float) Math.sqrt(variance);
-            stdev[i] = deviation;
-            if (deviation > maxStdev) {
-                maxStdev = deviation;
+        BoxMean.FloatRows means = means(gray, radius, false);
+        BoxMean.FloatRows squares = means(gray, radius, true);
+        for (int y = 0; y < gray.height; y++) {
+            float[] mean = means.next();
+            float[] square = squares.next();
+            for (int x = 0; x < gray.width; x++) {
+                float variance = square[x] - mean[x] * mean[x];
+                float deviation = (float) Math.sqrt(variance);
+                if (deviation > maxStdev) {
+                    maxStdev = deviation;
+                }
             }
         }
         GrayU8 binary = new GrayU8(gray.width, gray.height);
-        int i = 0;
+        means = means(gray, radius, false);
+        squares = means(gray, radius, true);
         for (int y = 0; y < gray.height; y++) {
-            for (int x = 0; x < gray.width; x++, i++) {
-                float ratio = maxStdev == 0.0f ? 0.0f : stdev[i] / maxStdev;
-                float threshold = mean[i] * (1.0f + SAUVOLA_K * (ratio - 1.0f));
+            float[] mean = means.next();
+            float[] square = squares.next();
+            for (int x = 0; x < gray.width; x++) {
+                float variance = square[x] - mean[x] * mean[x];
+                float deviation = (float) Math.sqrt(variance);
+                float ratio = maxStdev == 0.0f ? 0.0f : deviation / maxStdev;
+                float threshold = mean[x] * (1.0f + SAUVOLA_K * (ratio - 1.0f));
                 binary.set(x, y, gray.get(x, y) <= threshold ? 1 : 0);
             }
         }
         return binary;
+    }
+
+    /** The float box means of the gray, or of its squares, a row at a time. */
+    private static BoxMean.FloatRows means(GrayU8 gray, int radius, boolean squared) {
+        return new BoxMean.FloatRows(gray.width, gray.height, radius, (y, out) -> {
+            for (int x = 0; x < gray.width; x++) {
+                float value = gray.get(x, y);
+                out[x] = squared ? value * value : value;
+            }
+        });
     }
 
     static GrayU8 erode8(GrayU8 binary) {
@@ -490,19 +513,6 @@ final class Binarize {
             out.set(rightX, y, right < 2 ? 0 : binary.get(rightX, y));
         }
         return out;
-    }
-
-    private static float[] meanOfSquares(GrayU8 gray, int radius) {
-        int width = gray.width;
-        int height = gray.height;
-        float[] src = new float[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                float value = gray.get(x, y);
-                src[y * width + x] = value * value;
-            }
-        }
-        return BoxMean.meanFloat(src, width, height, radius);
     }
 
     /** For each mean, the largest gray at most {@link #MEAN_SCALE} times it, or -1. */
