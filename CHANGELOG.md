@@ -11,7 +11,7 @@ The release workflow takes the section of the tagged version as the notes of its
   - The thresholds the ladder keeps for their turned copies are bits too, and each frame built for a turned copy is let go once read; on a frame of 8 megapixels or more the stretched frame and the illumination are made again for their turned copies instead of kept.
   - The box mean, and the float one of Sauvola, come a row at a time without frames of their own, and the blob search of aggressive mode keeps a bit a pixel seen and a queue as long as the front of a blob.
 
-  Every read is the same, on our 9,643 snapshot images in fast and aggressive mode, with and without `findAll`, and on the Tapirscan set. Paired runs on the same efficiency cores take 4% less CPU time in fast mode, 9% less with `findAll`, 3% less in aggressive mode and 6% less with `findAll`, the most on frames of 2 megapixels and more.
+  `PeakHeapTest` reads large synthetic frames in a JVM of its own each under a pinned `-Xmx`, about a seventh above what they need, which 0.5.0 fails in each case, and docs/ARCHITECTURE.md gives the rules a change keeps to. Every read is the same, on our 9,643 snapshot images in fast and aggressive mode, with and without `findAll`, and on the Tapirscan set. Paired runs on the same efficiency cores take 4% less CPU time in fast mode, 9% less with `findAll`, 3% less in aggressive mode and 6% less with `findAll`, the most on frames of 2 megapixels and more.
 
 ## 0.5.0
 
