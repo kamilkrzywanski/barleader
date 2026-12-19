@@ -184,8 +184,10 @@ class DataMatrixSameGridsTest {
             s.append(Double.doubleToRawLongBits(corner.x)).append(',').append(Double.doubleToRawLongBits(corner.y)).append(' ');
         }
         s.append(grid.bits().width).append('x').append(grid.bits().height).append(' ');
-        for (boolean module : grid.bits().data) {
-            s.append(module ? '1' : '0');
+        for (int y = 0; y < grid.bits().height; y++) {
+            for (int x = 0; x < grid.bits().width; x++) {
+                s.append(grid.bits().get(x, y) ? '1' : '0');
+            }
         }
         return s.toString();
     }

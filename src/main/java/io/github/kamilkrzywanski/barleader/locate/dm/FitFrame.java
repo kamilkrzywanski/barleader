@@ -50,9 +50,11 @@ final class FitFrame {
         for (int y = 0; y < gray.height; y++) {
             int at = gray.startIndex + y * gray.stride;
             int from = mean.startIndex + y * mean.stride;
-            int to = y * gray.width;
+            int to = y * bits.stride;
             for (int x = 0; x < gray.width; x++) {
-                bits.data[to + x] = (gray.data[at + x] & 255) < (mean.data[from + x] & 255) - 1;
+                if ((gray.data[at + x] & 255) < (mean.data[from + x] & 255) - 1) {
+                    bits.words[to + (x >>> 6)] |= 1L << x;
+                }
             }
         }
         return bits;

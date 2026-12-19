@@ -183,7 +183,11 @@ public final class DataMatrixDetector {
         Bits[] stages = new Bits[turns + 1];
         stages[0] = new Bits(width, height);
         for (int y = 0; y < height; y++) {
-            System.arraycopy(image.data, (top + y) * image.width + left, stages[0].data, y * width, width);
+            for (int x = 0; x < width; x++) {
+                if (image.get(left + x, top + y)) {
+                    stages[0].set(x, y);
+                }
+            }
         }
         for (int i = 0; i < turns; i++) {
             stages[i + 1] = turnedClockwise(stages[i]);
@@ -208,7 +212,9 @@ public final class DataMatrixDetector {
         Bits turned = new Bits(bits.height, bits.width);
         for (int y = 0; y < turned.height; y++) {
             for (int x = 0; x < turned.width; x++) {
-                turned.data[y * turned.width + x] = bits.data[(bits.height - 1 - x) * bits.width + y];
+                if (bits.get(y, bits.height - 1 - x)) {
+                    turned.set(x, y);
+                }
             }
         }
         return turned;
@@ -305,8 +311,8 @@ public final class DataMatrixDetector {
     }
 
     private static void detectNew(Bits image, boolean tryHarder, boolean tryRotate, List<Grid> out) {
-        // zxing-cpp clears the history for every direction. Each entry carries the number of the
-        // direction that wrote it instead, so an entry of an earlier direction reads as unvisited.
+        // zxing-cpp clears the history for every direction. The history clears what the earlier
+        // direction wrote when a tracer of the next one first asks, so it reads as unvisited.
         History history = tryHarder ? History.take(image.width * image.height) : null;
         try {
             detectNew(image, tryHarder, tryRotate, out, history);
@@ -421,49 +427,60 @@ public final class DataMatrixDetector {
      * instead of zeroing a new array of the frame's size on every call; a larger frame gets a new
      * array as before. The garbage collector may take the kept one back when memory runs short.
      */
+    /**
+     * The state each pixel was left in by a tracer of the direction running now, two bits a pixel: the
+     * entries an earlier direction wrote are cleared when the next one first asks. A byte a pixel, with
+     * the number of the direction in it, took 20 MB at 20 megapixels; this takes 5. Kept for the next
+     * call on the same thread, softly, with the entries written back to 0.
+     */
     private static final class History {
-        private static final int KEPT = 16_000_000;
         private static final ThreadLocal<java.lang.ref.SoftReference<History>> OWN = new ThreadLocal<>();
 
-        final byte[] stamps;
-        private final boolean kept;
+        private final byte[] states;
         private int[] written = new int[1024];
         private int count;
+        private int direction;
 
-        private History(int size, boolean kept) {
-            stamps = new byte[size];
-            this.kept = kept;
+        private History(int size) {
+            states = new byte[(size + 3) / 4];
         }
 
         static History take(int size) {
-            if (size > KEPT) {
-                return new History(size, false);
-            }
             java.lang.ref.SoftReference<History> ref = OWN.get();
             History history = ref == null ? null : ref.get();
-            if (history == null || history.stamps.length < size) {
-                history = new History(Math.max(size, 1 << 20), true);
+            if (history == null || history.states.length < (size + 3) / 4) {
+                history = new History(Math.max(size, 1 << 20));
                 OWN.set(new java.lang.ref.SoftReference<>(history));
             }
             return history;
         }
 
-        void write(int index, byte stamp) {
-            stamps[index] = stamp;
-            if (kept) {
-                if (count == written.length) {
-                    written = java.util.Arrays.copyOf(written, count * 2);
-                }
-                written[count++] = index;
+        /** The state a tracer of {@code direction} left pixel {@code index} in, 0 for none. */
+        int seen(int index, int direction) {
+            if (direction != this.direction) {
+                release();
+                this.direction = direction;
             }
+            return states[index >> 2] >> ((index & 3) << 1) & 3;
         }
 
-        /** Every entry this call wrote back to 0, for the next call on this thread. */
+        /** Leaves pixel {@code index} in {@code state}, for the direction of the last {@link #seen}. */
+        void write(int index, int state) {
+            int shift = (index & 3) << 1;
+            states[index >> 2] = (byte) (states[index >> 2] & ~(3 << shift) | state << shift);
+            if (count == written.length) {
+                written = java.util.Arrays.copyOf(written, count * 2);
+            }
+            written[count++] = index;
+        }
+
+        /** Every entry written back to 0, for the next direction or the next call on this thread. */
         void release() {
             for (int i = 0; i < count; i++) {
-                stamps[written[i]] = 0;
+                states[written[i] >> 2] = 0;
             }
             count = 0;
+            direction = 0;
         }
     }
 
@@ -1214,12 +1231,11 @@ public final class DataMatrixDetector {
                                             }
                                             visits[index >> 2] = (byte) (visits[index >> 2] & ~(3 << shift) | state << shift);
                                         } else {
-                                            int stamp = history.stamps[index] & 0xFF;
-                                            int seen = (stamp >>> 2) == direction ? stamp & 3 : 0;
+                                            int seen = history.seen(index, direction);
                                             if (seen == state) {
                                                 return Step.CLOSED;
                                             }
-                                            history.write(index, (byte) (direction << 2 | state));
+                                            history.write(index, state);
                                         }
                                     }
                                 }
@@ -1273,11 +1289,13 @@ public final class DataMatrixDetector {
             int steps = 0;
             if (inside) {
                 // From inside, x + steps * dx and y + steps * dy stay in the image for every step up to
-                // stepsToBorder, so the pixel is the array entry one step of dx + dy * width further on.
-                // A walk that ended past the border left stepsToBorder below 0 and reads nothing.
-                boolean[] data = image.data;
-                int stride = dx + dy * image.width;
-                int index = y * image.width + x;
+                // stepsToBorder, so the words are read directly. A walk that ended past the border left
+                // stepsToBorder below 0 and reads nothing.
+                long[] words = image.words;
+                int stride = image.stride;
+                long origin = originBlack ? 1L : 0L;
+                int px = x;
+                int py = y;
                 while (true) {
                     if (++steps > maxSteps) {
                         if (maxSteps != stepsToBorder) {
@@ -1285,8 +1303,9 @@ public final class DataMatrixDetector {
                         }
                         break;
                     }
-                    index += stride;
-                    if (data[index] != originBlack) {
+                    px += dx;
+                    py += dy;
+                    if ((words[py * stride + (px >>> 6)] >>> px & 1L) != origin) {
                         break;
                     }
                 }

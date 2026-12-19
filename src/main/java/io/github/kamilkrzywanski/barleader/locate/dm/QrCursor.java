@@ -65,19 +65,28 @@ final class QrCursor {
         if (black) {
             runs[count++] = 0;
         }
-        int length = 1;
-        for (int x = 1; x < width; x++) {
-            boolean next = image.get(x, y);
-            if (next != black) {
-                runs[count++] = length;
-                length = 1;
-                black = next;
-            } else {
-                length++;
+        // Each run is found a word at a time: the next pixel of the other colour is the lowest set bit of
+        // the word, inverted for a white run, past the start.
+        long[] words = image.words;
+        int base = y * image.stride;
+        int x = 0;
+        while (x < width) {
+            int end = x + 1;
+            while (end < width) {
+                long word = words[base + (end >>> 6)];
+                long change = (black ? ~word : word) >>> end;
+                if (change != 0) {
+                    end += Long.numberOfTrailingZeros(change);
+                    break;
+                }
+                end = (end | 63) + 1;
             }
+            end = Math.min(end, width);
+            runs[count++] = end - x;
+            x = end;
+            black = !black;
         }
-        runs[count++] = length;
-        if (black) {
+        if (!black) {
             runs[count++] = 0;
         }
         return count;
