@@ -13,6 +13,10 @@ The release workflow takes the section of the tagged version as the notes of its
 
   `PeakHeapTest` reads large synthetic frames in a JVM of its own each under a pinned `-Xmx`, about a seventh above what they need, which 0.5.0 fails in each case, and docs/ARCHITECTURE.md gives the rules a change keeps to. Every read is the same, on our 9,643 snapshot images in fast and aggressive mode, with and without `findAll`, and on the Tapirscan set. Paired runs on the same efficiency cores take 4% less CPU time in fast mode, 9% less with `findAll`, 3% less in aggressive mode and 6% less with `findAll`, the most on frames of 2 megapixels and more.
 
+### Speed
+
+- On top of the changes above a read allocates about half the bytes, and takes 2 to 5% less CPU time. The points of the Data Matrix regression lines are kept in a pool, its trace steps, starts and turns in place and notes each byte of its history once, and the PDF417 guard search takes one line, its reverse and their runs through all its rows and columns. Read warm over 398 images of our sets, a read allocates 33 MB in fast mode instead of 58, 104 with `findAll` instead of 223, 58 in aggressive mode instead of 112 and 143 with `findAll` instead of 334; the least heap a read needs beside its image stays as above. Every read is the same, on our 9,643 snapshot images in fast and aggressive mode, with and without `findAll`, and on the Tapirscan set. Paired runs on the same efficiency cores, over a quarter of the images in fast mode and an eighth in aggressive mode, take 2% less CPU time in fast mode, 4% less with `findAll`, 3% less in aggressive mode and 5% less with `findAll`.
+
 ## 0.5.0
 
 ### In short
