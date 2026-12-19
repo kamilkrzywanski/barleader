@@ -6,7 +6,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.decode;
 
+
 import io.github.kamilkrzywanski.barleader.decode.OneDRow.View;
+import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -70,11 +72,11 @@ final class Pdf417Detector {
 
     /** Located symbols, or null when the image has none. {@code rotation} is 0, 90, 180, or 270. */
     static final class Result {
-        final boolean[][] bits;
+        final BlackMatrix bits;
         final int rotation;
         final List<Symbol> symbols;
 
-        Result(boolean[][] bits, int rotation, List<Symbol> symbols) {
+        Result(BlackMatrix bits, int rotation, List<Symbol> symbols) {
             this.bits = bits;
             this.rotation = rotation;
             this.symbols = symbols;
@@ -82,7 +84,11 @@ final class Pdf417Detector {
     }
 
     static Result detect(boolean[][] image, boolean multiple, boolean tryRotate) {
-        if (!rectangular(image)) {
+        return detect(BlackMatrix.of(image), multiple, tryRotate);
+    }
+
+    static Result detect(BlackMatrix image, boolean multiple, boolean tryRotate) {
+        if (image == null) {
             return null;
         }
         Result found = detect(image, multiple, tryRotate, false);
@@ -90,16 +96,16 @@ final class Pdf417Detector {
     }
 
     /** One pass over the orientations: from start patterns, or with {@code stopOnly} from stop patterns alone. */
-    private static Result detect(boolean[][] bits, boolean multiple, boolean tryRotate, boolean stopOnly) {
+    private static Result detect(BlackMatrix bits, boolean multiple, boolean tryRotate, boolean stopOnly) {
         for (int rotate90 = 0; rotate90 <= (tryRotate ? 1 : 0); rotate90++) {
             if (!hasGuard(bits, rotate90 == 1, stopOnly)) {
                 continue;
             }
-            boolean[][] oriented = rotate90 == 0 ? bits : rotate90(bits);
+            BlackMatrix oriented = rotate90 == 0 ? bits : bits.turnedLeft();
             int rotation = 90 * rotate90;
             List<Symbol> symbols = detectBarcode(oriented, multiple, stopOnly);
             if (symbols.isEmpty()) {
-                oriented = rotate180(oriented);
+                oriented = oriented.turnedAround();
                 symbols = detectBarcode(oriented, multiple, stopOnly);
                 rotation += 180;
             }
@@ -110,33 +116,32 @@ final class Pdf417Detector {
         return null;
     }
 
-    private static boolean rectangular(boolean[][] image) {
-        if (image == null || image.length == 0 || image[0] == null || image[0].length == 0) {
-            return false;
-        }
-        int width = image[0].length;
-        for (boolean[] row : image) {
-            if (row == null || row.length != width) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /**
      * Where {@link #detect} would find a start or a stop pattern to begin from on {@code image}: on
      * every {@link #ROW_STEP}th row and column, read both ways, the first pixel of the first start
      * and of the first stop pattern, as x and y.
      */
     static List<int[]> guards(boolean[][] image) {
+        return guards(BlackMatrix.of(image));
+    }
+
+    static List<int[]> guards(BlackMatrix image) {
         List<int[]> found = new ArrayList<>();
-        if (!rectangular(image)) {
+        if (image == null) {
             return found;
         }
+        boolean[] line = new boolean[image.width()];
         for (boolean rotate90 : new boolean[]{false, true}) {
-            int end = rotate90 ? image[0].length : image.length;
+            int end = rotate90 ? image.width() : image.height();
             for (int row = ROW_STEP; row < end; row += ROW_STEP) {
-                boolean[] line = rotate90 ? column(image, row) : image[row];
+                if (rotate90) {
+                    line = image.column(row);
+                } else {
+                    if (line.length != image.width()) {
+                        line = new boolean[image.width()];
+                    }
+                    image.copyRow(row, line, 0);
+                }
                 for (boolean reversed : new boolean[]{false, true}) {
                     int[] runs = OneDRow.runs(reversed ? reverse(line) : line);
                     for (boolean stop : new boolean[]{false, true}) {
@@ -164,10 +169,14 @@ final class Pdf417Detector {
      * {@code HasStartPattern}, or with {@code stop} the same test for a stop pattern followed by
      * its quiet zone. Both directions of the row are tried, so column order does not matter.
      */
-    private static boolean hasGuard(boolean[][] image, boolean rotate90, boolean stop) {
-        int end = rotate90 ? image[0].length : image.length;
-        for (int row = ROW_STEP; row < end; row += ROW_STEP) {
-            boolean[] line = rotate90 ? column(image, row) : image[row];
+    private static boolean hasGuard(BlackMatrix image, boolean rotate90, boolean stop) {
+        int end = rotate90 ? image.width() : image.height();
+        boolean[] row = rotate90 ? null : new boolean[image.width()];
+        for (int at = ROW_STEP; at < end; at += ROW_STEP) {
+            boolean[] line = rotate90 ? image.column(at) : row;
+            if (!rotate90) {
+                image.copyRow(at, row, 0);
+            }
             if (guard(line, stop) || guard(reverse(line), stop)) {
                 return true;
             }
@@ -180,20 +189,12 @@ final class Pdf417Detector {
                 stop ? STOP_REVERSED : START_PATTERN, stop ? STOP_SUM : START_SUM, 2) != null;
     }
 
-    private static boolean[] column(boolean[][] image, int x) {
-        boolean[] line = new boolean[image.length];
-        for (int y = 0; y < image.length; y++) {
-            line[y] = image[y][x];
-        }
-        return line;
-    }
-
-    private static List<Symbol> detectBarcode(boolean[][] image, boolean multiple, boolean stopOnly) {
+    private static List<Symbol> detectBarcode(BlackMatrix image, boolean multiple, boolean stopOnly) {
         int row = 0;
         int column = 0;
         boolean foundInRow = false;
         List<Symbol> symbols = new ArrayList<>();
-        while (row < image.length) {
+        while (row < image.height()) {
             Point[] vertices = findVertices(image, row, column, stopOnly);
             if (vertices[0] == null && vertices[3] == null) {
                 if (!foundInRow) {
@@ -228,16 +229,16 @@ final class Pdf417Detector {
         return symbols;
     }
 
-    private static Point[] findVertices(boolean[][] image, int startRow, int startColumn, boolean stopOnly) {
+    private static Point[] findVertices(BlackMatrix image, int startRow, int startColumn, boolean stopOnly) {
         Point[] result = new Point[8];
         if (stopOnly) {
-            copy(result, findRows(image, image.length, image[0].length, startRow, startColumn, STOP_PATTERN), STOP_INDEXES);
+            copy(result, findRows(image, image.height(), image.width(), startRow, startColumn, STOP_PATTERN), STOP_INDEXES);
             return result;
         }
-        Point[] rows = findRows(image, image.length, image[0].length, startRow, startColumn, START_PATTERN);
+        Point[] rows = findRows(image, image.height(), image.width(), startRow, startColumn, START_PATTERN);
         copy(result, rows, START_INDEXES);
         if (result[4] != null) {
-            copy(result, findRows(image, image.length, image[0].length, result[4].y, result[4].x, STOP_PATTERN),
+            copy(result, findRows(image, image.height(), image.width(), result[4].y, result[4].x, STOP_PATTERN),
                     STOP_INDEXES);
         }
         return result;
@@ -249,7 +250,7 @@ final class Pdf417Detector {
         }
     }
 
-    private static Point[] findRows(boolean[][] image, int height, int width, int startRow, int startColumn, int[] pattern) {
+    private static Point[] findRows(BlackMatrix image, int height, int width, int startRow, int startColumn, int[] pattern) {
         Point[] result = new Point[4];
         boolean found = false;
         int minStartRow = startRow;
@@ -301,19 +302,19 @@ final class Pdf417Detector {
      * {@code FindGuardPattern}. {@code span} receives the start and end columns.
      * The pattern is matched from a black run, which is what every caller asks for.
      */
-    private static boolean findGuard(boolean[][] image, int column, int row, int width, int[] pattern, int[] counters,
+    private static boolean findGuard(BlackMatrix image, int column, int row, int width, int[] pattern, int[] counters,
             int[] span) {
         Arrays.fill(counters, 0);
         int patternLength = pattern.length;
         boolean white = false;
         int patternStart = column;
         int drift = 0;
-        while (patternStart > 0 && image[row][patternStart] && drift++ < MAX_PIXEL_DRIFT) {
+        while (patternStart > 0 && image.get(patternStart, row) && drift++ < MAX_PIXEL_DRIFT) {
             patternStart--;
         }
         int counterPosition = 0;
         for (int x = patternStart; x < width; x++) {
-            boolean pixel = image[row][x];
+            boolean pixel = image.get(x, row);
             if (pixel != white) {
                 counters[counterPosition]++;
             } else {
@@ -369,31 +370,7 @@ final class Pdf417Detector {
     }
 
     /** {@code BitMatrix::rotate90}: {@code (x, y)} moves to {@code (y, width - x - 1)}. */
-    private static boolean[][] rotate90(boolean[][] image) {
-        int height = image.length;
-        int width = image[0].length;
-        boolean[][] turned = new boolean[width][height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                turned[width - 1 - x][y] = image[y][x];
-            }
-        }
-        return turned;
-    }
-
     /** {@code BitMatrix::rotate180}. */
-    private static boolean[][] rotate180(boolean[][] image) {
-        int height = image.length;
-        int width = image[0].length;
-        boolean[][] turned = new boolean[height][width];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                turned[height - 1 - y][width - 1 - x] = image[y][x];
-            }
-        }
-        return turned;
-    }
-
     private static boolean[] reverse(boolean[] row) {
         boolean[] out = new boolean[row.length];
         for (int i = 0; i < row.length; i++) {

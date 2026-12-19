@@ -16,7 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class Pdf417DetectorTest {
@@ -26,7 +25,14 @@ class Pdf417DetectorTest {
         Pdf417Detector.Result result = Pdf417Detector.detect(image, false, true);
         assertNotNull(result);
         assertEquals(0, result.rotation);
-        assertSame(image, result.bits);
+        // Upright, the detector reads the image as it is.
+        assertEquals(image.length, result.bits.height());
+        assertEquals(image[0].length, result.bits.width());
+        for (int y = 0; y < image.length; y++) {
+            for (int x = 0; x < image[0].length; x++) {
+                assertEquals(image[y][x], result.bits.get(x, y), x + "," + y);
+            }
+        }
         assertEquals(1, result.symbols.size());
         Pdf417Detector.Point[] points = result.symbols.get(0).points;
         for (Pdf417Detector.Point point : points) {
@@ -56,7 +62,7 @@ class Pdf417DetectorTest {
 
     @Test
     void rejectsABlankAndANull() {
-        assertNull(Pdf417Detector.detect(null, false, true));
+        assertNull(Pdf417Detector.detect((boolean[][]) null, false, true));
         assertNull(Pdf417Detector.detect(new boolean[40][40], false, true));
         assertNull(Pdf417Detector.detect(new boolean[0][], false, true));
     }
@@ -103,7 +109,7 @@ class Pdf417DetectorTest {
 
     @Test
     void findsNoGuardOnABlankOrARaggedImage() {
-        assertTrue(Pdf417Detector.guards(null).isEmpty());
+        assertTrue(Pdf417Detector.guards((boolean[][]) null).isEmpty());
         assertTrue(Pdf417Detector.guards(new boolean[40][40]).isEmpty());
         assertTrue(Pdf417Detector.guards(new boolean[][]{new boolean[4], new boolean[5]}).isEmpty());
     }

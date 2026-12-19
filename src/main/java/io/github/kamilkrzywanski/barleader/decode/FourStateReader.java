@@ -83,7 +83,7 @@ public final class FourStateReader {
         if (matrix == null || !royalMail && !japanPost) {
             return found;
         }
-        boolean[][] rows = matrix.rows();
+        boolean[][] rows = matrix.toRows();
         int height = matrix.height();
         int step = Math.max(1, height / 512);
         // Rows a symbol already read covers, so its other rows are not followed again.

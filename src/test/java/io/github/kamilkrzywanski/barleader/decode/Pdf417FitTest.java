@@ -47,7 +47,7 @@ class Pdf417FitTest {
         for (double ink : new double[]{-0.3, 0.25, 0.3}) {
             for (int degrees : new int[]{0, 93, 180}) {
                 Photo photo = new Photo(code(3, false), 4, degrees, ink, 0).blur(0.5);
-                byWidths += Pdf417ScanningDecoder.read(BinaryBitmap.hybrid(new GrayLuminanceSource(photo.image)).getBlackMatrix().rows(), true).size();
+                byWidths += Pdf417ScanningDecoder.read(BinaryBitmap.hybrid(new GrayLuminanceSource(photo.image)).getBlackMatrix(), true).size();
                 assertRead(photo, "ink " + ink + " at " + degrees + "°");
             }
         }
