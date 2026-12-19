@@ -464,20 +464,27 @@ public final class DataMatrixDetector {
             return states[index >> 2] >> ((index & 3) << 1) & 3;
         }
 
-        /** Leaves pixel {@code index} in {@code state}, for the direction of the last {@link #seen}. */
+        /**
+         * Leaves pixel {@code index} in {@code state}, for the direction of the last {@link #seen}. A byte is noted for
+         * clearing the first time it is written, not at each write: a tracer passes the same pixels again and again.
+         */
         void write(int index, int state) {
+            int at = index >> 2;
             int shift = (index & 3) << 1;
-            states[index >> 2] = (byte) (states[index >> 2] & ~(3 << shift) | state << shift);
-            if (count == written.length) {
-                written = java.util.Arrays.copyOf(written, count * 2);
+            byte old = states[at];
+            if (old == 0) {
+                if (count == written.length) {
+                    written = java.util.Arrays.copyOf(written, count * 2);
+                }
+                written[count++] = at;
             }
-            written[count++] = index;
+            states[at] = (byte) (old & ~(3 << shift) | state << shift);
         }
 
         /** Every entry written back to 0, for the next direction or the next call on this thread. */
         void release() {
             for (int i = 0; i < count; i++) {
-                states[written[i] >> 2] = 0;
+                states[written[i]] = 0;
             }
             count = 0;
             direction = 0;
@@ -1025,8 +1032,13 @@ public final class DataMatrixDetector {
             d = P.bresenham(direction);
         }
 
+        /**
+         * Moves {@code scale} steps of the direction, in place, not with two new points a step. No one else holds
+         * {@code p}: a line, a corner and a copy of the tracer each take a copy of it.
+         */
         void step(double scale) {
-            p = P.add(p, P.mul(d, scale));
+            p.x = p.x + d.x * scale;
+            p.y = p.y + d.y * scale;
         }
 
         P front() {
