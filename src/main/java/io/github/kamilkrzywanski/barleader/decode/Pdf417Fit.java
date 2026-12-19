@@ -68,7 +68,7 @@ public final class Pdf417Fit {
      * whose ink spread, which takes as long as the search.
      */
     public static List<Found> read(GrayU8 gray, BlackMatrix black, List<List<ImagePoint>> read, boolean thorough) {
-        List<Found> found = read(gray, tracks(black.rows()), read);
+        List<Found> found = read(gray, tracks(black), read);
         return found.isEmpty() && thorough ? read(gray, tracks(sharper(gray, black)), read) : found;
     }
 
@@ -77,18 +77,20 @@ public final class Pdf417Fit {
     private static final int EDGE = 8;
 
     /** {@code black}, but beside an edge the pixels darker than the mean of those around them. */
-    private static boolean[][] sharper(GrayU8 gray, BlackMatrix black) {
+    private static BlackMatrix sharper(GrayU8 gray, BlackMatrix black) {
         GrayU8 mean = new GrayU8(gray.width, gray.height);
         BoxMean.mean(gray, mean, MEAN);
-        boolean[][] dark = new boolean[gray.height][gray.width];
+        BlackMatrix dark = BlackMatrix.blank(gray.width, gray.height);
+        boolean[] row = new boolean[gray.width];
         for (int y = 0; y < gray.height; y++) {
-            black.copyRow(y, dark[y], 0);
+            black.copyRow(y, row, 0);
             for (int x = 0; x < gray.width; x++) {
                 int off = gray.get(x, y) - mean.get(x, y);
                 if (off < -EDGE || off > EDGE) {
-                    dark[y][x] = off < 0;
+                    row[x] = off < 0;
                 }
             }
+            dark.setRow(y, row);
         }
         return dark;
     }
@@ -156,16 +158,20 @@ public final class Pdf417Fit {
     }
 
     /** The start patterns of {@code black}, read along its rows and its columns and both ways, the longest first. */
-    private static List<Track> tracks(boolean[][] black) {
+    private static List<Track> tracks(BlackMatrix black) {
         List<Track> done = new ArrayList<>();
+        boolean[] row = new boolean[black.width()];
         for (boolean columns : new boolean[]{false, true}) {
-            int lines = columns ? black[0].length : black.length;
-            int length = columns ? black.length : black[0].length;
+            int lines = columns ? black.width() : black.height();
+            int length = columns ? black.height() : black.width();
             boolean[][] across = columns ? columns(black) : null;
             int[] edges = new int[length + 2];
             List<Track> open = new ArrayList<>();
             for (int at = STEP / 2; at < lines; at += STEP) {
-                int count = edges(columns ? across[at / STEP] : black[at], edges);
+                if (!columns) {
+                    black.copyRow(at, row, 0);
+                }
+                int count = edges(columns ? across[at / STEP] : row, edges);
                 for (int way = 0; way < 2; way++) {
                     // edges[i] to edges[i + 1] is a bar for even i; read backwards the last bar comes first.
                     for (int i = way == 0 ? 0 : 1; i + 8 < count; i += 2) {
@@ -194,12 +200,11 @@ public final class Pdf417Fit {
     }
 
     /** The columns {@link #tracks} looks at, taken row by row, as the rows lie in memory. */
-    private static boolean[][] columns(boolean[][] black) {
-        boolean[][] out = new boolean[(black[0].length + STEP - 1) / STEP][black.length];
-        for (int y = 0; y < black.length; y++) {
-            boolean[] row = black[y];
-            for (int at = STEP / 2, i = 0; at < row.length; at += STEP, i++) {
-                out[i][y] = row[at];
+    private static boolean[][] columns(BlackMatrix black) {
+        boolean[][] out = new boolean[(black.width() + STEP - 1) / STEP][black.height()];
+        for (int y = 0; y < black.height(); y++) {
+            for (int at = STEP / 2, i = 0; at < black.width(); at += STEP, i++) {
+                out[i][y] = black.get(at, y);
             }
         }
         return out;

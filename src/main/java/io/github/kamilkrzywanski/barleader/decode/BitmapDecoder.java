@@ -394,9 +394,8 @@ public final class BitmapDecoder {
         if (matrix == null) {
             return List.of();
         }
-        boolean[][] bits = matrix.rows();
         List<BarcodeHit> hits = new ArrayList<>();
-        for (Pdf417ScanningDecoder.Found found : Pdf417ScanningDecoder.read(bits, findAll)) {
+        for (Pdf417ScanningDecoder.Found found : Pdf417ScanningDecoder.read(matrix, findAll)) {
             if (found.text() == null || found.text().isBlank()) {
                 continue;
             }
@@ -713,7 +712,7 @@ public final class BitmapDecoder {
         if (matrix == null) {
             return List.of();
         }
-        boolean[][] rows = matrix.rows();
+        boolean[][] rows = matrix.toRows();
         List<BarcodeHit> hits = new ArrayList<>(1);
         int orientation = linearOrientation(false, rotationDegrees);
         if (symbologies.contains(Symbology.DATABAR)) {
@@ -851,7 +850,7 @@ public final class BitmapDecoder {
         if (maxi || dx) {
             BlackMatrix matrix = image.getBlackMatrix();
             if (matrix != null) {
-                boolean[][] rows = matrix.rows();
+                boolean[][] rows = matrix.toRows();
                 if (maxi) {
                     MaxiCodeDecoder.Message message = MaxiCodeDecoder.read(rows);
                     if (message != null && !message.text.isEmpty()) {
@@ -1268,7 +1267,7 @@ public final class BitmapDecoder {
      * PDF417 detector begins from, as x and y ({@link Pdf417Detector#guards}).
      */
     public static List<int[]> pdf417Guards(BlackMatrix matrix) {
-        return matrix == null ? List.of() : Pdf417Detector.guards(matrix.rows());
+        return matrix == null ? List.of() : Pdf417Detector.guards(matrix);
     }
 
     private static BinaryBitmap bitmap(GrayLuminanceSource source, boolean binary) {

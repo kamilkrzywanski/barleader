@@ -9,6 +9,7 @@ package io.github.kamilkrzywanski.barleader.decode;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
+import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +59,11 @@ final class Pdf417ScanningDecoder {
      * A 90 degree search stays off, because the ladder already has that attempt.
      */
     static List<Found> read(boolean[][] image, boolean multiple) {
+        return read(BlackMatrix.of(image), multiple);
+    }
+
+    /** {@link #read(boolean[][], boolean)} on a black matrix. */
+    static List<Found> read(BlackMatrix image, boolean multiple) {
         Pdf417Detector.Result found = Pdf417Detector.detect(image, multiple, false);
         if (found == null || found.symbols.isEmpty()) {
             return List.of();
@@ -79,11 +85,11 @@ final class Pdf417ScanningDecoder {
     /** Same corner order as zxing-cpp {@code DoDecode}: start, stop, stop, start. */
     private static List<ImagePoint> outerGuards(Pdf417Detector.Result found, Pdf417Detector.Point[] points) {
         List<ImagePoint> corners = new ArrayList<>(4);
-        if (points == null || found.bits.length == 0 || found.bits[0] == null) {
+        if (points == null) {
             return corners;
         }
-        int width = found.bits[0].length;
-        int height = found.bits.length;
+        int width = found.bits.width();
+        int height = found.bits.height();
         for (int index : new int[]{0, 2, 3, 1}) {
             if (index >= points.length || points[index] == null) {
                 continue;
@@ -128,9 +134,9 @@ final class Pdf417ScanningDecoder {
         return texts;
     }
 
-    private static Decoded decode(boolean[][] image, Pdf417Detector.Point[] points) {
-        int width = image[0].length;
-        int height = image.length;
+    private static Decoded decode(BlackMatrix image, Pdf417Detector.Point[] points) {
+        int width = image.width();
+        int height = image.height();
         BoundingBox box = BoundingBox.create(width, height, points[4], points[5], points[6], points[7]);
         if (box == null) {
             return null;
@@ -188,10 +194,10 @@ final class Pdf417ScanningDecoder {
     }
 
     /** {@code GetRowIndicatorColumn}. Both passes share the column and overwrite the same rows. */
-    private static Column indicator(boolean[][] image, BoundingBox box, Pdf417Detector.Point start, boolean leftToRight,
+    private static Column indicator(BlackMatrix image, BoundingBox box, Pdf417Detector.Point start, boolean leftToRight,
             int minWidth, int maxWidth) {
         Column column = new Column(box, leftToRight ? Side.LEFT : Side.RIGHT);
-        int limit = image[0].length;
+        int limit = image.width();
         for (int pass = 0; pass < 2; pass++) {
             int increment = pass == 0 ? 1 : -1;
             int startColumn = start.x;
@@ -207,7 +213,7 @@ final class Pdf417ScanningDecoder {
     }
 
     /** {@code DetectCodeword}. */
-    private static Codeword detectCodeword(boolean[][] image, int minColumn, int maxColumn, boolean leftToRight,
+    private static Codeword detectCodeword(BlackMatrix image, int minColumn, int maxColumn, boolean leftToRight,
             int startColumn, int imageRow, int minWidth, int maxWidth) {
         startColumn = adjustStart(image, minColumn, maxColumn, leftToRight, startColumn, imageRow);
         int[] counts = moduleBits(image, minColumn, maxColumn, leftToRight, startColumn, imageRow);
@@ -238,12 +244,12 @@ final class Pdf417ScanningDecoder {
     }
 
     /** {@code AdjustCodewordStartColumn}. A drift of more than two pixels restores the original column. */
-    private static int adjustStart(boolean[][] image, int minColumn, int maxColumn, boolean leftToRight, int start,
+    private static int adjustStart(BlackMatrix image, int minColumn, int maxColumn, boolean leftToRight, int start,
             int imageRow) {
         int corrected = start;
         int increment = leftToRight ? -1 : 1;
         for (int pass = 0; pass < 2; pass++) {
-            while (corrected >= minColumn && corrected < maxColumn && leftToRight == image[imageRow][corrected]) {
+            while (corrected >= minColumn && corrected < maxColumn && leftToRight == image.get(corrected, imageRow)) {
                 if (Math.abs(start - corrected) > CODEWORD_SKEW) {
                     return start;
                 }
@@ -256,14 +262,14 @@ final class Pdf417ScanningDecoder {
     }
 
     /** {@code GetModuleBitCount}. The last bar may run off the clipped edge. */
-    private static int[] moduleBits(boolean[][] image, int minColumn, int maxColumn, boolean leftToRight, int column,
+    private static int[] moduleBits(BlackMatrix image, int minColumn, int maxColumn, boolean leftToRight, int column,
             int imageRow) {
         int module = 0;
         int increment = leftToRight ? 1 : -1;
         boolean previous = leftToRight;
         int[] counts = new int[8];
         while (column >= minColumn && column < maxColumn && module < counts.length) {
-            if (image[imageRow][column] == previous) {
+            if (image.get(column, imageRow) == previous) {
                 counts[module]++;
                 column += increment;
             } else {

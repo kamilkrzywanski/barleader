@@ -430,11 +430,17 @@ public final class BinaryBitmap {
         }
         BlackMatrix out = new BlackMatrix(width, height);
         byte[] local = source.getMatrix();
+        long[] words = out.words();
+        int stride = out.stride();
         for (int y = 0; y < height; y++) {
             int offset = y * width;
-            boolean[] row = out.row(y);
-            for (int x = 0; x < width; x++) {
-                row[x] = (local[offset + x] & 0xff) < blackPoint;
+            for (int w = 0; w < stride; w++) {
+                long word = 0;
+                int from = w << 6;
+                for (int x = Math.min(width, from + 64) - 1; x >= from; x--) {
+                    word = word << 1 | ((local[offset + x] & 0xff) < blackPoint ? 1L : 0L);
+                }
+                words[y * stride + w] = word;
             }
         }
         return out;
@@ -625,11 +631,12 @@ public final class BinaryBitmap {
     /** Blocks at the right and bottom edges overlap their neighbours; a pixel once black stays black. */
     private static void thresholdBlock(byte[] luminances, int xoffset, int yoffset, int threshold, int stride, BlackMatrix out) {
         for (int y = 0, offset = yoffset * stride + xoffset; y < BLOCK_SIZE; y++, offset += stride) {
-            boolean[] row = out.row(yoffset + y);
-            for (int x = 0; x < BLOCK_SIZE; x++) {
-                if ((luminances[offset + x] & 0xFF) <= threshold) {
-                    row[xoffset + x] = true;
-                }
+            long bits = 0;
+            for (int x = BLOCK_SIZE - 1; x >= 0; x--) {
+                bits = bits << 1 | ((luminances[offset + x] & 0xFF) <= threshold ? 1L : 0L);
+            }
+            if (bits != 0) {
+                out.setBits(xoffset, yoffset + y, bits);
             }
         }
     }
