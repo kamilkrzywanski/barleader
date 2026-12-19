@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.preprocess;
 
+import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 import io.github.kamilkrzywanski.barleader.image.BoxMean;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
@@ -62,6 +63,39 @@ final class Binarize {
         return threshold;
     }
 
+    /**
+     * {@link #localMean} as black bits: the means come a row at a time ({@link BoxMean#rows}), so neither they
+     * nor the thresholded frame take a frame of their own, 40 MB at 20 megapixels.
+     */
+    static BlackMatrix localMeanBits(GrayU8 gray, int window) {
+        int[] largest = largestBelowScaledMean();
+        BlackMatrix bits = BlackMatrix.blank(gray.width, gray.height);
+        boolean[] row = new boolean[gray.width];
+        BoxMean.rows(gray, window / 2, (y, mean) -> {
+            int from = gray.startIndex + y * gray.stride;
+            for (int x = 0; x < gray.width; x++) {
+                row[x] = (gray.data[from + x] & 255) <= largest[mean[x] & 255];
+            }
+            bits.setRow(y, row);
+        });
+        return bits;
+    }
+
+    /** {@link #otsu} as black bits, without the thresholded frame. */
+    static BlackMatrix otsuBits(GrayU8 gray) {
+        int threshold = otsuThreshold(gray);
+        BlackMatrix bits = BlackMatrix.blank(gray.width, gray.height);
+        boolean[] row = new boolean[gray.width];
+        for (int y = 0; y < gray.height; y++) {
+            int from = gray.startIndex + y * gray.stride;
+            for (int x = 0; x < gray.width; x++) {
+                row[x] = (gray.data[from + x] & 255) <= threshold;
+            }
+            bits.setRow(y, row);
+        }
+        return bits;
+    }
+
     /** {@code window} is the odd kernel width. The blur radius is half of that. */
     static GrayU8 localMean(GrayU8 gray, int window) {
         GrayU8 mean = new GrayU8(gray.width, gray.height);
@@ -75,15 +109,7 @@ final class Binarize {
      * the 256 means it is {@code g} up to the largest that passes, looked up instead of multiplied.
      */
     static GrayU8 belowScaledMean(GrayU8 gray, GrayU8 mean) {
-        int[] largest = new int[256];
-        for (int m = 0; m < 256; m++) {
-            float threshold = m * MEAN_SCALE;
-            int g = -1;
-            while (g < 255 && g + 1 <= threshold) {
-                g++;
-            }
-            largest[m] = g;
-        }
+        int[] largest = largestBelowScaledMean();
         GrayU8 binary = new GrayU8(gray.width, gray.height);
         byte[] src = gray.data;
         byte[] limit = mean.data;
@@ -477,6 +503,20 @@ final class Binarize {
             }
         }
         return BoxMean.meanFloat(src, width, height, radius);
+    }
+
+    /** For each mean, the largest gray at most {@link #MEAN_SCALE} times it, or -1. */
+    private static int[] largestBelowScaledMean() {
+        int[] largest = new int[256];
+        for (int m = 0; m < 256; m++) {
+            float threshold = m * MEAN_SCALE;
+            int g = -1;
+            while (g < 255 && g + 1 <= threshold) {
+                g++;
+            }
+            largest[m] = g;
+        }
+        return largest;
     }
 
     private static GrayU8 thresholdDown(GrayU8 gray, int threshold) {

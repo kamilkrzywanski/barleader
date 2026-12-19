@@ -20,10 +20,113 @@ public final class BoxMean {
         if (output.width != input.width || output.height != input.height) {
             throw new IllegalArgumentException("output shape");
         }
-        GrayU8 horizontal = new GrayU8(input.width, input.height);
+        int width = input.width;
+        rows(input, radius, (y, row) -> System.arraycopy(row, 0, output.data, output.startIndex + y * output.stride, width));
+    }
+
+    /** Takes the rows of a box mean one at a time, top to bottom; {@code row} holds row {@code y} and is filled again for the next. */
+    public interface Rows {
+        void row(int y, byte[] row);
+    }
+
+    /**
+     * The means {@link #mean} gives, row by row from the top, without a frame of the means along the rows:
+     * those of the rows the window down covers are kept, 2 × radius + 2 of them, and their sums down each
+     * column. Each mean is {@code (sum + count / 2) / count} over the samples of its window that exist, along
+     * the row and then down the column, as the two passes gave it; a frame of 20 megapixels needed a second
+     * frame of 20 MB for them.
+     */
+    public static void rows(GrayU8 input, int radius, Rows sink) {
+        if (radius <= 0) {
+            throw new IllegalArgumentException("radius must be > 0");
+        }
+        int width = input.width;
+        int height = input.height;
         int length = radius * 2 + 1;
-        horizontal(input, horizontal, radius, length);
-        vertical(horizontal, output, radius, length);
+        long reciprocal = length < RECIPROCAL_LIMIT ? reciprocal(length) : 0;
+        int ring = Math.min(height, length + 1);
+        byte[] across = new byte[ring * width];
+        int[] totals = new int[width];
+        byte[] out = new byte[width];
+        int added = 0;
+        int removed = 0;
+        for (int y = 0; y < height; y++) {
+            int last = Math.min(height - 1, y + radius);
+            for (; added <= last; added++) {
+                int at = (added % ring) * width;
+                horizontalRow(input, added, across, at, radius, length, reciprocal);
+                for (int x = 0; x < width; x++) {
+                    totals[x] += across[at + x] & 0xFF;
+                }
+            }
+            int first = Math.max(0, y - radius);
+            for (; removed < first; removed++) {
+                int at = (removed % ring) * width;
+                for (int x = 0; x < width; x++) {
+                    totals[x] -= across[at + x] & 0xFF;
+                }
+            }
+            int count = last - first + 1;
+            if (count == length && reciprocal != 0) {
+                for (int x = 0; x < width; x++) {
+                    out[x] = (byte) (((totals[x] + length / 2) * reciprocal) >>> 32);
+                }
+            } else {
+                int half = count / 2;
+                for (int x = 0; x < width; x++) {
+                    out[x] = (byte) ((totals[x] + half) / count);
+                }
+            }
+            sink.row(y, out);
+        }
+    }
+
+    /** The means along row {@code y} of {@code input} into {@code out} from {@code at}, over the samples of each window that exist. */
+    private static void horizontalRow(GrayU8 input, int y, byte[] out, int at, int radius, int length, long reciprocal) {
+        byte[] in = input.data;
+        int from = input.startIndex + y * input.stride;
+        int width = input.width;
+        int total = 0;
+        for (int x = 0, right = Math.min(width - 1, radius); x <= right; x++) {
+            total += in[from + x] & 0xFF;
+        }
+        if (width >= length && reciprocal != 0) {
+            // The window lies inside the row from x = radius to width - 1 - radius, its count the length.
+            int x = 0;
+            for (; x < radius; x++) {
+                int count = x + radius + 1;
+                out[at + x] = (byte) ((total + count / 2) / count);
+                total += in[from + x + radius + 1] & 0xFF;
+            }
+            int half = length / 2;
+            for (int end = width - 1 - radius; x <= end; x++) {
+                out[at + x] = (byte) (((total + half) * reciprocal) >>> 32);
+                if (x + radius + 1 < width) {
+                    total += in[from + x + radius + 1] & 0xFF;
+                }
+                total -= in[from + x - radius] & 0xFF;
+            }
+            for (; x < width; x++) {
+                int count = width - x + radius;
+                out[at + x] = (byte) ((total + count / 2) / count);
+                total -= in[from + x - radius] & 0xFF;
+            }
+            return;
+        }
+        for (int x = 0; x < width; x++) {
+            int low = x - radius;
+            int high = x + radius;
+            int count = Math.min(width - 1, high) - Math.max(0, low) + 1;
+            out[at + x] = (byte) (count == length && reciprocal != 0
+                    ? ((total + length / 2) * reciprocal) >>> 32
+                    : (total + count / 2) / count);
+            if (high + 1 < width) {
+                total += in[from + high + 1] & 0xFF;
+            }
+            if (low >= 0) {
+                total -= in[from + low] & 0xFF;
+            }
+        }
     }
 
     /** Float box mean, same window, no intermediate rounding. */
@@ -55,71 +158,14 @@ public final class BoxMean {
         return vertical;
     }
 
-    private static void horizontal(GrayU8 input, GrayU8 output, int offset, int length) {
-        if (length > input.width || length >= RECIPROCAL_LIMIT) {
-            direct(input, output, offset, true);
-            return;
-        }
-        horizontalBorder(input, output, offset, length);
-        horizontalInner(input, output, offset, length);
-    }
-
-    private static void vertical(GrayU8 input, GrayU8 output, int offset, int length) {
-        if (length > input.height || length >= RECIPROCAL_LIMIT) {
-            direct(input, output, offset, false);
-            return;
-        }
-        verticalBorder(input, output, offset, length);
-        verticalInner(input, output, offset, length);
-    }
-
-    private static void horizontalBorder(GrayU8 input, GrayU8 output, int offset, int length) {
-        byte[] dataSrc = input.data;
-        byte[] dataDst = output.data;
-        int offsetR = length - offset - 1;
-        int width = input.width;
-        for (int y = 0; y < input.height; y++) {
-            int indexDest = output.startIndex + y * output.stride;
-            int j = input.startIndex + y * input.stride;
-            int total = 0;
-            int count = length - offset;
-            int jEnd = j + count;
-            if (offset > 0) {
-                for (int indexSrc = j; indexSrc < jEnd; indexSrc++) {
-                    total += dataSrc[indexSrc] & 0xFF;
-                }
-                dataDst[indexDest++] = (byte) ((total + count / 2) / count);
-            }
-            while (++count < length) {
-                total += dataSrc[jEnd++] & 0xFF;
-                dataDst[indexDest++] = (byte) ((total + count / 2) / count);
-            }
-            jEnd = j + width;
-            count = offset + offsetR;
-            j += width - count;
-            indexDest += width - count;
-            total = 0;
-            if (offsetR > 0) {
-                for (int indexSrc = j; indexSrc < jEnd; indexSrc++) {
-                    total += dataSrc[indexSrc] & 0xFF;
-                }
-                dataDst[indexDest++] = (byte) ((total + count / 2) / count);
-            }
-            while (--count > offset) {
-                total -= dataSrc[j++] & 0xFF;
-                dataDst[indexDest++] = (byte) ((total + count / 2) / count);
-            }
-        }
-    }
-
     /**
      * The multiplier that divides by {@code divisor} as {@code (n * reciprocal(divisor)) >>> 32}.
      * It is {@code 2^32 / divisor} rounded up, too large by {@code e < divisor} parts in {@code 2^32},
      * so for {@code n = q * divisor + r} the product is {@code q + (r + n * e / 2^32) / divisor} times
      * {@code 2^32}, and its floor is {@code q} while {@code n * e < 2^32}: a sum of a window of bytes
      * with half the window added, {@code n < 256 * divisor}, keeps that for every divisor below
-     * {@link #RECIPROCAL_LIMIT}; a wider window, far wider than a frame's, takes the plain sums of
-     * {@link #direct}, the same means. The variable divisor took most of a pass.
+     * {@link #RECIPROCAL_LIMIT}; a wider window, far wider than a frame's, is divided plainly, to
+     * the same means. The variable divisor took most of a pass.
      */
     static long reciprocal(int divisor) {
         return (1L << 32) / divisor + 1;
@@ -127,145 +173,6 @@ public final class BoxMean {
 
     /** The window from which {@link #reciprocal} no longer divides exactly. */
     static final int RECIPROCAL_LIMIT = 4096;
-
-    private static void horizontalInner(GrayU8 input, GrayU8 output, int offset, int length) {
-        long reciprocal = reciprocal(length);
-        byte[] in = input.data;
-        byte[] out = output.data;
-        for (int y = 0; y < input.height; y++) {
-            int indexIn = input.startIndex + input.stride * y;
-            int indexOut = output.startIndex + output.stride * y + offset;
-            // the sum of the window plus half the window, which rounds the quotient to nearest
-            int total = length / 2;
-            int indexEnd = indexIn + length;
-            for (; indexIn < indexEnd; indexIn++) {
-                total += in[indexIn] & 0xFF;
-            }
-            out[indexOut++] = (byte) ((total * reciprocal) >>> 32);
-            indexEnd = indexIn + input.width - length;
-            for (; indexIn < indexEnd; indexIn++) {
-                total += (in[indexIn] & 0xFF) - (in[indexIn - length] & 0xFF);
-                out[indexOut++] = (byte) ((total * reciprocal) >>> 32);
-            }
-        }
-    }
-
-    private static void verticalBorder(GrayU8 input, GrayU8 output, int offset, int length) {
-        byte[] dataSrc = input.data;
-        byte[] dataDst = output.data;
-        int width = input.width;
-        int height = input.height;
-        int[] totals = new int[width];
-        for (int count = length - offset; count < length; count++) {
-            int indexInRow = input.startIndex;
-            if (count == length - offset) {
-                int indexIn = indexInRow;
-                for (int x = 0; x < width; x++) {
-                    totals[x] = dataSrc[indexIn++] & 0xFF;
-                }
-                for (int y = 1; y < count; y++) {
-                    indexIn = indexInRow + y * input.stride;
-                    for (int x = 0; x < width; x++) {
-                        totals[x] += dataSrc[indexIn++] & 0xFF;
-                    }
-                }
-            } else {
-                int indexIn0 = indexInRow + (count - 1) * input.stride;
-                for (int x = 0; x < width; x++) {
-                    totals[x] += dataSrc[indexIn0 + x] & 0xFF;
-                }
-            }
-            int indexOut = output.startIndex + (count - (length - offset)) * output.stride;
-            for (int x = 0; x < width; x++) {
-                dataDst[indexOut + x] = (byte) ((totals[x] + count / 2) / count);
-            }
-        }
-        for (int yStart = height - length + 1; yStart < height - offset; yStart++) {
-            int indexInRow = input.startIndex;
-            if (yStart == height - length + 1) {
-                int indexIn = indexInRow + yStart * input.stride;
-                for (int x = 0; x < width; x++) {
-                    totals[x] = dataSrc[indexIn++] & 0xFF;
-                }
-                for (int y = yStart + 1; y < height; y++) {
-                    indexIn = indexInRow + y * input.stride;
-                    for (int x = 0; x < width; x++) {
-                        totals[x] += dataSrc[indexIn++] & 0xFF;
-                    }
-                }
-            } else {
-                int indexIn0 = indexInRow + (yStart - 1) * input.stride;
-                for (int x = 0; x < width; x++) {
-                    totals[x] -= dataSrc[indexIn0 + x] & 0xFF;
-                }
-            }
-            int count = height - yStart;
-            int indexOut = output.startIndex + (yStart + offset) * output.stride;
-            for (int x = 0; x < width; x++) {
-                dataDst[indexOut + x] = (byte) ((totals[x] + count / 2) / count);
-            }
-        }
-    }
-
-    private static void verticalInner(GrayU8 input, GrayU8 output, int offset, int length) {
-        long reciprocal = reciprocal(length);
-        byte[] in = input.data;
-        byte[] out = output.data;
-        int width = input.width;
-        int regionStepY = length * input.stride;
-        // the sums of the windows plus half the window, which rounds the quotients to nearest
-        int[] totals = new int[width];
-        int indexIn = input.startIndex;
-        for (int x = 0; x < width; x++) {
-            totals[x] = (in[indexIn++] & 0xFF) + length / 2;
-        }
-        for (int y = 1; y < length; y++) {
-            indexIn = input.startIndex + y * input.stride;
-            for (int x = 0; x < width; x++) {
-                totals[x] += in[indexIn++] & 0xFF;
-            }
-        }
-        int indexOut = output.startIndex + output.stride * offset;
-        for (int x = 0; x < width; x++) {
-            out[indexOut++] = (byte) ((totals[x] * reciprocal) >>> 32);
-        }
-        for (int y = 0; y < input.height - length; y++) {
-            int rowOut = output.startIndex + output.stride * (offset + y + 1);
-            int leaving = input.startIndex + y * input.stride;
-            int entering = leaving + regionStepY;
-            for (int x = 0; x < width; x++) {
-                int total = totals[x] + (in[entering + x] & 0xFF) - (in[leaving + x] & 0xFF);
-                totals[x] = total;
-                out[rowOut + x] = (byte) ((total * reciprocal) >>> 32);
-            }
-        }
-    }
-
-    /** Images smaller than the kernel. Each pixel averages the samples that exist on this axis. */
-    private static void direct(GrayU8 input, GrayU8 output, int radius, boolean horizontal) {
-        for (int y = 0; y < input.height; y++) {
-            for (int x = 0; x < input.width; x++) {
-                int total = 0;
-                int count = 0;
-                if (horizontal) {
-                    int x0 = Math.max(0, x - radius);
-                    int x1 = Math.min(input.width - 1, x + radius);
-                    for (int xx = x0; xx <= x1; xx++) {
-                        total += input.get(xx, y);
-                        count++;
-                    }
-                } else {
-                    int y0 = Math.max(0, y - radius);
-                    int y1 = Math.min(input.height - 1, y + radius);
-                    for (int yy = y0; yy <= y1; yy++) {
-                        total += input.get(x, yy);
-                        count++;
-                    }
-                }
-                output.set(x, y, (total + count / 2) / count);
-            }
-        }
-    }
 
     private static void horizontal(float[] input, float[] output, int width, int height, int offset, int length) {
         if (length > width) {

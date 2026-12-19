@@ -231,20 +231,18 @@ public final class GrayImages {
      */
     public static GrayU8 flattenIllumination(GrayU8 gray) {
         int radius = Math.max(8, Math.min(gray.width, gray.height) / 16);
-        GrayU8 blur = new GrayU8(gray.width, gray.height);
-        BoxMean.mean(gray, blur, radius);
         GrayU8 out = new GrayU8(gray.width, gray.height);
         byte[] src = gray.data;
-        byte[] mean = blur.data;
         byte[] dst = out.data;
-        for (int y = 0; y < gray.height; y++) {
+        // The blur comes a row at a time, without a frame of its own.
+        BoxMean.rows(gray, radius, (y, mean) -> {
             int from = gray.startIndex + y * gray.stride;
             int at = y * gray.width;
             for (int x = 0; x < gray.width; x++) {
-                int residual = (src[from + x] & 255) - (mean[at + x] & 255);
+                int residual = (src[from + x] & 255) - (mean[x] & 255);
                 dst[at + x] = (byte) clamp(128 + residual * 3);
             }
-        }
+        });
         return out;
     }
 
@@ -337,6 +335,18 @@ public final class GrayImages {
     }
 
     /** Binary images use 0 and 1, with 1 as the dark foreground. ZXing wants 0 dark and 255 light. */
+    /** The gray of black bits, as {@link #binaryToLuma} gives it for a thresholded frame: 0 for black, 255 for white. */
+    public static GrayU8 luma(BlackMatrix bits) {
+        GrayU8 out = new GrayU8(bits.width(), bits.height());
+        for (int y = 0; y < bits.height(); y++) {
+            int row = out.startIndex + y * out.stride;
+            for (int x = 0; x < bits.width(); x++) {
+                out.data[row + x] = bits.get(x, y) ? 0 : (byte) 255;
+            }
+        }
+        return out;
+    }
+
     public static GrayU8 binaryToLuma(GrayU8 binary) {
         GrayU8 out = new GrayU8(binary.width, binary.height);
         for (int y = 0; y < binary.height; y++) {
