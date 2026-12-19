@@ -24,7 +24,17 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-          cache: maven
+      # A cache of its own for each Java. setup-java keeps one for all three, saved by the job that
+      # ends first, which is not the Java 21 one with its two steps more, so the plugins of the release
+      # profile came from Maven Central on every run, and Central answers runners with 429 Too Many
+      # Requests at times. A changed pom starts from the last cache of its Java and downloads only what
+      # is new. What is still downloaded gets six tries on a 429 or 503 (.mvn/maven.config), waiting
+      # 10, 20, ... 60 seconds, where Maven's three tries gave up after half a minute.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-java${{ matrix.java }}-${{ hashFiles('pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-java${{ matrix.java }}-
       - name: Verify
         run: mvn -B verify
       # Nothing the library calls may be missing on Android API 24, nor on API 21 with core library
