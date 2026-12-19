@@ -4,6 +4,15 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+### Memory
+
+- A read needs about half the heap of 0.5.0 beside its image, and less CPU time. Measured as the least `-Xmx` at which a read returns what it returns with 4 GB, beside the image: a photo of 5440×3648 pixels with QR codes, read in fast mode with `findAll` for the matrix formats, needs 88 MB on `parallel()` and 76 one piece at a time, where 0.5.0 needed 212 and 156; a photo of 20 megapixels on which fast mode reads nothing needs 124 and 88 where it needed 267 and 223, and in aggressive mode with `findAll` 267 and 200 where it needed 510 and 395. ZXing with `TRY_HARDER` needs 44 MB for the first photo.
+  - The black matrix and the matrices of the matrix detectors keep a bit a pixel instead of a byte, as ZXing does, and the history of the Data Matrix trace two bits. The PDF417 reader reads the packed matrix; DataBar, MaxiCode, the postal codes and the DX film edge, which are not read by default, take its rows unpacked when asked for.
+  - The thresholds the ladder keeps for their turned copies are bits too, and each frame built for a turned copy is let go once read; on a frame of 8 megapixels or more the stretched frame and the illumination are made again for their turned copies instead of kept.
+  - The box mean, and the float one of Sauvola, come a row at a time without frames of their own, and the blob search of aggressive mode keeps a bit a pixel seen and a queue as long as the front of a blob.
+
+  Every read is the same, on our 9,643 snapshot images in fast and aggressive mode, with and without `findAll`, and on the Tapirscan set. Paired runs on the same efficiency cores take 4% less CPU time in fast mode, 9% less with `findAll`, 3% less in aggressive mode and 6% less with `findAll`, the most on frames of 2 megapixels and more.
+
 ## 0.5.0
 
 ### In short
