@@ -406,6 +406,8 @@ public final class DataMatrixDetector {
     /** {@code symbols}, when not null, gets the grids each symbol trace adds to {@code out}. */
     private static void scan(Tracer start, Line[] lines, List<Grid> out, List<List<Grid>> symbols) {
         int follows = 0;
+        Tracer first = start.copy();
+        P edge = new P(0, 0);
         while (start.moveToNextWhiteAfterBlack()) {
             if (++follows > MAX_EDGE_FOLLOWS || out.size() >= MAX_GRIDS) {
                 return;
@@ -414,7 +416,7 @@ public final class DataMatrixDetector {
                 line.reset();
             }
             int before = out.size();
-            traceSymbol(start, lines, out);
+            traceSymbol(start, first, edge, lines, out);
             if (symbols != null && out.size() > before) {
                 symbols.add(List.copyOf(out.subList(before, out.size())));
             }
@@ -491,20 +493,25 @@ public final class DataMatrixDetector {
         }
     }
 
-    /** One L-shape attempt. CHECK failures return without a grid, and the scan continues. */
-    private static void traceSymbol(Tracer start, Line[] lines, List<Grid> out) {
+    /**
+     * One L-shape attempt. CHECK failures return without a grid, and the scan continues.
+     * {@code first} and {@code edge} are the tracer and the edge of the first line, written over at each start:
+     * most starts end on that line, and a new tracer, its point, direction and edge each time were most of what the
+     * trace still allocated. The first tracer is copied once its line is found, never held.
+     */
+    private static void traceSymbol(Tracer start, Tracer first, P edge, Line[] lines, List<Grid> out) {
         Line lineL = lines[0];
         Line lineB = lines[1];
         Line lineR = lines[2];
         Line lineT = lines[3];
-        P[] corner = new P[4];
 
-        Tracer t = start.copy();
+        Tracer t = first.from(start);
         t.turnRight();
         t.state = 1;
-        if (!t.traceLine(t.right(), lineL)) {
+        if (!t.traceLine(t.right(edge), lineL)) {
             return;
         }
+        P[] corner = new P[4];
         if (!t.traceCorner(t.right(), corner, 0)) {
             return;
         }
@@ -518,7 +525,7 @@ public final class DataMatrixDetector {
             return;
         }
         if (lineL.truncateIfL()) {
-            t.p = lineL.points.get(lineL.points.size() - 1).copy();
+            t.p = lineL.last().copy();
         }
         if (!t.updateFromOrigin(corner[0])) {
             return;
@@ -565,7 +572,7 @@ public final class DataMatrixDetector {
         double lenT = P.distance(tl, tr) - 1;
         double lenR = P.distance(tr, br) - 1;
         if (!(Math.abs(lenT - lenB) / lenB < 0.5 && Math.abs(lenR - lenL) / lenL < 0.5
-                && lineT.points.size() >= 5 && lineR.points.size() >= 5)) {
+                && lineT.size() >= 5 && lineR.size() >= 5)) {
             return;
         }
         if (!tlTracer.traceGaps(tlTracer.right(), lineT, maxStep, lineR, 0)) {
@@ -627,11 +634,11 @@ public final class DataMatrixDetector {
         P topLeft = source[0];
         P topRight = source[1];
         P bottomRight = source[2];
-        double[] topLut = moduleCenters(lineT.points, topLeft, topRight, dimT, frac -> {
+        double[] topLut = moduleCenters(lineT, topLeft, topRight, dimT, frac -> {
             P mod = pix2Mod.apply(P.add(P.mul(topLeft, 1 - frac), P.mul(topRight, frac)));
             return mod.x;
         });
-        double[] rightLut = moduleCenters(lineR.points, topRight, bottomRight, dimR, frac -> {
+        double[] rightLut = moduleCenters(lineR, topRight, bottomRight, dimR, frac -> {
             P mod = pix2Mod.apply(P.add(P.mul(topRight, 1 - frac), P.mul(bottomRight, frac)));
             return mod.y;
         });
@@ -859,7 +866,7 @@ public final class DataMatrixDetector {
     }
 
     /** {@code BuildModuleCenterLUT}. Empty when the edge is close enough to uniform. */
-    private static double[] moduleCenters(List<P> points, P start, P end, int modules, ModuleMap edgeToModule) {
+    private static double[] moduleCenters(Line points, P start, P end, int modules, ModuleMap edgeToModule) {
         if (points.size() < 5 || modules < 2) {
             return new double[0];
         }
@@ -872,7 +879,7 @@ public final class DataMatrixDetector {
         double moduleSize = edgeLength / modules;
         double[] projected = new double[points.size()];
         for (int i = 0; i < points.size(); i++) {
-            projected[i] = P.dot(P.sub(points.get(i), start), unit);
+            projected[i] = P.dot(P.sub(points.point(i), start), unit);
         }
         boolean startsWithGap = false;
         if (projected[0] > projected[projected.length - 1]) {
@@ -1018,14 +1025,34 @@ public final class DataMatrixDetector {
             setDirection(direction);
         }
 
+        /** A copy of {@code other}, its point and direction its own. */
+        private Tracer(Tracer other) {
+            img = other.img;
+            p = other.p.copy();
+            d = other.d.copy();
+            history = other.history;
+            direction = other.direction;
+            visits = other.visits;
+            state = other.state;
+        }
+
         Tracer copy() {
-            Tracer copy = new Tracer(img, p, d);
-            copy.d = d.copy();
-            copy.history = history;
-            copy.direction = direction;
-            copy.visits = visits;
-            copy.state = state;
-            return copy;
+            return new Tracer(this);
+        }
+
+        /**
+         * This tracer, of the same image, made the copy {@code other.copy()} would be, its point and direction
+         * written over: nobody else holds them, for a line, a corner and a copy each take a copy, and a new
+         * direction comes in a new point.
+         */
+        Tracer from(Tracer other) {
+            p.set(other.p);
+            d.set(other.d);
+            history = other.history;
+            direction = other.direction;
+            visits = other.visits;
+            state = other.state;
+            return this;
         }
 
         void setDirection(P direction) {
@@ -1057,8 +1084,17 @@ public final class DataMatrixDetector {
             return P.right(d);
         }
 
+        /** {@link #right()} into {@code into}. */
+        P right(P into) {
+            double x = -d.y;
+            into.y = d.x;
+            into.x = x;
+            return into;
+        }
+
+        /** {@code d = right()}, in place: the direction is the tracer's own, as {@link #from} says. */
         void turnRight() {
-            d = right();
+            right(d);
         }
 
         boolean moveToNextWhiteAfterBlack() {
@@ -1083,12 +1119,12 @@ public final class DataMatrixDetector {
             line.setInward(edge);
             while (true) {
                 line.add(p);
-                if (line.points.size() % 50 == 10 && !updateFromCentroid(line)) {
+                if (line.size() % 50 == 10 && !updateFromCentroid(line)) {
                     return false;
                 }
                 Step stepped = traceStep(edge, 1, line.valid());
                 if (stepped != Step.FOUND) {
-                    return stepped == Step.OPEN && line.points.size() > 1 && updateFromCentroid(line);
+                    return stepped == Step.OPEN && line.size() > 1 && updateFromCentroid(line);
                 }
             }
         }
@@ -1120,28 +1156,28 @@ public final class DataMatrixDetector {
                         return false;
                     }
                     P projected = line.project(p);
-                    P last = line.project(line.points.get(line.points.size() - 1));
+                    P last = line.project(line.last());
                     int guard = 0;
                     while (P.distance(projected, last) < 1 && guard++ < 8) {
                         projected = P.add(projected, d);
                     }
                     p = P.centered(projected);
                 } else {
-                    P delta = line.points.isEmpty() ? new P(0, 0) : P.sub(p, line.points.get(line.points.size() - 1));
-                    double along = line.points.isEmpty() ? 0 : P.dot(P.main(d), delta);
+                    P delta = line.isEmpty() ? new P(0, 0) : P.sub(p, line.last());
+                    double along = line.isEmpty() ? 0 : P.dot(P.main(d), delta);
                     line.add(p);
                     if (along > 1 || P.maxAbs(delta) >= 2) {
                         gaps++;
-                        if (gaps >= 2 || line.points.size() > 5) {
+                        if (gaps >= 2 || line.size() > 5) {
                             if (!updateFromLine(line)) {
                                 return false;
                             }
-                            if (minDistance > 0 && gaps >= 4 && P.distance(p, line.points.get(0)) > minDistance) {
+                            if (minDistance > 0 && gaps >= 4 && P.distance(p, line.first()) > minDistance) {
                                 line.pop();
                                 return true;
                             }
                         }
-                    } else if (gaps == 0 && line.points.size() >= 2L * maxStep) {
+                    } else if (gaps == 0 && line.size() >= 2L * maxStep) {
                         return false;
                     }
                 }
@@ -1165,44 +1201,55 @@ public final class DataMatrixDetector {
             return img.isIn(corners[slot]) && img.isIn(p);
         }
 
+        /**
+         * The direction from {@code origin} to the point, kept near the old one. Written out on doubles in the
+         * operations and order of {@code P.sub}, {@code P.main}, {@code P.mul} and {@code P.add}, into the one
+         * new direction, where these made six points.
+         */
         private boolean updateFromOrigin(P origin) {
-            P old = d.copy();
-            setDirection(P.sub(p, origin));
-            if (P.dot(d, old) < 0) {
+            double oldX = d.x;
+            double oldY = d.y;
+            d = P.bresenham(p.x - origin.x, p.y - origin.y);
+            if (d.x * oldX + d.y * oldY < 0) {
                 return false;
             }
+            boolean oldAlongX = Math.abs(oldX) > Math.abs(oldY);
+            double mainOldX = oldAlongX ? oldX : 0;
+            double mainOldY = oldAlongX ? 0 : oldY;
             if (Math.abs(d.x) == Math.abs(d.y)) {
-                P main = P.main(old);
-                d = P.add(main, P.mul(P.sub(d, main), 0.99));
-            } else if (!mainEquals(P.main(d), P.main(old))) {
-                d = P.add(P.main(old), P.mul(P.main(d), 0.99));
+                d.x = mainOldX + (d.x - mainOldX) * 0.99;
+                d.y = mainOldY + (d.y - mainOldY) * 0.99;
+            } else {
+                boolean alongX = Math.abs(d.x) > Math.abs(d.y);
+                double mainX = alongX ? d.x : 0;
+                double mainY = alongX ? 0 : d.y;
+                if (!(mainX == mainOldX && mainY == mainOldY)) {
+                    d.x = mainOldX + mainX * 0.99;
+                    d.y = mainOldY + mainY * 0.99;
+                }
             }
             return true;
         }
 
         private boolean updateFromLine(Line line) {
-            if (!line.evaluate(1.5, false) || line.points.isEmpty()) {
+            if (!line.evaluate(1.5, false) || line.isEmpty()) {
                 return false;
             }
-            P origin = P.add(P.sub(p, line.project(p)), line.points.get(0));
+            P origin = P.add(P.sub(p, line.project(p)), line.first());
             return updateFromOrigin(origin);
         }
 
         private boolean updateFromCentroid(Line line) {
-            if (line.points.isEmpty()) {
+            if (line.isEmpty()) {
                 return false;
             }
             return updateFromOrigin(line.centroid());
         }
 
-        private static boolean mainEquals(P a, P b) {
-            return a.x == b.x && a.y == b.y;
-        }
-
         /**
          * The point arithmetic is written out on doubles, in the same operations and order as
          * {@code P.add}, {@code P.mul} and {@code P.sub}, so the walk is the same and allocates
-         * nothing per probe.
+         * nothing per probe; the point found is written into {@code p}, as {@link #step} does.
          */
         private Step traceStep(P edge, int maxStep, boolean goodDirection) {
             boolean horizontal = Math.abs(edge.x) > Math.abs(edge.y);
@@ -1225,11 +1272,13 @@ public final class DataMatrixDetector {
                         int outwardSteps = Math.max(maxStep, 3);
                         for (int j = 0; j < outwardSteps && img.isIn(atX, atY); j++) {
                             if (img.value(atX, atY) == 0) {
-                                P next = new P(Math.floor(atX) + 0.5, Math.floor(atY) + 0.5);
-                                if (next.x == p.x && next.y == p.y) {
+                                double nextX = Math.floor(atX) + 0.5;
+                                double nextY = Math.floor(atY) + 0.5;
+                                if (nextX == p.x && nextY == p.y) {
                                     return Step.CLOSED;
                                 }
-                                p = next;
+                                p.x = nextX;
+                                p.y = nextY;
                                 if ((history != null || visits != null) && maxStep == 1) {
                                     int hx = P.trunc(p.x);
                                     int hy = P.trunc(p.y);
