@@ -367,10 +367,19 @@ public final class BinaryBitmap {
      * black, and a zero-width white run after a last black one.
      */
     public static int[] runLengths(boolean[] black) {
-        if (black.length == 0) {
-            return new int[]{0};
-        }
         int[] out = new int[black.length + 2];
+        return java.util.Arrays.copyOf(out, runLengths(black, out));
+    }
+
+    /**
+     * {@link #runLengths(boolean[])} into {@code out}, at least two longer than the row, for a caller that
+     * takes many rows: the number of runs.
+     */
+    public static int runLengths(boolean[] black, int[] out) {
+        if (black.length == 0) {
+            out[0] = 0;
+            return 1;
+        }
         int count = 0;
         if (black[0]) {
             out[count++] = 0;
@@ -387,7 +396,7 @@ public final class BinaryBitmap {
         if (black[black.length - 1]) {
             out[count++] = 0;
         }
-        return java.util.Arrays.copyOf(out, count);
+        return count;
     }
 
     /**

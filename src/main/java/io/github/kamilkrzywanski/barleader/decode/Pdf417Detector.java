@@ -130,22 +130,21 @@ final class Pdf417Detector {
         if (image == null) {
             return found;
         }
-        boolean[] line = new boolean[image.width()];
         for (boolean rotate90 : new boolean[]{false, true}) {
             int end = rotate90 ? image.width() : image.height();
+            boolean[] line = new boolean[rotate90 ? image.height() : image.width()];
+            boolean[] back = new boolean[line.length];
+            int[] runs = new int[line.length + 2];
             for (int row = ROW_STEP; row < end; row += ROW_STEP) {
                 if (rotate90) {
-                    line = image.column(row);
+                    image.copyColumn(row, line);
                 } else {
-                    if (line.length != image.width()) {
-                        line = new boolean[image.width()];
-                    }
                     image.copyRow(row, line, 0);
                 }
                 for (boolean reversed : new boolean[]{false, true}) {
-                    int[] runs = OneDRow.runs(reversed ? reverse(line) : line);
+                    int count = OneDRow.runs(reversed ? reverse(line, back) : line, runs);
                     for (boolean stop : new boolean[]{false, true}) {
-                        View guard = OneDRow.findLeftGuard(View.of(runs), MIN_SYMBOL_WIDTH,
+                        View guard = OneDRow.findLeftGuard(View.of(runs, count), MIN_SYMBOL_WIDTH,
                                 stop ? STOP_REVERSED : START_PATTERN, stop ? STOP_SUM : START_SUM, 2);
                         if (guard == null) {
                             continue;
@@ -171,21 +170,25 @@ final class Pdf417Detector {
      */
     private static boolean hasGuard(BlackMatrix image, boolean rotate90, boolean stop) {
         int end = rotate90 ? image.width() : image.height();
-        boolean[] row = rotate90 ? null : new boolean[image.width()];
+        // one line, its reverse and their runs for every row and column, not new ones for each
+        boolean[] line = new boolean[rotate90 ? image.height() : image.width()];
+        boolean[] back = new boolean[line.length];
+        int[] runs = new int[line.length + 2];
         for (int at = ROW_STEP; at < end; at += ROW_STEP) {
-            boolean[] line = rotate90 ? image.column(at) : row;
-            if (!rotate90) {
-                image.copyRow(at, row, 0);
+            if (rotate90) {
+                image.copyColumn(at, line);
+            } else {
+                image.copyRow(at, line, 0);
             }
-            if (guard(line, stop) || guard(reverse(line), stop)) {
+            if (guard(line, runs, stop) || guard(reverse(line, back), runs, stop)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean guard(boolean[] line, boolean stop) {
-        return OneDRow.findLeftGuard(View.of(OneDRow.runs(line)), MIN_SYMBOL_WIDTH,
+    private static boolean guard(boolean[] line, int[] runs, boolean stop) {
+        return OneDRow.findLeftGuard(View.of(runs, OneDRow.runs(line, runs)), MIN_SYMBOL_WIDTH,
                 stop ? STOP_REVERSED : START_PATTERN, stop ? STOP_SUM : START_SUM, 2) != null;
     }
 
@@ -371,8 +374,8 @@ final class Pdf417Detector {
 
     /** {@code BitMatrix::rotate90}: {@code (x, y)} moves to {@code (y, width - x - 1)}. */
     /** {@code BitMatrix::rotate180}. */
-    private static boolean[] reverse(boolean[] row) {
-        boolean[] out = new boolean[row.length];
+    /** {@code row} back to front, into {@code out}. */
+    private static boolean[] reverse(boolean[] row, boolean[] out) {
         for (int i = 0; i < row.length; i++) {
             out[i] = row[row.length - 1 - i];
         }

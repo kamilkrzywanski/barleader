@@ -35,6 +35,11 @@ final class OneDRow {
         return black == null ? new int[]{0} : BinaryBitmap.runLengths(black);
     }
 
+    /** {@link #runs(boolean[])} into {@code out}, at least two longer than the row: the number of runs. */
+    static int runs(boolean[] black, int[] out) {
+        return BinaryBitmap.runLengths(black, out);
+    }
+
     /**
      * First bar whose {@code len} runs match {@code pattern}. The quiet zone is
      * measured in modules. The window at the first bar is offered an open zone,
@@ -235,10 +240,15 @@ final class OneDRow {
         }
 
         static View of(int[] runs) {
-            if (runs.length < 2) {
-                return new View(runs, 0, 0, runs.length);
+            return of(runs, runs.length);
+        }
+
+        /** {@link #of(int[])} on the first {@code length} runs of {@code runs}. */
+        static View of(int[] runs, int length) {
+            if (length < 2) {
+                return new View(runs, 0, 0, length);
             }
-            return new View(runs, 1, runs.length - 1, runs.length);
+            return new View(runs, 1, length - 1, length);
         }
 
         int data() {

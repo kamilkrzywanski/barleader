@@ -109,11 +109,16 @@ public final class BlackMatrix {
     /** Column {@code x}, a new array of one boolean a pixel from the top. */
     public boolean[] column(int x) {
         boolean[] column = new boolean[height];
+        copyColumn(x, column);
+        return column;
+    }
+
+    /** Column {@code x} into the first {@code height} of {@code out}, from the top. */
+    public void copyColumn(int x, boolean[] out) {
         int word = x >>> 6;
         for (int y = 0; y < height; y++) {
-            column[y] = (words[y * stride + word] >>> x & 1L) != 0;
+            out[y] = (words[y * stride + word] >>> x & 1L) != 0;
         }
-        return column;
     }
 
     /**
