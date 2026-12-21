@@ -4,18 +4,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader;
 
-import io.github.kamilkrzywanski.barleader.decode.HitCollector;
 import io.github.kamilkrzywanski.barleader.decode.BitmapDecoder;
 import io.github.kamilkrzywanski.barleader.decode.Code128Fit;
 import io.github.kamilkrzywanski.barleader.decode.Code39Fit;
 import io.github.kamilkrzywanski.barleader.decode.EanCrossCheck;
 import io.github.kamilkrzywanski.barleader.decode.EanFit;
+import io.github.kamilkrzywanski.barleader.decode.EanHalves;
+import io.github.kamilkrzywanski.barleader.decode.HitCollector;
 import io.github.kamilkrzywanski.barleader.decode.Pdf417Fit;
 import io.github.kamilkrzywanski.barleader.decode.ProfileLines;
 import io.github.kamilkrzywanski.barleader.decode.SourceCheck;
-import io.github.kamilkrzywanski.barleader.retail.RetailEngine;
 import io.github.kamilkrzywanski.barleader.decode.StripBands;
-import io.github.kamilkrzywanski.barleader.decode.EanHalves;
 import io.github.kamilkrzywanski.barleader.image.BinaryBitmap;
 import io.github.kamilkrzywanski.barleader.image.BlackMatrix;
 import io.github.kamilkrzywanski.barleader.image.ContentBounds;
@@ -35,6 +34,7 @@ import io.github.kamilkrzywanski.barleader.locate.dm.QrDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.QrFit;
 import io.github.kamilkrzywanski.barleader.locate.dm.TraceMatrix;
 import io.github.kamilkrzywanski.barleader.preprocess.Thresholds;
+import io.github.kamilkrzywanski.barleader.retail.RetailEngine;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -59,7 +59,7 @@ final class Scan {
     /** Set by {@link #run(GrayU8, GrayU8)}, which knows the image the corners are in. */
     private HitCollector hits = new HitCollector();
     private final RegionLocalizer localizer = new RegionLocalizer();
-    /** Limited to {@link #SIDE_BY_SIDE} pieces at once on a frame of {@link #SIDE_BY_SIDE_PIXELS} or more. */
+    /** Limited on large frames by {@link ScanFrame#limit}. */
     private Fanout fanout;
     private final long startNanos;
     /** {@code Long.MAX_VALUE} when the read has no time budget. */
@@ -84,30 +84,6 @@ final class Scan {
     private GrayU8 luma;
     /** Whether {@link #bandCrops} are the crops of {@link BarSegments}, which {@link Deblur} sharpens. */
     private boolean segmentCrops;
-    /**
-     * Frames of at least this many pixels run at most {@link #SIDE_BY_SIDE} pieces of a step at once with
-     * an executor. Each piece holds a copy of the frame, its black matrix and the matrices of the Data Matrix
-     * detector, some 80 MB at 20 megapixels: four at once, on the pool of {@link BarcodeReader#parallel()} and
-     * the calling thread, needed 400 MB of heap beside the image where the same read one piece at a time
-     * needed 245. Two at once needed 290 MB on a frame of 19.8 megapixels instead of 345, and took 3% longer.
-     */
-    private static final long SIDE_BY_SIDE_PIXELS = 8_000_000L;
-    private static final int SIDE_BY_SIDE = 2;
-    /** Frames of at least this many pixels are read where they hold anything ({@link ContentBounds}). */
-    private static final long CROP_PIXELS = 20_000_000L;
-    /**
-     * Threshold for trying a reduced copy before the full frame. Frames of 4
-     * megapixels or more took 50% of the CPU of fast mode on our sets and 61% on the Tapirscan set;
-     * from 6 megapixels the reduced copy lost no labelled code, read 19 more on our sets and 6 more on
-     * Tapirscan and nothing wrong, and fast mode took 18% and 17% less CPU there; from 4 it read a
-     * wrong value on four of our images.
-     */
-    private static final long REDUCE_PIXELS = 6_000_000L;
-    /**
-     * About the pixels of that reduced copy, below {@link #REDUCE_PIXELS} so a frame just above it
-     * is halved. A copy of 2 megapixels read a wrong value on one of our images and two of Tapirscan.
-     */
-    private static final long REDUCED_PIXELS = 4_000_000L;
     /**
      * One nearest 2× Otsu of a tight crop stays under this. The shared scale cap is 1.6 Mpx
      * and is not raised. Crops above this were not measured.
@@ -232,23 +208,13 @@ final class Scan {
         if (gray.width < 2 || gray.height < 2) {
             return List.of();
         }
-        // A photo pasted on a blank 100-megapixel canvas was read whole: every variant built and
-        // thresholded the blank too, fast mode ran out of time before reading it, and the parallel
-        // variants of aggressive mode held gigabytes. A very large frame is read where it holds
-        // anything, and the corners moved back.
-        int[] box = (long) gray.width * gray.height >= CROP_PIXELS ? ContentBounds.find(gray) : null;
-        GrayU8 work = gray;
-        if (pixels(gray) >= SIDE_BY_SIDE_PIXELS) {
-            fanout = fanout.limited(SIDE_BY_SIDE);
-        }
-        if (box != null || pixels(gray) >= CROP_PIXELS) {
-            // The colour channels are in the coordinates of the whole frame.
+        ScanFrame frame = ScanFrame.prepare(gray);
+        fanout = frame.limit(fanout);
+        if (frame.large()) {
             colour = null;
         }
-        if (box != null) {
-            work = ContentBounds.crop(gray, box);
-            luma = luma == gray ? work : ContentBounds.crop(luma, box);
-        }
+        luma = frame.luminance(gray, luma);
+        GrayU8 work = frame.image();
         List<BarcodeHit> found = readReduced(work);
         if (found.isEmpty()) {
             found = runWhole(work, null);
@@ -266,96 +232,24 @@ final class Scan {
         if (!options.findAll() && found.size() > 1) {
             found = List.of(found.get(0));
         }
-        return box == null ? found : moved(found, PixelMap.IDENTITY, box[0], box[1]);
+        return frame.toSource(found);
     }
 
-    /**
-     * A large frame can hold symbols whose modules span more than a threshold window.
-     * Try a box-averaged copy first. With findAll a small second symbol could disappear,
-     * so start at full resolution. A copy read with quick mode alone saved less CPU
-     * and recovered half as many additional labelled codes as the fast ladder.
-     */
     private List<BarcodeHit> readReduced(GrayU8 work) {
-        long pixels = pixels(work);
-        if (pixels < REDUCE_PIXELS || options.findAll()) {
+        ScanFrame.Preview preview = ScanFrame.preview(work, options);
+        if (preview == null) {
             return List.of();
         }
-        ReadOptions preview = options;
-        boolean aggressive = options.mode() == DecodeMode.AGGRESSIVE;
-        if (aggressive) {
-            // Keep a short custom budget for the full frame. Never run the expensive
-            // aggressive tail twice, even if the reduced copy finds nothing.
-            if (options.maxAttempts() < ReadOptions.AGGRESSIVE_ATTEMPTS
-                    || symbologies.stream().noneMatch(Scan::previewFormat)) {
-                return List.of();
-            }
-            preview = options.mode(DecodeMode.FAST).maxAttempts(ReadOptions.FAST_ATTEMPTS);
-        }
-        int factor = (int) Math.ceil(Math.sqrt(pixels / (double) REDUCED_PIXELS));
-        if (Math.min(work.width, work.height) / factor < 2) {
-            return List.of();
-        }
-        Transformed small = Geometry.boxDownscaled(work, factor);
-        Scan scan = new Scan(preview.timeBudgetMillis(remainingMillis()), fanout);
-        List<BarcodeHit> reduced = new ArrayList<>(scan.runWhole(small.image(), small.image()));
-        if (aggressive) {
+        Scan scan = new Scan(preview.options().timeBudgetMillis(remainingMillis()), fanout);
+        GrayU8 small = preview.small().image();
+        List<BarcodeHit> read = scan.runWhole(small, small);
+        if (options.mode() == DecodeMode.AGGRESSIVE) {
             // Charge the preview against the same budget, excluding attempts lent to the variants.
             attempts += scan.attempts - scan.lent;
-            reduced.removeIf(hit -> !previewFormat(hit.symbology()));
         }
-        // The four-state bars of a Japan Post code, halved and halved again, read as the
-        // EAN-13 6111111111111. Send such a read back to full resolution.
-        reduced.removeIf(Scan::repetitiveRetail);
-        return reduced.isEmpty() ? List.of() : moved(reduced, small.toSource(), 0, 0);
+        return preview.toSource(read);
     }
 
-    // A reduced Data Matrix can hide a retail code on the same pack. A Micro QR on the
-    // reduced image can be a false read of a larger QR. Leave both to the full frame.
-    private static boolean previewFormat(Symbology format) {
-        return RETAIL.contains(format) || format == Symbology.CODE_128 || format == Symbology.CODE_39
-                || format == Symbology.QR_CODE;
-    }
-
-    /** {@code hits} with their corners mapped by {@code map} and shifted by ({@code dx}, {@code dy}). */
-    private static List<BarcodeHit> moved(List<BarcodeHit> hits, PixelMap map, int dx, int dy) {
-        List<BarcodeHit> out = new ArrayList<>(hits.size());
-        for (BarcodeHit hit : hits) {
-            List<ImagePoint> corners = new ArrayList<>(hit.corners().size());
-            for (ImagePoint point : hit.corners()) {
-                ImagePoint p = map.toSource(point.x(), point.y());
-                corners.add(new ImagePoint(p.x() + dx, p.y() + dy));
-            }
-            out.add(new BarcodeHit(hit.text(), hit.symbology(), corners, hit.orientationDegrees(),
-                    hit.confidence(), hit.attempt(), hit.bytes(), hit.addOn(), hit.details()));
-        }
-        return out;
-    }
-
-    /** An EAN-13 or UPC-A with one digit five times or more in either half. */
-    private static boolean repetitiveRetail(BarcodeHit hit) {
-        if (hit.symbology() != Symbology.EAN_13 && hit.symbology() != Symbology.UPC_A) {
-            return false;
-        }
-        String text = hit.text().length() == 12 ? "0" + hit.text() : hit.text();
-        for (String half : new String[]{text.substring(1, 7), text.substring(7)}) {
-            int[] count = new int[10];
-            for (int i = 0; i < half.length(); i++) {
-                if (++count[half.charAt(i) - '0'] >= 5) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static long pixels(GrayU8 gray) {
-        return (long) gray.width * gray.height;
-    }
-
-    /**
-     * The brightest and the darkest channel of the colour image read, built the first time a
-     * step asks for them, or null for a gray image or a frame read in parts.
-     */
     private long remainingMillis() {
         if (budgetNanos == Long.MAX_VALUE) {
             return Long.MAX_VALUE;
@@ -420,7 +314,7 @@ final class Scan {
             if (!looked && formats.contains(Symbology.DATA_MATRIX)) {
                 List<BarcodeHit> found = dmFit(ContentBounds.crop(gray, box), List.of(), true);
                 if (!found.isEmpty()) {
-                    accept(moved(found, PixelMap.IDENTITY, box[0], box[1]));
+                    accept(ScanFrame.moved(found, PixelMap.IDENTITY, box[0], box[1]));
                     continue;
                 }
             }
@@ -433,7 +327,7 @@ final class Scan {
         GrayU8 part = ContentBounds.crop(gray, box);
         Scan crop = new Scan(options.symbologies(formats).timeBudgetMillis(remainingMillis()), fanout);
         crop.whole = false;
-        accept(moved(crop.runWhole(part, part), PixelMap.IDENTITY, box[0], box[1]));
+        accept(ScanFrame.moved(crop.runWhole(part, part), PixelMap.IDENTITY, box[0], box[1]));
     }
 
     /** Whether the original attempt running now reads with its EAN/UPC reader first ({@link #tryOriginals}). */
@@ -467,6 +361,10 @@ final class Scan {
 
     /** The EAN/UPC formats {@link #tryOriginals} reads first. */
     private static final Set<Symbology> RETAIL = EnumSet.of(Symbology.EAN_13, Symbology.EAN_8, Symbology.UPC_A, Symbology.UPC_E);
+
+    static boolean retail(Symbology format) {
+        return RETAIL.contains(format);
+    }
 
     /**
      * The EAN/UPC reader of the original reads its rows, so a photo turned by 90 degrees returned the
@@ -611,7 +509,7 @@ final class Scan {
             stretched = null;
             // On a large frame the stretched frame and the illumination are made again for their turned copies,
             // not kept beside the variants: at 20 megapixels the two held 40 MB through them.
-            boolean keep = pixels(gray) < SIDE_BY_SIDE_PIXELS;
+            boolean keep = ScanFrame.keepVariants(gray);
             if (stretches) {
                 jobs.add(() -> readVariant(keep ? built(built, STRETCHED, () -> GrayImages.stretch(gray)) : taken(built, STRETCHED, () -> GrayImages.stretch(gray)),
                         PixelMap.IDENTITY, "contrast-stretch", 0, false, read, 0.74, all));
@@ -3955,7 +3853,7 @@ final class Scan {
             }
             if (stamp && Math.min(gray.width, gray.height) >= 800) {
                 Transformed half = Geometry.boxDownscaled(gray, 2);
-                accept(moved(dataMatrixTrace(TraceMatrix.of(half.image()), within()), half.toSource(), 0, 0));
+                accept(ScanFrame.moved(dataMatrixTrace(TraceMatrix.of(half.image()), within()), half.toSource(), 0, 0));
             }
         }
     }
@@ -4173,7 +4071,7 @@ final class Scan {
             GrayU8 image = frame == null ? gray : frame.image();
             BlackMatrix black = frame == null && frameBlack != null
                     ? frameBlack : BinaryBitmap.hybrid(new GrayLuminanceSource(image)).getBlackMatrix();
-            boolean thorough = pdf417Guards.size() >= MANY_GUARDS || pixels(image) < SMALL_FRAME * 4L;
+            boolean thorough = pdf417Guards.size() >= MANY_GUARDS || ScanFrame.pixels(image) < SMALL_FRAME * 4L;
             List<List<ImagePoint>> before = new ArrayList<>();
             for (BarcodeHit hit : hits.list()) {
                 if (hit.corners().size() > 2) {
@@ -4681,7 +4579,7 @@ final class Scan {
                 shown.remove(symbology);
             }
         }
-        if (pixels(gray) > SMALL_FRAME && !qrEvidence && aztecRings.isEmpty() && TextureBoxes.find(gray).isEmpty()) {
+        if (ScanFrame.pixels(gray) > SMALL_FRAME && !qrEvidence && aztecRings.isEmpty() && TextureBoxes.find(gray).isEmpty()) {
             shown.removeAll(EnumSet.of(Symbology.QR_CODE, Symbology.MICRO_QR, Symbology.AZTEC, Symbology.DATA_MATRIX));
             if (!pdf417Shown()) {
                 shown.remove(Symbology.PDF_417);
