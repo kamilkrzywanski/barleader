@@ -26,12 +26,8 @@ import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import io.github.kamilkrzywanski.barleader.image.PixelMap;
 import io.github.kamilkrzywanski.barleader.image.Transformed;
 import io.github.kamilkrzywanski.barleader.locate.RegionLocalizer;
-import io.github.kamilkrzywanski.barleader.locate.dm.AztecDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.AztecFit;
-import io.github.kamilkrzywanski.barleader.locate.dm.DataMatrixDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.DmFit;
-import io.github.kamilkrzywanski.barleader.locate.dm.MicroQrDetector;
-import io.github.kamilkrzywanski.barleader.locate.dm.QrDetector;
 import io.github.kamilkrzywanski.barleader.locate.dm.QrFit;
 import io.github.kamilkrzywanski.barleader.locate.dm.TraceMatrix;
 import io.github.kamilkrzywanski.barleader.preprocess.Thresholds;
@@ -113,21 +109,7 @@ final class Scan {
     /** The matrix of the 2D traces ({@link #trace(GrayU8)}), and the image it is of. */
     private TraceMatrix trace;
     private GrayU8 traced;
-    /** Whether {@link #matrixEvidence} ran, and what it found. */
-    private boolean evidence;
-    private boolean qrEvidence;
-    private boolean aztecEvidence;
-    /** The PDF417 start and stop patterns of the frame, as x and y ({@link #pdf417Shown}). */
-    private List<int[]> pdf417Guards = List.of();
-    /** The hybrid matrix of the frame the patterns were looked for on. */
-    private BlackMatrix frameBlack;
-    /**
-     * The QR finder rings and the Aztec bullseyes {@link #matrixEvidence} saw that look like one
-     * ({@link #squaresOrPairs}, {@link #squares}), as x, y and size in the frame's pixels. What gates the
-     * variants, {@link #qrEvidence} and {@link #aztecEvidence}, counts all it saw.
-     */
-    private List<double[]> qrRings = List.of();
-    private List<double[]> aztecRings = List.of();
+    private final MatrixEvidence matrixSigns = new MatrixEvidence();
     /** Where the linear readers of the whole-frame variants read ({@link #linearRegions(GrayU8)}). */
     private volatile List<double[]> linearRegions;
     private int segmentLimit;
@@ -274,7 +256,7 @@ final class Scan {
             int[] box = {Math.max(0, patch.x0() - aroundX), Math.max(0, patch.y0() - aroundY),
                     Math.min(gray.width, patch.x1() + aroundX), Math.min(gray.height, patch.y1() + aroundY)};
             if (!looked && formats.contains(Symbology.DATA_MATRIX)) {
-                List<BarcodeHit> found = dmFit(ContentBounds.crop(gray, box), List.of(), true);
+                List<BarcodeHit> found = MatrixReader.dmFit(ContentBounds.crop(gray, box), List.of(), true);
                 if (!found.isEmpty()) {
                     accept(ScanFrame.moved(found, PixelMap.IDENTITY, box[0], box[1]));
                     continue;
@@ -437,7 +419,7 @@ final class Scan {
             // locators found, and the matrix readers only on a frame that shows their finders:
             // both are found side by side, before the variants run in parallel.
             fanout.runAll(List.of(() -> linearRegions(gray), () -> {
-                if (!evidence) {
+                if (!matrixSigns.collected) {
                     matrixEvidence(gray, built);
                 }
             }));
@@ -638,7 +620,7 @@ final class Scan {
         // reads every value it read before and 6 wrong texts fewer, in a median of two thirds less
         // CPU: where everything located was read, its own steps added wrong texts and duplicates.
         if (options.findAll() && !hits.isEmpty()) {
-            if (!evidence) {
+            if (!matrixSigns.collected) {
                 linearRegions(gray);
                 matrixEvidence(gray, built);
             }
@@ -650,7 +632,7 @@ final class Scan {
         // of, and where it shows none it ends here (shown). The sweep of LinearBand alone took a tenth of
         // the CPU time of aggressive mode with findAll on our sets, most of it on photos without a barcode.
         if (hits.isEmpty()) {
-            if (!evidence) {
+            if (!matrixSigns.collected) {
                 linearRegions(gray);
                 matrixEvidence(gray, built);
             }
@@ -1746,14 +1728,14 @@ final class Scan {
         // frame shows a ring somewhere, or when nothing has looked for one. Of the snapshot photos
         // that look read, 5 without findAll and 44 with it, all show a ring but one pathological
         // sample, which then reads from its outline; of 300 KAIST photos without a barcode 21 show one.
-        boolean median = !evidence || qrEvidence;
-        traceJob(jobs, Symbology.QR_CODE, () -> qrTrace(gray, matrix.get(), within(), median));
-        traceJob(jobs, Symbology.MICRO_QR, () -> microQrTrace(matrix.get()));
-        traceJob(jobs, Symbology.AZTEC, () -> aztecTrace(matrix.get()));
-        traceJob(jobs, Symbology.DATA_MATRIX, () -> dataMatrixTrace(matrix.get(), within()));
+        boolean median = !matrixSigns.collected || matrixSigns.qrEvidence;
+        traceJob(jobs, Symbology.QR_CODE, () -> MatrixReader.qrTrace(gray, matrix.get(), within(), median));
+        traceJob(jobs, Symbology.MICRO_QR, () -> MatrixReader.microQrTrace(matrix.get()));
+        traceJob(jobs, Symbology.AZTEC, () -> MatrixReader.aztecTrace(matrix.get()));
+        traceJob(jobs, Symbology.DATA_MATRIX, () -> MatrixReader.dataMatrixTrace(matrix.get(), within()));
         // Scratches and noise that break a finder ring of a large symbol are gone on the halved frame.
         if (Math.min(gray.width, gray.height) >= HALVED_TRACE && unreadQrRing()) {
-            traceJob(jobs, Symbology.QR_CODE, () -> halvedQrTrace(gray));
+            traceJob(jobs, Symbology.QR_CODE, () -> MatrixReader.halvedQrTrace(gray));
         }
         return matrix;
     }
@@ -1763,7 +1745,7 @@ final class Scan {
 
     /** Whether {@link #matrixEvidence} saw a QR finder ring that lies under no read. */
     private boolean unreadQrRing() {
-        return hits.isEmpty() ? qrEvidence : unread(qrRings);
+        return hits.isEmpty() ? matrixSigns.qrEvidence : unread(matrixSigns.qrRings);
     }
 
     /** Whether one of {@code signs} lies under no read. */
@@ -1777,30 +1759,16 @@ final class Scan {
         return false;
     }
 
-    /** The QR codes the trace reads on {@code gray} halved. */
-    private static List<BarcodeHit> halvedQrTrace(GrayU8 gray) {
-        Transformed half = Geometry.boxDownscaled(gray, 2);
-        List<BarcodeHit> read = new ArrayList<>();
-        for (QrDetector.Found hit : TraceMatrix.of(half.image()).qr()) {
-            List<ImagePoint> corners = new ArrayList<>(4);
-            for (ImagePoint corner : hit.corners()) {
-                corners.add(half.toSource().toSource(corner.x(), corner.y()));
-            }
-            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, corners, hit.orientationDegrees(), 0.84, "qr-trace-2", hit.bytes(), "", hit.details()));
-        }
-        return read;
-    }
-
     /**
      * The QR codes whose finders show and whose modules no black matrix gave right, read from the gray ({@link QrFit}).
      * It takes no attempt, and once something is read it runs only while a finder ring lies under no read.
      */
     private void tryQrFit(GrayU8 gray) {
         if (!symbologies.contains(Symbology.QR_CODE) || budget.outOfTime()
-                || !hits.isEmpty() && !(options.findAll() && evidence && unreadQrRing())) {
+                || !hits.isEmpty() && !(options.findAll() && matrixSigns.collected && unreadQrRing())) {
             return;
         }
-        accept(qrFit(gray, trace(gray), hits.list(), options.findAll()));
+        accept(MatrixReader.qrFit(gray, trace(gray), hits.list(), options.findAll()));
     }
 
     /**
@@ -1809,10 +1777,10 @@ final class Scan {
      */
     private void tryAztecFit(GrayU8 gray) {
         if (!symbologies.contains(Symbology.AZTEC) || budget.outOfTime()
-                || !hits.isEmpty() && !(options.findAll() && evidence && unread(aztecRings))) {
+                || !hits.isEmpty() && !(options.findAll() && matrixSigns.collected && unread(matrixSigns.aztecRings))) {
             return;
         }
-        accept(aztecFit(gray, trace(gray), hits.list(), options.findAll()));
+        accept(MatrixReader.aztecFit(gray, trace(gray), hits.list(), options.findAll()));
     }
 
     /**
@@ -1822,43 +1790,8 @@ final class Scan {
      */
     private void tryDmFit(GrayU8 gray) {
         if (symbologies.contains(Symbology.DATA_MATRIX) && !budget.outOfTime()) {
-            accept(dmFit(gray, hits.list(), options.findAll()));
+            accept(MatrixReader.dmFit(gray, hits.list(), options.findAll()));
         }
-    }
-
-    private static List<BarcodeHit> dmFit(GrayU8 gray, List<BarcodeHit> before, boolean findAll) {
-        List<BarcodeHit> read = new ArrayList<>();
-        for (DataMatrixDetector.Found hit : DmFit.read(gray, outlines(before), findAll)) {
-            read.add(new BarcodeHit(hit.text(), Symbology.DATA_MATRIX, hit.corners(), hit.orientationDegrees(), 0.82, "dm-fit", hit.bytes(), "", hit.details()));
-        }
-        return read;
-    }
-
-    private static List<BarcodeHit> aztecFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before, boolean findAll) {
-        List<BarcodeHit> read = new ArrayList<>();
-        for (AztecDetector.Found hit : AztecFit.read(gray, matrix, outlines(before), findAll)) {
-            read.add(new BarcodeHit(hit.text(), Symbology.AZTEC, hit.corners(), hit.orientationDegrees(), 0.83, "aztec-fit", hit.bytes(), "", hit.details()));
-        }
-        return read;
-    }
-
-    private static List<BarcodeHit> qrFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before, boolean findAll) {
-        List<BarcodeHit> read = new ArrayList<>();
-        for (QrDetector.Found hit : QrFit.read(gray, matrix, outlines(before), findAll)) {
-            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, hit.corners(), hit.orientationDegrees(), 0.83, "qr-fit", hit.bytes(), "", hit.details()));
-        }
-        return read;
-    }
-
-    /** The corners of those hits that have an area. */
-    private static List<List<ImagePoint>> outlines(List<BarcodeHit> hits) {
-        List<List<ImagePoint>> corners = new ArrayList<>();
-        for (BarcodeHit hit : hits) {
-            if (hit.corners().size() > 2) {
-                corners.add(hit.corners());
-            }
-        }
-        return corners;
     }
 
     /** A trace of {@code symbology}, when asked for, that counts only while an attempt is left, as one. */
@@ -1890,83 +1823,6 @@ final class Scan {
     private void take(Runnable result) {
         result.run();
         missedOff |= stop() ? OFF_TRACES : 0;
-    }
-
-    /** What the QR trace reads on {@code gray}, whose trace matrix is {@code matrix}; its second look, at the median of the frame, only with {@code median}. */
-    private static List<BarcodeHit> qrTrace(GrayU8 gray, TraceMatrix matrix, java.util.function.Consumer<List<Runnable>> within,
-            boolean median) {
-        List<QrDetector.Found> found;
-        if (within == null) {
-            found = matrix.qr();
-            // Raw local-average misses salt-and-pepper the same way zxing-cpp 3.1.1 does.
-            // The median is a second look inside this attempt, not a looser finder threshold.
-            if (found.isEmpty() && median) {
-                found = QrDetector.read(GrayImages.median3(gray));
-            }
-            // An upright symbol that fills the image reads without its finders, which BoofCV's
-            // pathological samples cut, dot and pierce (QrPure).
-            if (found.isEmpty()) {
-                QrDetector.Found pure = matrix.qrPure(gray);
-                if (pure != null) {
-                    found = List.of(pure);
-                }
-            }
-        } else {
-            // The three looks side by side, the first that finds a symbol counting, as one after another.
-            Object[] looks = new Object[3];
-            within.accept(List.of(
-                    () -> looks[0] = matrix.qr(),
-                    () -> looks[1] = median ? QrDetector.read(GrayImages.median3(gray)) : List.of(),
-                    () -> looks[2] = matrix.qrPure(gray)));
-            @SuppressWarnings("unchecked")
-            List<QrDetector.Found> asItIs = (List<QrDetector.Found>) looks[0];
-            @SuppressWarnings("unchecked")
-            List<QrDetector.Found> smoothed = (List<QrDetector.Found>) looks[1];
-            QrDetector.Found pure = (QrDetector.Found) looks[2];
-            found = !asItIs.isEmpty() ? asItIs : !smoothed.isEmpty() ? smoothed : pure != null ? List.of(pure) : List.of();
-        }
-        List<BarcodeHit> read = new ArrayList<>(found.size());
-        for (QrDetector.Found hit : found) {
-            read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, frameCorners(hit.corners()), hit.orientationDegrees(), 0.85,
-                    "qr-trace", hit.bytes(), "", hit.details()));
-        }
-        return read;
-    }
-
-    private static List<BarcodeHit> microQrTrace(TraceMatrix matrix) {
-        List<BarcodeHit> read = new ArrayList<>();
-        for (MicroQrDetector.Found found : matrix.microQr()) {
-            read.add(new BarcodeHit(found.text(), Symbology.MICRO_QR, frameCorners(found.corners()), found.orientationDegrees(),
-                    0.85, "mqr-trace", found.bytes(), "", found.details()));
-        }
-        return read;
-    }
-
-    private static List<BarcodeHit> aztecTrace(TraceMatrix matrix) {
-        List<BarcodeHit> read = new ArrayList<>();
-        for (AztecDetector.Found found : matrix.aztec()) {
-            read.add(new BarcodeHit(found.text(), Symbology.AZTEC, frameCorners(found.corners()), found.orientationDegrees(),
-                    0.85, "aztec-trace", found.bytes(), "", found.details()));
-        }
-        return read;
-    }
-
-    private static List<BarcodeHit> dataMatrixTrace(TraceMatrix matrix, java.util.function.Consumer<List<Runnable>> within) {
-        List<BarcodeHit> read = new ArrayList<>();
-        for (DataMatrixDetector.Found found : matrix.dataMatrix(within)) {
-            read.add(new BarcodeHit(found.text(), Symbology.DATA_MATRIX, frameCorners(found.corners()), found.orientationDegrees(),
-                    0.85, "dm-trace", found.bytes(), "", found.details()));
-        }
-        return read;
-    }
-
-    /** The corners of a trace, which reads the frame itself. */
-    private static List<ImagePoint> frameCorners(List<ImagePoint> corners) {
-        List<ImagePoint> mapped = new ArrayList<>(corners.size());
-        for (ImagePoint corner : corners) {
-            mapped.add(PixelMap.IDENTITY.toSource(corner.x(), corner.y()));
-        }
-        return mapped;
     }
 
     private void locate(GrayU8 gray) {
@@ -2534,19 +2390,19 @@ final class Scan {
         }
         if (symbologies.contains(Symbology.QR_CODE)) {
             jobs.add(() -> {
-                List<BarcodeHit> read = qrFit(gray, matrix.get(), List.of(), options.findAll());
+                List<BarcodeHit> read = MatrixReader.qrFit(gray, matrix.get(), List.of(), options.findAll());
                 return () -> accept(read);
             });
         }
         if (symbologies.contains(Symbology.AZTEC)) {
             jobs.add(() -> {
-                List<BarcodeHit> read = aztecFit(gray, matrix.get(), List.of(), options.findAll());
+                List<BarcodeHit> read = MatrixReader.aztecFit(gray, matrix.get(), List.of(), options.findAll());
                 return () -> accept(read);
             });
         }
         if (whole && symbologies.contains(Symbology.DATA_MATRIX)) {
             jobs.add(() -> {
-                List<BarcodeHit> read = dmFit(gray, List.of(), options.findAll());
+                List<BarcodeHit> read = MatrixReader.dmFit(gray, List.of(), options.findAll());
                 return () -> accept(read);
             });
         }
@@ -2572,29 +2428,6 @@ final class Scan {
     private static final int OFF_TRACES = 1;
     private static final int OFF_DEBLUR = 2;
 
-    /** A value built once, by the first job that asks for it; a job that asks meanwhile waits for it. */
-    private static final class Once<T> {
-        private java.util.function.Supplier<T> make;
-        private T value;
-
-        Once(java.util.function.Supplier<T> make) {
-            this.make = make;
-        }
-
-        synchronized T get() {
-            if (make != null) {
-                value = make.get();
-                make = null;
-            }
-            return value;
-        }
-
-        /** The value if a job built it, or null. */
-        synchronized T made() {
-            return value;
-        }
-    }
-
     /**
      * The matrix the QR, Micro QR, Aztec and Data Matrix traces of {@code gray} share, built once:
      * the frame's, or late in aggressive mode its inverted copy's, which the detectors read in the
@@ -2608,113 +2441,9 @@ final class Scan {
         return trace;
     }
 
-    /**
-     * Whether the frame shows what the QR and Micro QR detectors, or the Aztec detector, start
-     * from: a finder ring, or a bullseye centre, in either polarity, on the hybrid matrix of the
-     * frame, on the matrix of the traces, or for QR on the frame halved or quartered. Of the 143
-     * snapshot photos whose QR code a variant read every one shows a ring there, and the one Aztec
-     * a variant read shows a centre; of 300 KAIST photos without a barcode 21 show a ring and 52 a
-     * centre. A variant reads those symbologies only when the frame shows them.
-     */
     private void matrixEvidence(GrayU8 gray, AtomicReferenceArray<Object> built) {
-        boolean qr = symbologies.contains(Symbology.QR_CODE) || symbologies.contains(Symbology.MICRO_QR)
-                || symbologies.contains(Symbology.RMQR);
-        boolean aztec = symbologies.contains(Symbology.AZTEC);
-        boolean pdf417 = symbologies.contains(Symbology.PDF_417);
-        evidence = true;
-        if (!qr && !aztec && !pdf417) {
-            return;
-        }
-        // Cheapest first: the traces read their matrix anyway, a quarter frame is small, and the
-        // hybrid matrix of the frame and of the halved frame are built only when still needed.
-        // The signs of QR, Aztec and PDF417 are found side by side; each is built once.
-        Once<TraceMatrix> frameTrace = new Once<>(() -> trace(gray));
-        Once<BlackMatrix> whole = new Once<>(() -> {
-            BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(gray));
-            return (fanout.parallel() ? bitmap.sideBySide(fanout::runAll) : bitmap).getBlackMatrix();
-        });
-        List<Runnable> signs = new ArrayList<>(3);
-        if (qr) {
-            signs.add(() -> {
-                List<double[]> at = frameTrace.get().qrFinders();
-                if (at.isEmpty() && Math.min(gray.width, gray.height) >= 1400) {
-                    GrayU8 quarter = Geometry.boxDownscaled(gray, 4).image();
-                    at = scaled(TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(quarter)).getBlackMatrix()), 4);
-                }
-                if (at.isEmpty()) {
-                    at = TraceMatrix.qrFinders(whole.get());
-                }
-                if (at.isEmpty() && Math.min(gray.width, gray.height) >= 800) {
-                    Transformed half = built(built, 3, () -> Geometry.boxDownscaled(gray, 2));
-                    at = scaled(TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(half.image())).getBlackMatrix()), 2);
-                }
-                qrRings = squaresOrPairs(at);
-                qrEvidence = !at.isEmpty();
-            });
-        }
-        if (aztec) {
-            signs.add(() -> {
-                List<double[]> at = frameTrace.get().aztecCentres();
-                List<double[]> square = squares(at);
-                // Fast mode that stops at its first hit asks only whether there is a centre at all.
-                if (square.isEmpty() && (at.isEmpty() || options.findAll() || options.mode() == DecodeMode.AGGRESSIVE)) {
-                    List<double[]> hybrid = TraceMatrix.aztecCentres(whole.get());
-                    at = at.isEmpty() ? hybrid : at;
-                    square = squares(hybrid);
-                }
-                aztecRings = square;
-                aztecEvidence = !at.isEmpty();
-            });
-        }
-        if (pdf417) {
-            signs.add(() -> {
-                frameBlack = whole.get();
-                pdf417Guards = BitmapDecoder.pdf417Guards(frameBlack);
-            });
-        }
-        fanout.runAll(signs);
-    }
-
-    /** The rings or bullseyes of {@code signs} a square fits. */
-    private static List<double[]> squares(List<double[]> signs) {
-        List<double[]> out = new ArrayList<>();
-        for (double[] sign : signs) {
-            if (sign[3] == 1) {
-                out.add(sign);
-            }
-        }
-        return out;
-    }
-
-    /**
-     * The QR finder rings of {@code rings} that {@link #everythingRead} asks a read for: those a square fits,
-     * and those with another of about their size as near as the finders of one symbol lie, as blur and glare
-     * round the rings of a whole symbol. Of 1,282 images of our sets with a ring under no read 448 keep one,
-     * and 27 of 2,592 QR codes read have none left.
-     */
-    private static List<double[]> squaresOrPairs(List<double[]> rings) {
-        List<double[]> out = new ArrayList<>();
-        for (double[] ring : rings) {
-            boolean kept = ring[3] == 1;
-            for (int i = 0; i < rings.size() && !kept; i++) {
-                double[] other = rings.get(i);
-                double apart = Math.hypot(ring[0] - other[0], ring[1] - other[1]) / ring[2];
-                kept = other[2] > 0.6 * ring[2] && other[2] < 1.6 * ring[2] && apart > 1.2 && apart < 25;
-            }
-            if (kept) {
-                out.add(ring);
-            }
-        }
-        return out;
-    }
-
-    /** {@code points} of an image {@code factor} times smaller, in the frame's pixels. */
-    private static List<double[]> scaled(List<double[]> points, int factor) {
-        List<double[]> out = new ArrayList<>(points.size());
-        for (double[] p : points) {
-            out.add(new double[]{p[0] * factor, p[1] * factor, p[2] * factor, p[3]});
-        }
-        return out;
+        matrixSigns.collect(gray, options, symbologies, fanout, () -> trace(gray),
+                () -> built(built, 3, () -> Geometry.boxDownscaled(gray, 2)));
     }
 
     /**
@@ -2752,7 +2481,7 @@ final class Scan {
     private void lookForDataMatrix(GrayU8 gray) {
         if (whole && symbologies.contains(Symbology.DATA_MATRIX) && !stop()) {
             budget.count();
-            accept(dataMatrixTrace(trace(gray), within()));
+            accept(MatrixReader.dataMatrixTrace(trace(gray), within()));
             boolean stamp = false;
             for (BarcodeHit hit : hits.list()) {
                 if (hit.symbology() == Symbology.DATA_MATRIX) {
@@ -2762,7 +2491,7 @@ final class Scan {
             }
             if (stamp && Math.min(gray.width, gray.height) >= 800) {
                 Transformed half = Geometry.boxDownscaled(gray, 2);
-                accept(ScanFrame.moved(dataMatrixTrace(TraceMatrix.of(half.image()), within()), half.toSource(), 0, 0));
+                accept(ScanFrame.moved(MatrixReader.dataMatrixTrace(TraceMatrix.of(half.image()), within()), half.toSource(), 0, 0));
             }
         }
     }
@@ -2819,7 +2548,7 @@ final class Scan {
     private List<int[]> unreadRingBoxes(GrayU8 gray, List<BarcodeHit> read) {
         if (symbologies.contains(Symbology.PDF_417)) {
             List<double[]> regions = linearRegions;
-            for (int[] guard : pdf417Guards) {
+            for (int[] guard : matrixSigns.pdf417Guards) {
                 if (regions != null && !inRegion(guard[0], guard[1], regions) || !pdf417Sign(guard)) {
                     continue;
                 }
@@ -2829,8 +2558,8 @@ final class Scan {
             }
         }
         List<int[]> boxes = new ArrayList<>();
-        List<double[]> signs = new ArrayList<>(qrRings);
-        signs.addAll(aztecRings);
+        List<double[]> signs = new ArrayList<>(matrixSigns.qrRings);
+        signs.addAll(matrixSigns.aztecRings);
         for (double[] ring : signs) {
             if (signRead(read, ring[0], ring[1])) {
                 continue;
@@ -2864,19 +2593,19 @@ final class Scan {
      * region of the locators that counts ({@link #pdf417Sign}), lies under one of {@code read}.
      */
     private boolean matrixSignsRead(List<BarcodeHit> read) {
-        for (double[] ring : qrRings) {
+        for (double[] ring : matrixSigns.qrRings) {
             if (!signRead(read, ring[0], ring[1])) {
                 return false;
             }
         }
-        for (double[] centre : aztecRings) {
+        for (double[] centre : matrixSigns.aztecRings) {
             if (!signRead(read, centre[0], centre[1])) {
                 return false;
             }
         }
         if (symbologies.contains(Symbology.PDF_417)) {
             List<double[]> regions = linearRegions;
-            for (int[] guard : pdf417Guards) {
+            for (int[] guard : matrixSigns.pdf417Guards) {
                 if (regions != null && !inRegion(guard[0], guard[1], regions) || !pdf417Sign(guard)) {
                     continue;
                 }
@@ -2912,7 +2641,7 @@ final class Scan {
         }
         if (symbologies.contains(Symbology.PDF_417)) {
             List<double[]> regions = linearRegions;
-            for (int[] guard : pdf417Guards) {
+            for (int[] guard : matrixSigns.pdf417Guards) {
                 if (regions != null && !inRegion(guard[0], guard[1], regions) || !pdf417Sign(guard)) {
                     continue;
                 }
@@ -2969,7 +2698,7 @@ final class Scan {
         }
         boolean read = hits.list().stream().anyMatch(hit -> hit.symbology() == Symbology.PDF_417);
         for (int factor = 1; factor <= 4 && Math.min(gray.width, gray.height) / factor >= 200; factor *= 2) {
-            if (budget.outOfTime() || (read || factor > 1 && pdf417Guards.size() < MANY_GUARDS) && !unreadPdf417()) {
+            if (budget.outOfTime() || (read || factor > 1 && matrixSigns.pdf417Guards.size() < MANY_GUARDS) && !unreadPdf417()) {
                 return;
             }
             Transformed frame = null;
@@ -2978,9 +2707,9 @@ final class Scan {
                 frame = factor == 2 ? built(built, 3, () -> Geometry.boxDownscaled(gray, 2)) : Geometry.boxDownscaled(gray, by);
             }
             GrayU8 image = frame == null ? gray : frame.image();
-            BlackMatrix black = frame == null && frameBlack != null
-                    ? frameBlack : BinaryBitmap.hybrid(new GrayLuminanceSource(image)).getBlackMatrix();
-            boolean thorough = pdf417Guards.size() >= MANY_GUARDS || ScanFrame.pixels(image) < SMALL_FRAME * 4L;
+            BlackMatrix black = frame == null && matrixSigns.frameBlack != null
+                    ? matrixSigns.frameBlack : BinaryBitmap.hybrid(new GrayLuminanceSource(image)).getBlackMatrix();
+            boolean thorough = matrixSigns.pdf417Guards.size() >= MANY_GUARDS || ScanFrame.pixels(image) < SMALL_FRAME * 4L;
             List<List<ImagePoint>> before = new ArrayList<>();
             for (BarcodeHit hit : hits.list()) {
                 if (hit.corners().size() > 2) {
@@ -3008,7 +2737,7 @@ final class Scan {
     /** Whether a PDF417 start or stop pattern that counts ({@link #pdf417Sign}) lies under no read. */
     private boolean unreadPdf417() {
         List<BarcodeHit> read = hits.list();
-        for (int[] guard : pdf417Guards) {
+        for (int[] guard : matrixSigns.pdf417Guards) {
             if (pdf417Sign(guard) && !signRead(read, guard[0], guard[1])) {
                 return true;
             }
@@ -3022,7 +2751,7 @@ final class Scan {
      */
     private boolean pdf417Sign(int[] guard) {
         int near = 0;
-        for (int[] other : pdf417Guards) {
+        for (int[] other : matrixSigns.pdf417Guards) {
             if (other != guard && (Math.abs(other[0] - guard[0]) <= 16 && Math.abs(other[1] - guard[1]) <= 96
                     || Math.abs(other[1] - guard[1]) <= 16 && Math.abs(other[0] - guard[0]) <= 96)) {
                 near++;
@@ -3219,14 +2948,14 @@ final class Scan {
      * Unchanged before the evidence is in.
      */
     private Set<Symbology> gated(Set<Symbology> formats) {
-        if (!evidence || formats.isEmpty()) {
+        if (!matrixSigns.collected || formats.isEmpty()) {
             return formats;
         }
         EnumSet<Symbology> out = EnumSet.copyOf(formats);
-        if (!qrEvidence) {
+        if (!matrixSigns.qrEvidence) {
             out.removeAll(EnumSet.of(Symbology.QR_CODE, Symbology.MICRO_QR, Symbology.RMQR));
         }
-        if (!aztecEvidence) {
+        if (!matrixSigns.aztecEvidence) {
             out.remove(Symbology.AZTEC);
         }
         if (!pdf417Shown()) {
@@ -3244,9 +2973,9 @@ final class Scan {
     private boolean pdf417Shown() {
         List<double[]> regions = linearRegions;
         if (regions == null) {
-            return !pdf417Guards.isEmpty();
+            return !matrixSigns.pdf417Guards.isEmpty();
         }
-        for (int[] guard : pdf417Guards) {
+        for (int[] guard : matrixSigns.pdf417Guards) {
             for (double[] region : regions) {
                 if (guard[0] >= region[0] && guard[0] <= region[2] && guard[1] >= region[1] && guard[1] <= region[3]) {
                     return true;
@@ -3488,7 +3217,7 @@ final class Scan {
                 shown.remove(symbology);
             }
         }
-        if (ScanFrame.pixels(gray) > SMALL_FRAME && !qrEvidence && aztecRings.isEmpty() && TextureBoxes.find(gray).isEmpty()) {
+        if (ScanFrame.pixels(gray) > SMALL_FRAME && !matrixSigns.qrEvidence && matrixSigns.aztecRings.isEmpty() && TextureBoxes.find(gray).isEmpty()) {
             shown.removeAll(EnumSet.of(Symbology.QR_CODE, Symbology.MICRO_QR, Symbology.AZTEC, Symbology.DATA_MATRIX));
             if (!pdf417Shown()) {
                 shown.remove(Symbology.PDF_417);
