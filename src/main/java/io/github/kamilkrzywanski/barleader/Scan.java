@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader;
 
+import io.github.kamilkrzywanski.barleader.ScanBudget.Logged;
 import io.github.kamilkrzywanski.barleader.decode.BitmapDecoder;
 import io.github.kamilkrzywanski.barleader.decode.Code128Fit;
 import io.github.kamilkrzywanski.barleader.decode.Code39Fit;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -61,15 +63,7 @@ final class Scan {
     private final RegionLocalizer localizer = new RegionLocalizer();
     /** Limited on large frames by {@link ScanFrame#limit}. */
     private Fanout fanout;
-    private final long startNanos;
-    /** {@code Long.MAX_VALUE} when the read has no time budget. */
-    private final long budgetNanos;
-    private int attempts;
-    /**
-     * Attempts that fast mode's steps after the variants took in aggressive mode, which the
-     * aggressive steps after them get on top of their own budget.
-     */
-    private int lent;
+    private final ScanBudget budget;
     /** A read of the candidates first that waits for the variants of the whole frame ({@link #confirmedEarly}). */
     private HitCollector held;
     /** Crops from the band search, reused by the late unsharp that sits in the gaussian slot. */
@@ -149,16 +143,6 @@ final class Scan {
     private List<double[]> aztecRings = List.of();
     /** Where the linear readers of the whole-frame variants read ({@link #linearRegions(GrayU8)}). */
     private volatile List<double[]> linearRegions;
-    /** The attempts of the step this thread runs as a job of aggressive mode's own steps ({@link #readTailSideBySide}), or null. */
-    private final ThreadLocal<StepLog> logged = new ThreadLocal<>();
-    /**
-     * Set once those steps are taken no further: a step still running then makes no more attempts.
-     * Only the calling thread writes it, as it checks and replays the steps in order; the jobs read it.
-     */
-    private volatile boolean tailStopped;
-    /** How many attempts each of those steps logged once it finished, -1 before; and how many were left when they started. */
-    private java.util.concurrent.atomic.AtomicIntegerArray tailCounts;
-    private int tailBudget;
     private int segmentLimit;
     /** The frame the regions are in, and how far from its edges a row runs along them ({@link #alongBorder}). */
     private int frameWidth;
@@ -176,9 +160,7 @@ final class Scan {
         this.options = options;
         this.symbologies = options.symbologies();
         this.fanout = fanout;
-        this.startNanos = System.nanoTime();
-        long millis = options.timeBudgetMillis();
-        this.budgetNanos = millis >= Long.MAX_VALUE / 1_000_000L ? Long.MAX_VALUE : millis * 1_000_000L;
+        this.budget = new ScanBudget(options);
     }
 
     List<BarcodeHit> run(BufferedImage image) {
@@ -240,21 +222,14 @@ final class Scan {
         if (preview == null) {
             return List.of();
         }
-        Scan scan = new Scan(preview.options().timeBudgetMillis(remainingMillis()), fanout);
+        Scan scan = new Scan(preview.options().timeBudgetMillis(budget.remainingMillis()), fanout);
         GrayU8 small = preview.small().image();
         List<BarcodeHit> read = scan.runWhole(small, small);
         if (options.mode() == DecodeMode.AGGRESSIVE) {
             // Charge the preview against the same budget, excluding attempts lent to the variants.
-            attempts += scan.attempts - scan.lent;
+            budget.charge(scan.budget);
         }
         return preview.toSource(read);
-    }
-
-    private long remainingMillis() {
-        if (budgetNanos == Long.MAX_VALUE) {
-            return Long.MAX_VALUE;
-        }
-        return Math.max(1, (budgetNanos - (System.nanoTime() - startNanos)) / 1_000_000L);
     }
 
     /** Reads {@code gray} whole; {@code original} is what its first two attempts read, or null for {@link #luma}. */
@@ -290,7 +265,7 @@ final class Scan {
     private void readTextureBoxes(GrayU8 gray) {
         Set<Symbology> formats = EnumSet.copyOf(options.symbologies());
         formats.retainAll(EnumSet.of(Symbology.DATA_MATRIX, Symbology.QR_CODE, Symbology.MICRO_QR, Symbology.AZTEC));
-        if (formats.isEmpty() || outOfTime()) {
+        if (formats.isEmpty() || budget.outOfTime()) {
             return;
         }
         boolean looked = formats.contains(Symbology.DATA_MATRIX)
@@ -300,7 +275,7 @@ final class Scan {
         }
         int read = 0;
         for (TextureBoxes.Box patch : TextureBoxes.find(gray)) {
-            if (read == TEXTURE_BOXES || outOfTime()) {
+            if (read == TEXTURE_BOXES || budget.outOfTime()) {
                 return;
             }
             if (signRead(hits.list(), (patch.x0() + patch.x1()) / 2.0, (patch.y0() + patch.y1()) / 2.0)) {
@@ -325,7 +300,7 @@ final class Scan {
     /** Reads {@code box} of {@code gray}, as x0, y0, x1, y1, for {@code formats} with a scan of its own, and takes the hits back into the frame. */
     private void readBox(GrayU8 gray, int[] box, Set<Symbology> formats) {
         GrayU8 part = ContentBounds.crop(gray, box);
-        Scan crop = new Scan(options.symbologies(formats).timeBudgetMillis(remainingMillis()), fanout);
+        Scan crop = new Scan(options.symbologies(formats).timeBudgetMillis(budget.remainingMillis()), fanout);
         crop.whole = false;
         accept(ScanFrame.moved(crop.runWhole(part, part), PixelMap.IDENTITY, box[0], box[1]));
     }
@@ -373,7 +348,7 @@ final class Scan {
      * and an EAN or UPC it reads comes first.
      */
     private void retailTurned(GrayU8 gray, GrayU8 original) {
-        if (!retailFirstApplies() || hits.isEmpty() || outOfTime()) {
+        if (!retailFirstApplies() || hits.isEmpty() || budget.outOfTime()) {
             return;
         }
         for (BarcodeHit hit : hits.list()) {
@@ -387,7 +362,7 @@ final class Scan {
             return;
         }
         Transformed turned = Geometry.rotateOrthogonal(original, 90);
-        attempts++;
+        budget.count();
         List<BarcodeHit> found = BitmapDecoder.read(turned.image(), turned.toSource(), "original-retail-90", 90, 0.80, retail,
                 false, false, options.eanAddOn());
         if (!found.isEmpty()) {
@@ -416,9 +391,9 @@ final class Scan {
         boolean early = !options.findAll() && !stop() && !variants.isEmpty();
         if (early) {
             linearRegions(gray);
-            int spent = attempts;
+            int spent = budget.attempts();
             readCandidates(gray);
-            lent += attempts - spent;
+            budget.lendSince(spent);
             if (!hits.isEmpty() && !confirmedEarly(hits.list().get(0), gray)) {
                 held = hits;
                 hits = new HitCollector(gray);
@@ -434,9 +409,9 @@ final class Scan {
         boolean candidatesFirst = options.findAll() && !stop() && !variants.isEmpty();
         if (candidatesFirst) {
             linearRegions(gray);
-            int spent = attempts;
+            int spent = budget.attempts();
             readCandidates(gray);
-            lent += attempts - spent;
+            budget.lendSince(spent);
         }
         // With findAll, once the original or the candidates read something, the variants leave out
         // the inverted frame and both thresholds of the whole frame, turned or not: on such images
@@ -568,7 +543,7 @@ final class Scan {
             // mode, and of 930 photos turned by 90 degrees 827 read instead of 805. They come last,
             // and like the fits they take no attempt slot, so the steps after them keep theirs.
             Set<Symbology> across = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
-            if (!across.isEmpty() && (hits.isEmpty() || all) && !outOfTime()) {
+            if (!across.isEmpty() && (hits.isEmpty() || all) && !budget.outOfTime()) {
                 List<Callable<List<BarcodeHit>>> crossed = new ArrayList<>();
                 // Each turned copy takes its frame out of the slot: once read, nothing reads it again.
                 if (stretches) {
@@ -603,7 +578,7 @@ final class Scan {
                 if (!readFirst) {
                     crossed.add(() -> readTurned(GrayImages.invert(gray), PixelMap.IDENTITY, "inverted-luma-90", false, across, 0.84, all));
                 }
-                fanout.inOrder(crossed, () -> outOfTime() || !all && !hits.isEmpty(), found -> {
+                fanout.inOrder(crossed, () -> budget.outOfTime() || !all && !hits.isEmpty(), found -> {
                     if (found != null) {
                         accept(found);
                     }
@@ -641,7 +616,7 @@ final class Scan {
         if (candidatesFirst && everythingRead(gray)) {
             return hits.list();
         }
-        int before = attempts;
+        int before = budget.attempts();
         if (!together) {
             tryQrFit(gray);
             tryAztecFit(gray);
@@ -667,7 +642,7 @@ final class Scan {
         if (options.mode() == DecodeMode.FAST) {
             return hits.list();
         }
-        lent += attempts - before;
+        budget.lendSince(before);
         if (stop()) {
             return hits.list();
         }
@@ -854,8 +829,7 @@ final class Scan {
      * reads. The bands are found first, as later steps read their crops.
      */
     private void readTailSideBySide(GrayU8 gray) {
-        loggedSteps = 0;
-        tailStopped = false;
+        budget.beginTail();
         List<Callable<List<Logged>>> steps = new ArrayList<>();
         Set<Symbology> bandFormats = linearFormats();
         if ((hits.isEmpty() || options.findAll()) && !stop() && !bandFormats.isEmpty()) {
@@ -866,13 +840,13 @@ final class Scan {
             for (int index = 0; index < crops.size(); index++) {
                 LinearBand.Crop crop = crops.get(index);
                 int at = index;
-                steps.add(logging(() -> readBandCrop(crop, at, bandFormats, extra)));
+                steps.add(budget.logging(() -> readBandCrop(crop, at, bandFormats, extra)));
             }
         }
-        steps.add(logging(() -> tryDownscale(gray)));
-        steps.add(logging(() -> tryTiles(gray)));
+        steps.add(budget.logging(() -> tryDownscale(gray)));
+        steps.add(budget.logging(() -> tryTiles(gray)));
         Once<GrayU8> firstSauvola = new Once<>(() -> Thresholds.sauvola(gray, 0));
-        steps.add(logging(() -> {
+        steps.add(budget.logging(() -> {
             for (int i = 0; i < 2 && !stop(); i++) {
                 GrayU8 image = i == 0 ? firstSauvola.get() : Thresholds.sauvola(gray, i);
                 if (image == null) {
@@ -881,19 +855,19 @@ final class Scan {
                 tryBinary(image, "sauvola-" + i, false, 0.68);
             }
         }));
-        steps.add(logging(() -> {
+        steps.add(budget.logging(() -> {
             if (!stop() && Geometry.withinPixelBudget(gray.width, gray.height, 1.5)) {
                 Transformed scaled = Geometry.scale(gray, 1.5);
                 tryGray(scaled.image(), scaled.toSource(), "scale-1.5", 0, false, false, 0.80, false);
             }
         }));
-        steps.add(logging(() -> {
+        steps.add(budget.logging(() -> {
             if (!stop() && gray.width * (long) gray.height > 800L * 800L && Geometry.withinPixelBudget(gray.width, gray.height, 0.5)) {
                 Transformed scaled = Geometry.scale(gray, 0.5);
                 tryGray(scaled.image(), scaled.toSource(), "scale-0.5", 0, false, false, 0.80, false);
             }
         }));
-        steps.add(logging(() -> {
+        steps.add(budget.logging(() -> {
             if (!stop()) {
                 Set<Symbology> linear = linearFormats();
                 if (!options.findAll() && !bandCrops.isEmpty() && !linear.isEmpty()) {
@@ -906,12 +880,12 @@ final class Scan {
                 }
             }
         }));
-        steps.add(logging(() -> {
+        steps.add(budget.logging(() -> {
             if (!stop()) {
                 refineMissedBands(linearFormats());
             }
         }));
-        steps.add(logging(() -> {
+        steps.add(budget.logging(() -> {
             if (twoDimensional().isEmpty()) {
                 return;
             }
@@ -924,69 +898,18 @@ final class Scan {
                 }
             }
         }));
-        steps.add(logging(() -> locate(gray)));
-        tailCounts = new java.util.concurrent.atomic.AtomicIntegerArray(steps.size());
-        for (int i = 0; i < steps.size(); i++) {
-            tailCounts.set(i, -1);
-        }
-        tailBudget = options.maxAttempts() + lent - attempts;
-        fanout.inOrder(steps, () -> {
-            boolean stopped = stop();
-            tailStopped |= stopped;
-            return stopped;
-        }, this::replay);
-        tailStopped = true;
-    }
-
-    /** {@code step} as a job that logs its attempts on its own thread; the jobs are numbered in the order they are made. */
-    private Callable<List<Logged>> logging(Runnable step) {
-        int index = loggedSteps++;
-        return () -> {
-            StepLog log = new StepLog(index);
-            logged.set(log);
-            try {
-                step.run();
-            } finally {
-                logged.remove();
-            }
-            tailCounts.set(index, log.entries.size());
-            return log.entries;
-        };
-    }
-
-    private int loggedSteps;
-
-    /**
-     * Whether no further attempt of {@code log}'s step can count: the attempts the steps before it
-     * that finished logged, and its own, already use up the attempts left. A step before it still
-     * running only adds to them.
-     */
-    private boolean beyondBudget(StepLog log) {
-        int before = 0;
-        for (int i = 0; i < log.step; i++) {
-            before += Math.max(0, tailCounts.get(i));
-        }
-        return before + log.entries.size() >= tailBudget;
-    }
-
-    /** The attempts one step of {@link #readTailSideBySide} logged. */
-    private static final class StepLog {
-        final int step;
-        final List<Logged> entries = new ArrayList<>();
-
-        StepLog(int step) {
-            this.step = step;
-        }
+        steps.add(budget.logging(() -> locate(gray)));
+        budget.runTail(steps, fanout, this::stop, this::replay);
     }
 
     /** The attempts of a logged step, counted and taken as they were made, until the ladder stops. */
     private void replay(List<Logged> log) {
         for (Logged entry : log) {
             if (stop()) {
-                tailStopped = true;
+                budget.stopTail();
                 return;
             }
-            attempts++;
+            budget.count();
             switch (entry.kind()) {
                 case Logged.READ -> accept(entry.read());
                 case Logged.BAND -> acceptBand(entry.read());
@@ -997,16 +920,6 @@ final class Scan {
                 }
             }
         }
-    }
-
-    /**
-     * One attempt a logged step made: what {@link #tryGray} read, what {@link #tryBand} read, or a
-     * hit the localizer decoded or the correlator found, null when it found none.
-     */
-    private record Logged(int kind, List<BarcodeHit> read, BarcodeHit hit) {
-        static final int READ = 0;
-        static final int BAND = 1;
-        static final int HIT = 2;
     }
 
     /**
@@ -1502,10 +1415,10 @@ final class Scan {
      * band reads of fast mode use up all forty. The time budget still stops it.
      */
     private void tryCode128Fit(GrayU8 gray) {
-        if (!hits.isEmpty() && !options.findAll() || !symbologies.contains(Symbology.CODE_128) || outOfTime()) {
+        if (!hits.isEmpty() && !options.findAll() || !symbologies.contains(Symbology.CODE_128) || budget.outOfTime()) {
             return;
         }
-        fanout.inOrder(code128Fits(gray, List.copyOf(hits.list())), () -> outOfTime() || !options.findAll() && !hits.isEmpty(),
+        fanout.inOrder(code128Fits(gray, List.copyOf(hits.list())), () -> budget.outOfTime() || !options.findAll() && !hits.isEmpty(),
                 this::added);
     }
 
@@ -1540,10 +1453,10 @@ final class Scan {
 
     /** Code 39 with narrow bars of about a pixel, as {@link #tryCode128Fit} reads Code 128. */
     private void tryCode39Fit(GrayU8 gray) {
-        if (!hits.isEmpty() && !options.findAll() || !symbologies.contains(Symbology.CODE_39) || outOfTime()) {
+        if (!hits.isEmpty() && !options.findAll() || !symbologies.contains(Symbology.CODE_39) || budget.outOfTime()) {
             return;
         }
-        fanout.inOrder(code39Fits(gray, List.copyOf(hits.list())), () -> outOfTime() || !options.findAll() && !hits.isEmpty(),
+        fanout.inOrder(code39Fits(gray, List.copyOf(hits.list())), () -> budget.outOfTime() || !options.findAll() && !hits.isEmpty(),
                 this::added);
     }
 
@@ -1627,10 +1540,10 @@ final class Scan {
         boolean upcA = symbologies.contains(Symbology.UPC_A);
         // Unlike Code 128 not beside other hits with findAll: on shelf photos with many EAN-13
         // the strips beside the codes already read fitted random digits.
-        if (!hits.isEmpty() || !ean13 && !upcA || outOfTime()) {
+        if (!hits.isEmpty() || !ean13 && !upcA || budget.outOfTime()) {
             return;
         }
-        fanout.inOrder(eanFits(gray), () -> outOfTime() || !options.findAll() && !hits.isEmpty(), this::added);
+        fanout.inOrder(eanFits(gray), () -> budget.outOfTime() || !options.findAll() && !hits.isEmpty(), this::added);
     }
 
     /** {@link #tryEanFit} on each of the first strips ({@link #MAX_EAN_FIT_STRIPS}), side by side. */
@@ -1774,7 +1687,7 @@ final class Scan {
         if (!hits.isEmpty()) {
             return;
         }
-        fanout.inOrder(deblurredCrops(gray), () -> outOfTime() || !hits.isEmpty(), this::added);
+        fanout.inOrder(deblurredCrops(gray), () -> budget.outOfTime() || !hits.isEmpty(), this::added);
     }
 
     /** {@link #tryDeblurredBands} on each crop of {@link #bandCrops}, side by side; none without EAN-13 and UPC-A or without crops of {@link BarSegments}. */
@@ -1919,10 +1832,10 @@ final class Scan {
         boolean ean13 = symbologies.contains(Symbology.EAN_13);
         boolean upcA = symbologies.contains(Symbology.UPC_A);
         // Halves read no supplement, so they cannot give a symbol that has to carry one.
-        if (!hits.isEmpty() || !ean13 && !upcA || options.eanAddOn() == EanAddOn.REQUIRE || outOfTime()) {
+        if (!hits.isEmpty() || !ean13 && !upcA || options.eanAddOn() == EanAddOn.REQUIRE || budget.outOfTime()) {
             return;
         }
-        fanout.inOrder(halves(gray), () -> outOfTime() || !hits.isEmpty(), this::added);
+        fanout.inOrder(halves(gray), () -> budget.outOfTime() || !hits.isEmpty(), this::added);
     }
 
     /**
@@ -1948,7 +1861,7 @@ final class Scan {
                 BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(source.image()))
                         .restrictRows(linearRows(source.image().width, source.image().height, source.toSource()));
                 BarcodeHit hit = halvesHit(source, EanHalves.read(bitmap, 1));
-                return hit != null || outOfTime() ? hit : halvesHit(source, EanHalves.read(bitmap, 4));
+                return hit != null || budget.outOfTime() ? hit : halvesHit(source, EanHalves.read(bitmap, 4));
             });
         }
         return reads;
@@ -1986,10 +1899,10 @@ final class Scan {
      * band crops and the fits reached the labelled one. No attempt slot.
      */
     private void tryColourChannels() {
-        if (!hits.isEmpty() || outOfTime()) {
+        if (!hits.isEmpty() || budget.outOfTime()) {
             return;
         }
-        fanout.inOrder(channelReads(), () -> outOfTime() || !options.findAll() && !hits.isEmpty(), this::accept);
+        fanout.inOrder(channelReads(), () -> budget.outOfTime() || !options.findAll() && !hits.isEmpty(), this::accept);
     }
 
     /** {@link #tryColourChannels} on the brightest and on the darkest channel, side by side; none for a gray image. */
@@ -2071,7 +1984,7 @@ final class Scan {
     }
 
     private boolean rescueDone(boolean all) {
-        return outOfTime() || !all && !hits.isEmpty();
+        return budget.outOfTime() || !all && !hits.isEmpty();
     }
 
     /**
@@ -2288,12 +2201,12 @@ final class Scan {
         if (hit == null) {
             hit = correlateCrops(2);
         }
-        StepLog log = logged.get();
+        List<Logged> log = budget.log();
         if (log != null) {
-            log.entries.add(new Logged(Logged.HIT, null, hit));
+            log.add(new Logged(Logged.HIT, null, hit));
             return;
         }
-        attempts++;
+        budget.count();
         if (hit != null) {
             hits.add(hit);
         }
@@ -2762,7 +2675,7 @@ final class Scan {
      * It takes no attempt, and once something is read it runs only while a finder ring lies under no read.
      */
     private void tryQrFit(GrayU8 gray) {
-        if (!symbologies.contains(Symbology.QR_CODE) || outOfTime()
+        if (!symbologies.contains(Symbology.QR_CODE) || budget.outOfTime()
                 || !hits.isEmpty() && !(options.findAll() && evidence && unreadQrRing())) {
             return;
         }
@@ -2774,7 +2687,7 @@ final class Scan {
      * ({@link AztecFit}). It takes no attempt, and once something is read it runs only while a bullseye lies under no read.
      */
     private void tryAztecFit(GrayU8 gray) {
-        if (!symbologies.contains(Symbology.AZTEC) || outOfTime()
+        if (!symbologies.contains(Symbology.AZTEC) || budget.outOfTime()
                 || !hits.isEmpty() && !(options.findAll() && evidence && unread(aztecRings))) {
             return;
         }
@@ -2787,7 +2700,7 @@ final class Scan {
      * only when they read nothing: most frames without a read at that point show no Data Matrix.
      */
     private void tryDmFit(GrayU8 gray) {
-        if (symbologies.contains(Symbology.DATA_MATRIX) && !outOfTime()) {
+        if (symbologies.contains(Symbology.DATA_MATRIX) && !budget.outOfTime()) {
             accept(dmFit(gray, hits.list(), options.findAll()));
         }
     }
@@ -2836,7 +2749,7 @@ final class Scan {
             List<BarcodeHit> found = (missedOff & OFF_TRACES) != 0 ? null : read.call();
             return () -> {
                 if (!stop()) {
-                    attempts++;
+                    budget.count();
                     accept(found);
                 }
             };
@@ -2950,12 +2863,12 @@ final class Scan {
                 if (stop()) {
                     return;
                 }
-                StepLog log = logged.get();
+                List<Logged> log = budget.log();
                 if (log != null) {
-                    log.entries.add(new Logged(Logged.HIT, null, hit));
+                    log.add(new Logged(Logged.HIT, null, hit));
                     return;
                 }
-                attempts++;
+                budget.count();
                 hits.add(hit);
             }
 
@@ -3088,7 +3001,7 @@ final class Scan {
                 formats.contains(Symbology.UPC_E) && options.eanAddOn() == EanAddOn.IGNORE);
         BarcodeHit pending = null;
         if (lines != null) {
-            attempts++;
+            budget.count();
             if (options.findAll()) {
                 // A read on two lines only counts with findAll when the frame confirms it.
                 lines.removeIf(hit -> !confirmedEarly(hit, gray));
@@ -3114,7 +3027,7 @@ final class Scan {
         }
         fanout.inOrder(stripReads, this::stop, read -> {
             if (read != null) {
-                attempts++;
+                budget.count();
                 accept(read);
             }
         });
@@ -3159,7 +3072,7 @@ final class Scan {
             switch (candidate.take()) {
                 case CROP -> {
                     if (!stop() && read != null) {
-                        attempts++;
+                        budget.count();
                         acceptBand(read);
                     }
                 }
@@ -3169,13 +3082,13 @@ final class Scan {
                 }
                 case THRESHOLD -> {
                     if (thresholds[1] && !stop() && read != null) {
-                        attempts++;
+                        budget.count();
                         accept(read);
                     }
                 }
                 case RESCUE -> acceptRescued(gray, read);
                 case SHORT -> {
-                    if (hits.isEmpty() && !outOfTime()) {
+                    if (hits.isEmpty() && !budget.outOfTime()) {
                         acceptRescued(gray, read);
                     }
                 }
@@ -3329,7 +3242,7 @@ final class Scan {
     private int candidatesOff(boolean[] thresholds, Set<Symbology> longer, boolean all) {
         boolean noThresholds = thresholds[0] ? !thresholds[1] : longer.isEmpty() || !hits.isEmpty();
         return (stop() ? OFF_ATTEMPTS : 0) | (noThresholds ? OFF_THRESHOLDS : 0)
-                | (rescueDone(all) ? OFF_RESCUE : 0) | (!hits.isEmpty() || outOfTime() ? OFF_SHORT : 0);
+                | (rescueDone(all) ? OFF_RESCUE : 0) | (!hits.isEmpty() || budget.outOfTime() ? OFF_SHORT : 0);
     }
 
     /** The jobs of {@link #readCandidates} that can no longer count, which then do not run. */
@@ -3642,7 +3555,7 @@ final class Scan {
             });
         }
         missedOff = 0;
-        fanout.inOrder(jobs, () -> !hits.isEmpty() || outOfTime(), this::take);
+        fanout.inOrder(jobs, () -> !hits.isEmpty() || budget.outOfTime(), this::take);
         keepTrace(gray, matrix);
         if (held != null && hits.isEmpty()) {
             hits = held;
@@ -3842,7 +3755,7 @@ final class Scan {
      */
     private void lookForDataMatrix(GrayU8 gray) {
         if (whole && symbologies.contains(Symbology.DATA_MATRIX) && !stop()) {
-            attempts++;
+            budget.count();
             accept(dataMatrixTrace(trace(gray), within()));
             boolean stamp = false;
             for (BarcodeHit hit : hits.list()) {
@@ -4060,7 +3973,7 @@ final class Scan {
         }
         boolean read = hits.list().stream().anyMatch(hit -> hit.symbology() == Symbology.PDF_417);
         for (int factor = 1; factor <= 4 && Math.min(gray.width, gray.height) / factor >= 200; factor *= 2) {
-            if (outOfTime() || (read || factor > 1 && pdf417Guards.size() < MANY_GUARDS) && !unreadPdf417()) {
+            if (budget.outOfTime() || (read || factor > 1 && pdf417Guards.size() < MANY_GUARDS) && !unreadPdf417()) {
                 return;
             }
             Transformed frame = null;
@@ -4618,7 +4531,7 @@ final class Scan {
     private void runAttempts(List<Callable<List<BarcodeHit>>> jobs) {
         fanout.inOrder(jobs, this::stop, found -> {
             if (found != null) {
-                attempts++;
+                budget.count();
                 accept(found);
             }
         });
@@ -4629,7 +4542,7 @@ final class Scan {
         if (stop()) {
             return;
         }
-        attempts++;
+        budget.count();
         // Nothing runs beside the first attempts, so their matrix detectors run side by side.
         accept(BitmapDecoder.read(source, PixelMap.IDENTITY, attempt, 0, confidence, formats, global, multi, options.eanAddOn(),
                 fanout.parallel() ? fanout::runAll : null, retailFirst));
@@ -4665,13 +4578,13 @@ final class Scan {
         if (formats.isEmpty() || stop() || image.width < 2 || image.height < 2) {
             return;
         }
-        StepLog log = logged.get();
+        List<Logged> log = budget.log();
         if (log != null) {
-            log.entries.add(new Logged(Logged.READ, BitmapDecoder.read(image, toSource, attempt, degrees, confidence, formats, globalBinarizer,
+            log.add(new Logged(Logged.READ, BitmapDecoder.read(image, toSource, attempt, degrees, confidence, formats, globalBinarizer,
                     multi, options.eanAddOn()), null));
             return;
         }
-        attempts++;
+        budget.count();
         accept(BitmapDecoder.read(image, toSource, attempt, degrees, confidence, formats, globalBinarizer, multi, options.eanAddOn()));
     }
 
@@ -4696,13 +4609,13 @@ final class Scan {
         if (formats.isEmpty() || stop() || image.width < 2 || image.height < 2) {
             return;
         }
-        StepLog log = logged.get();
+        List<Logged> log = budget.log();
         if (log != null) {
-            log.entries.add(new Logged(Logged.BAND, BitmapDecoder.read(image, toSource, attempt, degrees, confidence, formats, globalBinarizer,
+            log.add(new Logged(Logged.BAND, BitmapDecoder.read(image, toSource, attempt, degrees, confidence, formats, globalBinarizer,
                     multi, options.eanAddOn()), null));
             return;
         }
-        attempts++;
+        budget.count();
         for (BarcodeHit hit : BitmapDecoder.read(image, toSource, attempt, degrees, confidence, formats, globalBinarizer, multi, options.eanAddOn())) {
             if (!sameRightHalf(hit) && !(options.findAll() && onReadLine(hit))) {
                 hits.add(hit);
@@ -4731,21 +4644,6 @@ final class Scan {
     }
 
     private boolean stop() {
-        // A step running as a job logs every attempt; the calling thread replays them and stops there.
-        StepLog log = logged.get();
-        if (log != null) {
-            return tailStopped || outOfTime() || beyondBudget(log);
-        }
-        if (!options.findAll() && !hits.isEmpty()) {
-            return true;
-        }
-        return attempts >= options.maxAttempts() + lent || outOfTime();
-    }
-
-    private boolean outOfTime() {
-        if (Thread.currentThread().isInterrupted()) {
-            return true;
-        }
-        return budgetNanos != Long.MAX_VALUE && System.nanoTime() - startNanos >= budgetNanos;
+        return budget.stop(hits);
     }
 }
