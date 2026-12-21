@@ -174,6 +174,7 @@ public final class Code128Fit {
         if (left < 0 || right <= left) {
             return null;
         }
+        FitWindow window = new FitWindow(g);
         double[] scores = new double[KEEP];
         double[][] kept = new double[KEEP][];
         Arrays.fill(scores, Double.MAX_VALUE);
@@ -187,18 +188,16 @@ public final class Code128Fit {
             }
             for (double sigma : SIGMAS) {
                 for (double shiftLeft : SHIFTS) {
-                    Window first = Window.of(g, left + shiftLeft, module, sigma, 11);
-                    if (first == null) {
+                    if (!window.code128(left + shiftLeft, module, sigma, 11)) {
                         continue;
                     }
-                    double start = Math.min(first.cost(DARK[103]), Math.min(first.cost(DARK[104]), first.cost(DARK[105])));
+                    double start = Math.min(window.cost(DARK[103]), Math.min(window.cost(DARK[104]), window.cost(DARK[105])));
                     for (double shiftRight : SHIFTS) {
                         double width = (right + shiftRight - left - shiftLeft) / (11 * symbols + 2);
-                        Window last = Window.of(g, left + shiftLeft + 11 * (symbols - 1) * width, width, sigma, 13);
-                        if (last == null) {
+                        if (!window.code128(left + shiftLeft + 11 * (symbols - 1) * width, width, sigma, 13)) {
                             continue;
                         }
-                        double score = start + last.cost(DARK[STOP]);
+                        double score = start + window.cost(DARK[STOP]);
                         if (!(score < scores[KEEP - 1])) {
                             continue;
                         }
@@ -222,7 +221,7 @@ public final class Code128Fit {
             if (geometry == null) {
                 continue;
             }
-            Fit fit = fit(g, geometry[2], geometry[3], (int) geometry[0], geometry[1], null);
+            Fit fit = fit(window, geometry[2], geometry[3], (int) geometry[0], geometry[1], null);
             if (fit != null && (best == null || fit.cost < best.cost)) {
                 best = fit;
             }
@@ -232,8 +231,8 @@ public final class Code128Fit {
         }
         for (int i = 0; i < ALIGN && kept[i] != null; i++) {
             double[] geometry = kept[i];
-            double[] shifts = align(g, geometry[2], geometry[3], (int) geometry[0], geometry[1]);
-            Fit fit = shifts == null ? null : fit(g, geometry[2], geometry[3], (int) geometry[0], geometry[1], shifts);
+            double[] shifts = align(window, geometry[2], geometry[3], (int) geometry[0], geometry[1]);
+            Fit fit = shifts == null ? null : fit(window, geometry[2], geometry[3], (int) geometry[0], geometry[1], shifts);
             if (fit != null && (best == null || better(fit, best))) {
                 best = fit;
             }
@@ -245,7 +244,7 @@ public final class Code128Fit {
      * Each symbol's shift from {@link #OFFSETS}, neighbours at most one step apart, that minimises
      * the sum of every symbol's cheapest pattern at its shift. Null when a window leaves the profile.
      */
-    private static double[] align(double[] g, double left, double right, int symbols, double sigma) {
+    private static double[] align(FitWindow window, double left, double right, int symbols, double sigma) {
         double module = (right - left) / (11 * symbols + 2);
         int n = OFFSETS.length;
         double[][] total = new double[symbols][n];
@@ -255,8 +254,7 @@ public final class Code128Fit {
             int low = stop ? STOP : k == 0 ? 103 : 0;
             int high = stop ? STOP : k == 0 ? 105 : 102;
             for (int o = 0; o < n; o++) {
-                Window window = Window.of(g, left + (11 * k + OFFSETS[o]) * module, module, sigma, stop ? 13 : 11);
-                if (window == null) {
+                if (!window.code128(left + (11 * k + OFFSETS[o]) * module, module, sigma, stop ? 13 : 11)) {
                     return null;
                 }
                 double cheapest = Double.POSITIVE_INFINITY;
@@ -295,7 +293,7 @@ public final class Code128Fit {
      * 13 modules where every other symbol spans 11. {@code shifts}, when given, moves each symbol
      * by that many modules.
      */
-    private static Fit fit(double[] g, double left, double right, int symbols, double sigma, double[] shifts) {
+    private static Fit fit(FitWindow window, double left, double right, int symbols, double sigma, double[] shifts) {
         double module = (right - left) / (11 * symbols + 2);
         double[][] costs = new double[symbols][];
         for (int k = 0; k < symbols; k++) {
@@ -303,8 +301,7 @@ public final class Code128Fit {
             costs[k] = new double[STOP + 1];
             Arrays.fill(costs[k], Double.POSITIVE_INFINITY);
             boolean stop = k == symbols - 1;
-            Window window = Window.of(g, x, module, sigma, stop ? 13 : 11);
-            if (window == null) {
+            if (!window.code128(x, module, sigma, stop ? 13 : 11)) {
                 return null;
             }
             if (stop) {
@@ -408,99 +405,6 @@ public final class Code128Fit {
             }
         }
         return out;
-    }
-
-    /**
-     * The sums one symbol window needs. A pattern is a set of dark modules, so its least-squares
-     * fit {@code g = white + slope * blurred} comes from sums over pairs of modules.
-     */
-    private static final class Window {
-        private final int count;
-        private final int modules;
-        private final double sum;
-        private final double squares;
-        /** Per module: the sum of its blurred response, and of that times the profile. */
-        private final double[] response;
-        private final double[] product;
-        private final double[][] overlap;
-
-        private Window(int count, int modules, double sum, double squares) {
-            this.count = count;
-            this.modules = modules;
-            this.sum = sum;
-            this.squares = squares;
-            this.response = new double[modules + 1];
-            this.product = new double[modules + 1];
-            this.overlap = new double[modules + 1][modules + 1];
-        }
-
-        /**
-         * The symbol at {@code x} with {@code modules} modules of {@code width}, from half a
-         * module before it, where a space ends the symbol in front, to its end, where the next
-         * symbol starts with a bar. Null when the window leaves the profile.
-         */
-        static Window of(double[] g, double x, double width, double sigma, int modules) {
-            int first = (int) Math.ceil((x - 0.5 * width) / STEP);
-            int last = (int) Math.floor((x + modules * width) / STEP);
-            if (first < 0 || last >= g.length || last <= first) {
-                return null;
-            }
-            int count = last - first + 1;
-            double sum = 0;
-            double squares = 0;
-            for (int i = first; i <= last; i++) {
-                sum += g[i];
-                squares += g[i] * g[i];
-            }
-            Window window = new Window(count, modules, sum, squares);
-            double[][] edge = new double[modules + 2][count];
-            for (int j = 0; j <= modules + 1; j++) {
-                double at = x + j * width;
-                for (int i = 0; i < count; i++) {
-                    edge[j][i] = GrayProfile.phi((at - (first + i) * STEP) / sigma);
-                }
-            }
-            double[][] blurred = new double[modules + 1][count];
-            for (int j = 0; j <= modules; j++) {
-                for (int i = 0; i < count; i++) {
-                    blurred[j][i] = edge[j + 1][i] - edge[j][i];
-                    window.response[j] += blurred[j][i];
-                    window.product[j] += blurred[j][i] * g[first + i];
-                }
-            }
-            GrayProfile.overlaps(blurred, window.overlap);
-            return window;
-        }
-
-        /** Residual of the best fit with dark bars, over the variance of the window. */
-        double cost(boolean[] dark) {
-            double model = 0;
-            double modelTimesProfile = 0;
-            double modelSquares = 0;
-            for (int a = 0; a <= modules; a++) {
-                if (!dark[a]) {
-                    continue;
-                }
-                model += response[a];
-                modelTimesProfile += product[a];
-                for (int b = 0; b <= modules; b++) {
-                    if (dark[b]) {
-                        modelSquares += overlap[a][b];
-                    }
-                }
-            }
-            double determinant = count * modelSquares - model * model;
-            double variance = squares - sum * sum / count;
-            if (Math.abs(determinant) < 1e-9 || variance < 1e-6) {
-                return Double.POSITIVE_INFINITY;
-            }
-            // Bars are darker than spaces by at least one gray level.
-            double slope = Math.min(-1, (count * modelTimesProfile - model * sum) / determinant);
-            double white = (sum - slope * model) / count;
-            double residual = squares + count * white * white + slope * slope * modelSquares
-                    - 2 * white * sum - 2 * slope * modelTimesProfile + 2 * white * slope * model;
-            return Math.max(residual, 0) / variance;
-        }
     }
 
     private static boolean[][] darkModules() {
