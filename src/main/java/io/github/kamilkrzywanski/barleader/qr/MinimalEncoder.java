@@ -196,18 +196,22 @@ final class MinimalEncoder {
     void addEdges(QrVersion version, Edge[][][] edges, int from, Edge previous) {
         int start = 0;
         int end = encoders.length();
+        int codePoint = stringToEncode.codePointAt(from);
         int priorityEncoderIndex = encoders.getPriorityEncoderIndex();
-        if (priorityEncoderIndex >= 0 && encoders.canEncode(stringToEncode.charAt(from),priorityEncoderIndex)) {
+        if (priorityEncoderIndex >= 0 && encoders.canEncode(codePoint, priorityEncoderIndex)) {
             start = priorityEncoderIndex;
             end = priorityEncoderIndex + 1;
         }
 
         for (int i = start; i < end; i++) {
-            if (encoders.canEncode(stringToEncode.charAt(from), i)) {
-                addEdge(edges, from, new Edge(QrMode.BYTE, from, i, 1, previous, version));
+            if (encoders.canEncode(codePoint, i)) {
+                addEdge(edges, from, new Edge(QrMode.BYTE, from, i, Character.charCount(codePoint), previous, version));
             }
         }
 
+        if (Character.isSupplementaryCodePoint(codePoint)) {
+            return;
+        }
         if (canEncode(QrMode.KANJI, stringToEncode.charAt(from))) {
             addEdge(edges, from, new Edge(QrMode.KANJI, from, 0, 1, previous, version));
         }

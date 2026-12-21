@@ -4,6 +4,11 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+### Writing barcodes
+
+- Aztec now throws `IllegalArgumentException` if the chosen character set would change the text, including when a character would become a question mark. Automatic UTF-8 selection still handles text outside ISO-8859-1 (#84).
+- Compact QR Code, Data Matrix and PDF417 now preserve supplementary Unicode characters such as emoji. The writers reject unpaired surrogates. Compact PDF417 no longer repeats digits after a byte segment, and explicit UTF-16BE uses byte compaction throughout, which can increase symbol size (#86).
+
 ## 0.5.1
 
 ### In short

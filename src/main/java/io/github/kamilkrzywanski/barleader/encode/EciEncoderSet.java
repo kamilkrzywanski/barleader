@@ -21,7 +21,7 @@ import java.util.List;
  * ZXing authors).
  */
 public final class EciEncoderSet {
-    private static final List<CharsetEncoder> ENCODERS = new ArrayList<>();
+    private static final List<Charset> CHARSETS = new ArrayList<>();
 
     static {
         String[] names = {"IBM437", "ISO-8859-2", "ISO-8859-3", "ISO-8859-4", "ISO-8859-5", "ISO-8859-6", "ISO-8859-7",
@@ -31,7 +31,7 @@ public final class EciEncoderSet {
             // As in ZXing, only a set its ECI table knows by this name: IBM437 is not.
             if (Eci.value(name) >= 0) {
                 try {
-                    ENCODERS.add(Charset.forName(name).newEncoder());
+                    CHARSETS.add(Charset.forName(name));
                 } catch (UnsupportedCharsetException absent) {
                     // not on this JDK
                 }
@@ -49,20 +49,34 @@ public final class EciEncoderSet {
     public EciEncoderSet(String stringToEncode, Charset priorityCharset, int fnc1) {
         List<CharsetEncoder> neededEncoders = new ArrayList<>();
         neededEncoders.add(StandardCharsets.ISO_8859_1.newEncoder());
+        CharsetEncoder[] candidates = new CharsetEncoder[CHARSETS.size()];
         boolean needUnicodeEncoder = priorityCharset != null && priorityCharset.name().startsWith("UTF");
         for (int i = 0; i < stringToEncode.length(); i++) {
+            int codePoint = stringToEncode.codePointAt(i);
+            if (Character.isSupplementaryCodePoint(codePoint)) {
+                needUnicodeEncoder = true;
+                i++;
+                continue;
+            }
+            char c = (char) codePoint;
+            if (Character.isSurrogate(c)) {
+                throw new IllegalArgumentException("Unpaired surrogate at index " + i);
+            }
             boolean canEncode = false;
             for (CharsetEncoder encoder : neededEncoders) {
-                char c = stringToEncode.charAt(i);
                 if (c == fnc1 || encoder.canEncode(c)) {
                     canEncode = true;
                     break;
                 }
             }
             if (!canEncode) {
-                for (CharsetEncoder encoder : ENCODERS) {
-                    if (encoder.canEncode(stringToEncode.charAt(i))) {
-                        neededEncoders.add(encoder);
+                // CharsetEncoder holds mutable state. Reuse it only within this encoding.
+                for (int j = 0; j < candidates.length; j++) {
+                    if (candidates[j] == null) {
+                        candidates[j] = CHARSETS.get(j).newEncoder();
+                    }
+                    if (candidates[j].canEncode(c)) {
+                        neededEncoders.add(candidates[j]);
                         canEncode = true;
                         break;
                     }
@@ -112,12 +126,12 @@ public final class EciEncoderSet {
         return priorityEncoderIndex;
     }
 
-    public boolean canEncode(char c, int encoderIndex) {
-        return encoders[encoderIndex].canEncode("" + c);
+    public boolean canEncode(int codePoint, int encoderIndex) {
+        return encoders[encoderIndex].canEncode(new String(Character.toChars(codePoint)));
     }
 
-    public byte[] encode(char c, int encoderIndex) {
-        return ("" + c).getBytes(encoders[encoderIndex].charset());
+    public byte[] encode(int codePoint, int encoderIndex) {
+        return new String(Character.toChars(codePoint)).getBytes(encoders[encoderIndex].charset());
     }
 
     public byte[] encode(String s, int encoderIndex) {

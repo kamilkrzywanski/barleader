@@ -154,7 +154,11 @@ class QrCodeTest {
                 } catch (IllegalArgumentException tooBig) {
                     continue;
                 }
-                if (!text.isEmpty()) {
+                if (text.codePointCount(0, text.length()) < text.length()) {
+                    // ZXing's compact writer rejects surrogate pairs. Check its reader instead.
+                    BinaryBitmap image = new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(qr.toImage(5))));
+                    assertEquals(text, new QRCodeReader().decode(image).getText());
+                } else if (!text.isEmpty()) {
                     assertArrayEquals(zxing(text, options, new boolean[1]), modules(qr), text + " at " + level);
                 }
                 QrCode plain = QrCode.encode(text, QrOptions.defaults().errorCorrection(level));

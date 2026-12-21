@@ -217,7 +217,7 @@ public class MinimalECIInput implements ECIInput {
                          InputEdge previous,
                          int fnc1) {
 
-        char ch = stringToEncode.charAt(from);
+        int ch = stringToEncode.codePointAt(from);
 
         int start = 0;
         int end = encoderSet.length();
@@ -229,7 +229,7 @@ public class MinimalECIInput implements ECIInput {
 
         for (int i = start; i < end; i++) {
             if (ch == fnc1 || encoderSet.canEncode(ch, i)) {
-                addEdge(edges, from + 1, new InputEdge(ch, encoderSet, i, previous, fnc1));
+                addEdge(edges, from + Character.charCount(ch), new InputEdge(ch, encoderSet, i, previous, fnc1));
             }
         }
     }
@@ -291,17 +291,17 @@ public class MinimalECIInput implements ECIInput {
     }
 
     private static final class InputEdge {
-        private final char c;
+        private final int c;
         private final int encoderIndex; //the encoding of this edge
         private final InputEdge previous;
         private final int cachedTotalSize;
 
-        private InputEdge(char c, EciEncoderSet encoderSet, int encoderIndex, InputEdge previous, int fnc1) {
-            this.c = c == fnc1 ? 1000 : c;
+        private InputEdge(int c, EciEncoderSet encoderSet, int encoderIndex, InputEdge previous, int fnc1) {
+            this.c = c == fnc1 ? -1 : c;
             this.encoderIndex = encoderIndex;
             this.previous = previous;
 
-            int size = this.c == 1000 ? 1 : encoderSet.encode(c, encoderIndex).length;
+            int size = isFNC1() ? 1 : encoderSet.encode(c, encoderIndex).length;
             int previousEncoderIndex = previous == null ? 0 : previous.encoderIndex;
             if (previousEncoderIndex != encoderIndex) {
                 size += COST_PER_ECI;
@@ -313,7 +313,7 @@ public class MinimalECIInput implements ECIInput {
         }
 
         boolean isFNC1() {
-            return c == 1000;
+            return c == -1;
         }
 
     }
