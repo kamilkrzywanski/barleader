@@ -14,6 +14,7 @@ import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -201,6 +202,18 @@ class MatrixWriterTest {
         assertArrayEquals(modules(zxing.encode("Hello, World!", BarcodeFormat.PDF_417, 0, 0, hints)), modules(fixed));
         assertEquals(12 * 4, fixed.height());
         assertEquals(17 * 7 + 69, fixed.width());
+    }
+
+    @Test
+    void aztecRejectsLossyConversions() {
+        WriteOptions ascii = WriteOptions.defaults().charset(StandardCharsets.US_ASCII);
+        assertThrows(IllegalArgumentException.class, () -> BarcodeWriter.encode(BarcodeType.AZTEC, "Zażółć", ascii));
+        assertThrows(IllegalArgumentException.class, () -> BarcodeWriter.encode(BarcodeType.AZTEC, "broken\uD800"));
+        WriteOptions shiftJis = WriteOptions.defaults().charset(Charset.forName("Shift_JIS"));
+        assertThrows(IllegalArgumentException.class, () -> BarcodeWriter.encode(BarcodeType.AZTEC, "A¥", shiftJis));
+        assertEquals(List.of("日本"), read(modules(BarcodeWriter.encode(BarcodeType.AZTEC, "日本", shiftJis))));
+        assertEquals(List.of("Zażółć"), read(modules(BarcodeWriter.encode(BarcodeType.AZTEC, "Zażółć"))));
+        assertEquals(List.of("A?"), read(modules(BarcodeWriter.encode(BarcodeType.AZTEC, "A?", ascii))));
     }
 
     @Test
