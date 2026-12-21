@@ -2,7 +2,11 @@
 
 The release workflow takes the section of the tagged version as the notes of its GitHub release.
 
-## Unreleased
+## 0.5.1
+
+### In short
+
+- A read needs about half the heap of 0.5.0 beside its image and allocates about half the bytes: a photo of 5440×3648 pixels read in fast mode with `findAll` for the matrix formats on `parallel()` needs 88 MB instead of 212, and a photo of 20 megapixels in aggressive mode with `findAll` 267 MB instead of 510. It takes less CPU time too: 3 to 9% less for the smaller heap, by mode, and 2 to 5% less again for the fewer bytes. Every read is the same as in 0.5.0, on our 9,643 snapshot images and on the Tapirscan set, and the API does not change.
 
 ### Memory
 
