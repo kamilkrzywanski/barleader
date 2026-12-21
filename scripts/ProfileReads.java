@@ -210,7 +210,7 @@ public final class ProfileReads {
                     case "tryOriginals", "retailTurned" -> "original";
                     case "linearRegions", "locate" -> "linear location";
                     case "matrixEvidence" -> "matrix evidence";
-                    case "readCandidates", "tryLinearBands", "lineReads", "refineMissedBands" -> "linear candidates";
+                    case "readCandidates", "tryLinearBands", "refineMissedBands" -> "linear candidates";
                     case "runAttempts", "tryGray", "tryBinary" -> "variants";
                     case "tryTiles", "readTextureBoxes" -> "tiles";
                     case "tryDownscale" -> "downscale";
@@ -221,6 +221,8 @@ public final class ProfileReads {
                     case "qrFit", "dmFit", "aztecFit", "tryPdf417Fit" -> "matrix fits";
                     default -> null;
                 };
+            } else if (name.equals("LineReader") || name.equals("BandReader")) {
+                stage = "linear candidates";
             } else if (name.equals("image.GrayImages") && method.getName().equals("convert")) {
                 stage = "input conversion";
             } else if (name.startsWith("decode.") && name.endsWith("Fit")) {
