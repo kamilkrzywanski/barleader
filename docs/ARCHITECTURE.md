@@ -30,7 +30,7 @@ BufferedImage or 8-bit luminance
       ↓
 BarcodeReader.read(image, ReadOptions)
       ↓ from 20 Mpx: only the box that holds anything (ContentBounds);
-        in fast mode first the whole ladder on a copy of about 8 Mpx
+        from 6 Mpx after cropping, try a reduced copy first when eligible
 1. original-hybrid, original-global (the global one for what reads the black matrix)
       ↓
 2. the candidates: scan-line across the boxes of `BarSegments`, where no line
@@ -65,7 +65,20 @@ BarcodeReader.read(image, ReadOptions)
 List<BarcodeHit>
 ```
 
-For a single result, `Scan.readReduced` can run this ladder on a box-averaged image first. The size check uses the area left after cropping blank margins. Quick and fast use their own mode. Aggressive uses up to the fast attempt budget on the copy, debits the attempts against the full-frame budget and shares the wall-clock deadline. It skips the copy below 100 attempts or if none of the eligible formats is requested. Only EAN, UPC, Code 128, Code 39 and QR Code can end the aggressive read on the copy. A reduced Data Matrix can hide a retail code, and a reduced Micro QR was a false match on a BoofCV photo. For a QR Code with linear formats enabled, the original attempts including turned retail rows get priority. A miss can cost extra work on the copy before the full-frame search.
+`Scan.ladder` orders the stages and decides when to stop. Its package-private helpers divide the work as follows.
+
+| Helper | Responsibility |
+| --- | --- |
+| `ScanFrame` | Crop blank margins, prepare a reduced copy, limit parallelism on large frames and map results back to source coordinates |
+| `ScanBudget` | Track the deadline and attempt count, charge the aggressive preview and replay parallel jobs in order |
+| `LineReader` | Read lines across candidate boxes and retail rows |
+| `BandReader` | Transform and refine crops of linear barcodes |
+| `MatrixEvidence` | Collect finder evidence for deciding which regions still need work |
+| `MatrixReader` | Trace and fit matrix symbols |
+
+`Scan.tailSteps` defines the order of the final aggressive steps once. Sequential reads run each step immediately. Parallel reads schedule the same steps as jobs and replay their logs on the calling thread.
+
+For a single result, `Scan.readReduced` can run this ladder on a box-averaged image first. The reduction factor is `ceil(sqrt(pixels / 4,000,000))` using the area left after cropping blank margins. With `findAll`, the scan starts at full resolution to preserve small symbols. Quick and fast use their own mode. Aggressive uses up to the fast attempt budget on the copy, debits the attempts against the full-frame budget and shares the wall-clock deadline. It skips the copy below 100 attempts or if none of the eligible formats is requested. Only EAN, UPC, Code 128, Code 39 and QR Code can end the aggressive read on the copy. A reduced Data Matrix can hide a retail code, and a reduced Micro QR was a false match on a BoofCV photo. For a QR Code with linear formats enabled, the original attempts including turned retail rows get priority. A miss can cost extra work on the copy before the full-frame search.
 
 The order is deliberate. A clean symbol ends on the first attempt, at a cost close to plain ZXing; the expensive stages start only when the earlier ones found nothing, or when `findAll` asks to keep looking.
 
