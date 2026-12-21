@@ -199,4 +199,28 @@ class HitCollectorTest {
         assertTrue(two.add(ean13(other, 80)));
         assertEquals(2, two.list().size());
     }
+
+    @Test
+    void theHalfCanRunBackwardsOnAVerticalLabel() {
+        HitCollector hits = new HitCollector();
+        assertTrue(hits.add(new BarcodeHit("4000492512476", Symbology.EAN_13,
+                List.of(new ImagePoint(50, 300), new ImagePoint(50, 10)), 90, 0.9, "test")));
+        assertFalse(hits.add(new BarcodeHit("10004924", Symbology.UPC_E,
+                List.of(new ImagePoint(60, 10), new ImagePoint(60, 150)), 270, 0.9, "test")));
+    }
+
+    @Test
+    void matchingDigitsOnSeparateLabelsSurviveInEitherOrder() {
+        BarcodeHit upc = new BarcodeHit("10004924", Symbology.UPC_E,
+                List.of(new ImagePoint(10, 300), new ImagePoint(150, 300)), 0, 0.9, "test");
+        for (Symbology type : List.of(Symbology.EAN_13, Symbology.UPC_A)) {
+            BarcodeHit full = new BarcodeHit(type == Symbology.EAN_13 ? "4000492512476" : "000492512476", type,
+                    List.of(new ImagePoint(10, 50), new ImagePoint(300, 50)), 0, 0.9, "test");
+            for (List<BarcodeHit> order : List.of(List.of(full, upc), List.of(upc, full))) {
+                HitCollector hits = new HitCollector();
+                order.forEach(hits::add);
+                assertEquals(order, hits.list());
+            }
+        }
+    }
 }

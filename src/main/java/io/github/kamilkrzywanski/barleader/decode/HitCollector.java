@@ -82,7 +82,7 @@ public final class HitCollector {
      * BarBeR's Muenster photos gave ten such texts in {@code findAll} once fast mode searched
      * band crops. The six digits of the UPC-E are then digits 2 to 7 of the EAN-13.
      */
-    private static boolean leftHalf(BarcodeHit upcE, BarcodeHit full) {
+    private boolean leftHalf(BarcodeHit upcE, BarcodeHit full) {
         if (upcE.symbology() != Symbology.UPC_E || upcE.text().length() != 8) {
             return false;
         }
@@ -94,7 +94,49 @@ public final class HitCollector {
         } else {
             return false;
         }
-        return ean.regionMatches(1, upcE.text(), 1, 6);
+        List<ImagePoint> line = full.corners();
+        List<ImagePoint> shortLine = upcE.corners();
+        if (!ean.regionMatches(1, upcE.text(), 1, 6) || line.size() != 2 || shortLine.size() != 2) {
+            return false;
+        }
+        // Scan lines may run in either direction. A false UPC-E spans an end guard and the
+        // centre guard. Even nearby rows can belong to distinct labels separated by a blank gap.
+        ImagePoint a = line.get(0);
+        ImagePoint b = line.get(1);
+        ImagePoint middle = new ImagePoint((a.x() + b.x()) / 2, (a.y() + b.y()) / 2);
+        ImagePoint p = shortLine.get(0);
+        ImagePoint q = shortLine.get(1);
+        // Both lines can be oblique, even perpendicular to each other. A strict
+        // intersection puts them on the same label without assuming an axial scan.
+        if (intersect(a, b, p, q)) {
+            return true;
+        }
+        return matchesHalf(p, q, a, middle) || matchesHalf(p, q, b, middle);
+    }
+
+    private boolean matchesHalf(ImagePoint p, ImagePoint q, ImagePoint end, ImagePoint middle) {
+        double dx = middle.x() - end.x();
+        double dy = middle.y() - end.y();
+        double length = Math.hypot(dx, dy);
+        if (image == null) {
+            double tolerance = length / 4;
+            return (maxAbs(p, end) < tolerance && maxAbs(q, middle) < tolerance)
+                    || (maxAbs(q, end) < tolerance && maxAbs(p, middle) < tolerance);
+        }
+        if (length < 8) {
+            return false;
+        }
+        // An oblique row can traverse the same bars at twice the length of the
+        // axial scan. Project both endpoints onto the half before comparing rows.
+        double u = ((p.x() - end.x()) * dx + (p.y() - end.y()) * dy) / (length * length);
+        double v = ((q.x() - end.x()) * dx + (q.y() - end.y()) * dy) / (length * length);
+        double span = Math.abs(v - u);
+        if (Math.abs(Math.min(u, v)) > 0.2 || Math.abs(Math.max(u, v) - 1) > 0.2 || Math.abs(span - 1) > 0.2) {
+            return false;
+        }
+        ImagePoint a = new ImagePoint(end.x() + u * dx, end.y() + u * dy);
+        ImagePoint b = new ImagePoint(end.x() + v * dx, end.y() + v * dy);
+        return continuousBars(a, b, p, q, span * length);
     }
 
     /** By how much the frame must follow one text more closely than another for it to be the text of the bars. */
@@ -234,12 +276,16 @@ public final class HitCollector {
         ImagePoint q0 = right.get(0);
         ImagePoint q1 = right.get(1);
         double shorter = Math.min(Math.hypot(p1.x() - p0.x(), p1.y() - p0.y()), Math.hypot(q1.x() - q0.x(), q1.y() - q0.y()));
-        if (side(p0, p1, q0) * side(p0, p1, q1) < 0 && side(q0, q1, p0) * side(q0, q1, p1) < 0) {
+        if (intersect(p0, p1, q0, q1)) {
             return true;
         }
         double gap = Math.min(Math.min(toSegment(q0, p0, p1), toSegment(q1, p0, p1)),
                 Math.min(toSegment(p0, q0, q1), toSegment(p1, q0, q1)));
         return gap <= shorter / 20;
+    }
+
+    private static boolean intersect(ImagePoint p0, ImagePoint p1, ImagePoint q0, ImagePoint q1) {
+        return side(p0, p1, q0) * side(p0, p1, q1) < 0 && side(q0, q1, p0) * side(q0, q1, p1) < 0;
     }
 
     /** Which side of the line a–b the point p is on: the sign of the cross product. */
@@ -287,6 +333,10 @@ public final class HitCollector {
         if (Math.abs(along) > length / 5) {
             return false;
         }
+        return continuousBars(a0, a1, b0, b1, length);
+    }
+
+    private boolean continuousBars(ImagePoint a0, ImagePoint a1, ImagePoint b0, ImagePoint b1, double length) {
         double gap = Math.max(Math.hypot(b0.x() - a0.x(), b0.y() - a0.y()), Math.hypot(b1.x() - a1.x(), b1.y() - a1.y()));
         int steps = Math.max(1, (int) Math.ceil(gap / BAR_STEP));
         int samples = (int) Math.ceil(length);
