@@ -9,6 +9,11 @@ The release workflow takes the section of the tagged version as the notes of its
 - Aztec now throws `IllegalArgumentException` if the chosen character set would change the text, including when a character would become a question mark. Automatic UTF-8 selection still handles text outside ISO-8859-1 (#84).
 - Compact QR Code, Data Matrix and PDF417 now preserve supplementary Unicode characters such as emoji. The writers reject unpaired surrogates. Compact PDF417 no longer repeats digits after a byte segment, and explicit UTF-16BE uses byte compaction throughout, which can increase symbol size (#86).
 
+### Reading
+
+- `findAll` keeps a UPC-E label that stands beside an EAN-13 or UPC-A whose digits begin with its own. Until now the UPC-E was dropped wherever it was on the image, as if it had been read from the left half of the longer symbol; now it is dropped only where the two scan lines cross the same bars, also on a label that is turned, skewed or partly covered (#85, #88).
+- Once a read has what it needs, its time is up or its thread is interrupted, pieces of it that still wait for their turn on an executor no longer start. A read that is interrupted or fails first waits for the threads that still write to its buffers, so it can return a little later (#87).
+
 ## 0.5.1
 
 ### In short

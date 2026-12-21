@@ -12,6 +12,7 @@ import io.github.kamilkrzywanski.barleader.Symbology;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -24,6 +25,10 @@ public final class HitCollector {
     private static final double MERGE_DISTANCE_SQ = 80.0 * 80.0;
     /** Rows between two scan lines are compared this many pixels apart. */
     private static final double BAR_STEP = 4.0;
+    /** Modules from an end of an EAN-13 to its middle. */
+    private static final double HALF_MODULES = 47.5;
+    /** The part of the dark samples of a half that stay dark all the way to a row of the same label. */
+    private static final double UNBROKEN = 0.1;
     /** Each row along the way must correlate this well with the one before it. */
     private static final double BAR_CORRELATION = 0.6;
 
@@ -126,17 +131,13 @@ public final class HitCollector {
         if (length < 8) {
             return false;
         }
-        // An oblique row can traverse the same bars at twice the length of the
-        // axial scan. Project both endpoints onto the half before comparing rows.
-        double u = ((p.x() - end.x()) * dx + (p.y() - end.y()) * dy) / (length * length);
-        double v = ((q.x() - end.x()) * dx + (q.y() - end.y()) * dy) / (length * length);
-        double span = Math.abs(v - u);
-        if (Math.abs(Math.min(u, v)) > 0.2 || Math.abs(Math.max(u, v) - 1) > 0.2 || Math.abs(span - 1) > 0.2) {
-            return false;
-        }
-        ImagePoint a = new ImagePoint(end.x() + u * dx, end.y() + u * dy);
-        ImagePoint b = new ImagePoint(end.x() + v * dx, end.y() + v * dy);
-        return continuousBars(a, b, p, q, span * length);
+        // An oblique row traverses the same bars at a greater length, and on a skewed label they are not
+        // square to the axis either. Every line on the way from the half to the row still crosses the same
+        // bars at the same fractions, so compare those, a module apart at most: a line that slides across
+        // the bars to another label does not follow the one before it. A slanted line is never all in a narrow
+        // gap between two labels, but each bar is broken there, so some must also run on unbroken.
+        double step = Math.min(BAR_STEP, length / HALF_MODULES);
+        return continuousBars(end, middle, p, q, length, step, UNBROKEN) || continuousBars(end, middle, q, p, length, step, UNBROKEN);
     }
 
     /** By how much the frame must follow one text more closely than another for it to be the text of the bars. */
@@ -333,22 +334,47 @@ public final class HitCollector {
         if (Math.abs(along) > length / 5) {
             return false;
         }
-        return continuousBars(a0, a1, b0, b1, length);
+        return continuousBars(a0, a1, b0, b1, length, BAR_STEP, 0.0);
     }
 
-    private boolean continuousBars(ImagePoint a0, ImagePoint a1, ImagePoint b0, ImagePoint b1, double length) {
+    /**
+     * Whether each line on the way from a0–a1 to b0–b1, at most {@code step} pixels apart, correlates with
+     * the one before it, and at least the part {@code unbroken} of the dark samples stays dark on all of them.
+     */
+    private boolean continuousBars(ImagePoint a0, ImagePoint a1, ImagePoint b0, ImagePoint b1, double length, double step, double unbroken) {
         double gap = Math.max(Math.hypot(b0.x() - a0.x(), b0.y() - a0.y()), Math.hypot(b1.x() - a1.x(), b1.y() - a1.y()));
-        int steps = Math.max(1, (int) Math.ceil(gap / BAR_STEP));
+        int steps = Math.max(1, (int) Math.ceil(gap / step));
         int samples = (int) Math.ceil(length);
         double[] previous = row(a0, a1, b0, b1, 0.0, samples);
+        boolean[] dark = new boolean[samples];
+        Arrays.fill(dark, true);
+        int first = keepDark(dark, previous);
         for (int s = 1; s <= steps; s++) {
             double[] next = row(a0, a1, b0, b1, (double) s / steps, samples);
             if (correlation(previous, next) < BAR_CORRELATION) {
                 return false;
             }
+            if (keepDark(dark, next) < unbroken * first) {
+                return false;
+            }
             previous = next;
         }
         return true;
+    }
+
+    /** Clears each sample that is not darker than the mean of {@code row}, and counts those left. */
+    private static int keepDark(boolean[] dark, double[] row) {
+        double mean = 0.0;
+        for (double value : row) {
+            mean += value;
+        }
+        mean /= row.length;
+        int left = 0;
+        for (int i = 0; i < row.length; i++) {
+            dark[i] &= row[i] < mean;
+            left += dark[i] ? 1 : 0;
+        }
+        return left;
     }
 
     /** Gray values along the line a fraction {@code t} of the way from a0–a1 to b0–b1. */

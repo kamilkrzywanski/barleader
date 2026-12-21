@@ -4,8 +4,10 @@ import org.junit.jupiter.api.Test;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -43,6 +45,57 @@ class SeparateRetailLabelsTest {
             List<BarcodeHit> hits = BarcodeReader.sequential().read(page, all);
             assertEquals(List.of("4000492512476"), hits.stream().map(BarcodeHit::text).toList(), "angle " + angle);
         }
+    }
+
+    /** The full code is read above the cover and the UPC-E below it, on a label that is skewed too. */
+    @Test
+    void theHalfOfASkewedAndPartlyCoveredEanIsNotASeparateUpcE() {
+        BufferedImage bars = BarcodeWriter.encode(BarcodeType.EAN_13, "4000492512476")
+                .toImage(3, RenderOptions.defaults().humanReadable(false).barHeight(250));
+        BufferedImage page = turned(800, 315, g -> {
+            g.shear(0.25, 0);
+            g.drawImage(bars, -bars.getWidth() / 2, -bars.getHeight() / 2, null);
+            g.fillRect(bars.getWidth() / 2 - 60, 0, 180, bars.getHeight());
+        });
+        assertEquals(List.of("4000492512476"), texts(page));
+    }
+
+    /** A row at a slant is never all in the narrow gap, so no row between the labels is blank. */
+    @Test
+    void aNarrowGapSeparatesTurnedLabels() {
+        RenderOptions options = RenderOptions.defaults().humanReadable(false).barHeight(50);
+        BufferedImage ean = BarcodeWriter.encode(BarcodeType.EAN_13, "4000492512476").toImage(5, options);
+        BufferedImage upcE = BarcodeWriter.encode(BarcodeType.UPC_E, "10004924").toImage(5, options);
+        for (int degrees : new int[]{15, 165}) {
+            BufferedImage page = turned(1500, degrees, g -> {
+                g.translate(-ean.getWidth() / 2, -ean.getHeight() / 2);
+                g.drawImage(ean, 0, 0, null);
+                g.drawImage(upcE, 0, ean.getHeight() + 10, null);
+            });
+            assertEquals(List.of("10004924", "4000492512476"), texts(page), "turned by " + degrees);
+        }
+    }
+
+    private static BufferedImage turned(int side, int degrees, Consumer<Graphics2D> drawing) {
+        BufferedImage page = new BufferedImage(side, side, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = page.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, side, side);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.translate(side / 2, side / 2);
+            g.rotate(Math.toRadians(degrees));
+            drawing.accept(g);
+        } finally {
+            g.dispose();
+        }
+        return page;
+    }
+
+    private static List<String> texts(BufferedImage page) {
+        ReadOptions all = ReadOptions.fast().symbologies(Symbology.EAN_13, Symbology.UPC_E)
+                .findAll(true).timeBudgetMillis(Long.MAX_VALUE);
+        return BarcodeReader.sequential().read(page, all).stream().map(BarcodeHit::text).sorted().toList();
     }
 
     private static void assertBothLabels(int height, int x, int y) {
