@@ -41,7 +41,7 @@ public final class Encoder {
      * @return Aztec symbol matrix with metadata
      */
     public static AztecCode encode(String data) {
-        return encode(data.getBytes(StandardCharsets.ISO_8859_1));
+        return encode(data, DEFAULT_EC_PERCENT, DEFAULT_AZTEC_LAYERS, null);
     }
 
     /**
@@ -54,7 +54,7 @@ public final class Encoder {
      * @return Aztec symbol matrix with metadata
      */
     public static AztecCode encode(String data, int minECCPercent, int userSpecifiedLayers) {
-        return encode(data.getBytes(StandardCharsets.ISO_8859_1), minECCPercent, userSpecifiedLayers, null);
+        return encode(data, minECCPercent, userSpecifiedLayers, null);
     }
 
     /**
@@ -70,7 +70,13 @@ public final class Encoder {
      * @return Aztec symbol matrix with metadata
      */
     public static AztecCode encode(String data, int minECCPercent, int userSpecifiedLayers, Charset charset) {
-        byte[] bytes = data.getBytes(null != charset ? charset : StandardCharsets.ISO_8859_1);
+        Charset encoding = charset == null ? StandardCharsets.ISO_8859_1 : charset;
+        byte[] bytes = data.getBytes(encoding);
+        // canEncode alone accepts aliases such as the yen sign in Shift_JIS, which
+        // a reader decodes as a backslash. Check the actual bytes before emitting them.
+        if (!data.equals(new String(bytes, encoding))) {
+            throw new IllegalArgumentException("The text cannot be encoded losslessly in " + encoding.name());
+        }
         return encode(bytes, minECCPercent, userSpecifiedLayers, charset);
     }
 
