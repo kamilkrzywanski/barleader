@@ -169,6 +169,18 @@ final class PDF417HighLevelEncoder {
         //the codewords 0..928 are encoded as Unicode characters
         StringBuilder sb = new StringBuilder(msg.length());
 
+        // Text and numeric compaction emit ASCII bytes. Under ECI 25 even an
+        // ASCII character takes two bytes, so keep the entire run in byte mode.
+        if (StandardCharsets.UTF_16BE.equals(encoding)) {
+            if (!encoding.newEncoder().canEncode(msg)) {
+                throw new IllegalArgumentException("Invalid UTF-16 input");
+            }
+            encodingECI(Eci.value(encoding.name()), sb);
+            byte[] bytes = msg.getBytes(encoding);
+            encodeBinary(bytes, bytes.length, TEXT_COMPACTION, sb);
+            return sb.toString();
+        }
+
         ECIInput input;
         if (autoECI) {
             input = new MinimalECIInput(msg, encoding, -1);
@@ -231,7 +243,7 @@ final class PDF417HighLevelEncoder {
                     } else {
                         //Mode latch performed by encodeBinary()
                         if (autoECI) {
-                            encodeMultiECIBinary(input, p, p + b, encodingMode, sb);
+                            encodeMultiECIBinary(input, p, b, encodingMode, sb);
                         } else {
                             encodeBinary(bytes, bytes.length, encodingMode, sb);
                         }
@@ -621,6 +633,11 @@ final class PDF417HighLevelEncoder {
                 return idx - startpos;
             }
 
+            if (encoder != null && Character.isHighSurrogate(input.charAt(idx)) && idx + 1 < len
+                    && Character.isLowSurrogate(input.charAt(idx + 1)) && encoder.canEncode(input.subSequence(idx, idx + 2))) {
+                idx += 2;
+                continue;
+            }
             if (encoder != null && !encoder.canEncode(input.charAt(idx))) {
                 assert input instanceof NoECIInput;
                 char ch = input.charAt(idx);

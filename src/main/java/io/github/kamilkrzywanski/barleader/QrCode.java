@@ -61,7 +61,8 @@ public final class QrCode {
         Charset charset = options.charset();
         if (charset == null) {
             charset = StandardCharsets.ISO_8859_1.newEncoder().canEncode(text) ? null : StandardCharsets.UTF_8;
-        } else if (!charset.newEncoder().canEncode(text)) {
+        }
+        if (charset != null && !charset.newEncoder().canEncode(text)) {
             throw new IllegalArgumentException("The text cannot be encoded in " + charset.name());
         }
         return new QrCode(QrEncoder.encode(text, options.errorCorrection(), charset, options.gs1(), options.version(), options.mask(),
