@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -80,9 +81,24 @@ final class Fanout {
         for (Runnable task : tasks) {
             futures.add(submit(new FutureTask<>(task, null)));
         }
+        // A failed piece does not stop its siblings writing to shared buffers.
+        // Join them all before propagating the first failure in submission order.
+        Throwable first = null;
         for (FutureTask<Void> future : futures) {
             future.run();
-            await(future);
+            try {
+                await(future, true);
+            } catch (RuntimeException | Error failure) {
+                if (first == null) {
+                    first = failure;
+                }
+            }
+        }
+        if (first instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (first instanceof Error error) {
+            throw error;
         }
     }
 
@@ -104,12 +120,19 @@ final class Fanout {
         // A piece waits for a permit only while it runs, and the pieces do not wait for each other, so a
         // piece that holds one always finishes; one that calls runAll runs what no thread has started itself.
         Semaphore permits = running > 0 ? new Semaphore(running) : null;
+        // A FutureTask can already be running while it waits for a permit. cancel(false)
+        // cannot keep its callable from proceeding once the permit becomes available.
+        AtomicBoolean stopped = permits == null ? null : new AtomicBoolean();
         try {
             for (Callable<T> job : jobs) {
+                // An executor may run a job inline. The budget can expire during submission.
+                if (stop.getAsBoolean()) {
+                    return;
+                }
                 futures.add(submit(new FutureTask<>(permits == null ? job : () -> {
                     permits.acquireUninterruptibly();
                     try {
-                        return job.call();
+                        return stopped.get() ? null : job.call();
                     } finally {
                         permits.release();
                     }
@@ -120,13 +143,16 @@ final class Fanout {
                     return;
                 }
                 future.run();
-                T result = await(future);
+                T result = await(future, false);
                 if (Thread.currentThread().isInterrupted()) {
                     return;
                 }
                 accept.accept(result);
             }
         } finally {
+            if (stopped != null) {
+                stopped.set(true);
+            }
             for (FutureTask<T> future : futures) {
                 future.cancel(false);
             }
@@ -152,13 +178,20 @@ final class Fanout {
         }
     }
 
-    /** The result of a finished or running task. An interrupt returns null and keeps the flag set. */
-    private static <T> T await(FutureTask<T> future) {
+    /** A runAll worker can still be writing to a shared buffer. Join it even on interruption. */
+    private static <T> T await(FutureTask<T> future, boolean join) {
+        boolean interrupted = false;
         try {
-            return future.get();
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            return null;
+            while (true) {
+                try {
+                    return future.get();
+                } catch (InterruptedException exception) {
+                    interrupted = true;
+                    if (!join) {
+                        return null;
+                    }
+                }
+            }
         } catch (ExecutionException exception) {
             Throwable cause = exception.getCause() == null ? exception : exception.getCause();
             if (cause instanceof RuntimeException runtime) {
@@ -168,6 +201,10 @@ final class Fanout {
                 throw error;
             }
             throw new IllegalStateException(cause);
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
