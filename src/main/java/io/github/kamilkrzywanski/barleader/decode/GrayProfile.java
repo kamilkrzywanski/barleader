@@ -246,15 +246,18 @@ final class GrayProfile {
      */
     static void overlaps(double[][] blurred, double[][] overlap) {
         int rows = blurred.length;
-        int[] from = new int[rows];
-        int[] to = new int[rows];
+        overlaps(blurred, overlap, rows, blurred[0].length, new int[rows], new int[rows]);
+    }
+
+    /** As above, restricted to the active rectangle of a reusable window. */
+    static void overlaps(double[][] blurred, double[][] overlap, int rows, int count, int[] from, int[] to) {
         for (int j = 0; j < rows; j++) {
             double[] row = blurred[j];
             int lo = 0;
-            while (lo < row.length && row[lo] == 0) {
+            while (lo < count && row[lo] == 0) {
                 lo++;
             }
-            int hi = row.length - 1;
+            int hi = count - 1;
             while (hi >= lo && row[hi] == 0) {
                 hi--;
             }

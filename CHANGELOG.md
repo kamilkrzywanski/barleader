@@ -4,6 +4,10 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+### Reading barcodes
+
+- Code 128, EAN-13 and UPC-A reuse the buffers for fitting modules to the gray profile within each search. This reduces allocation on difficult images without retaining buffers between reads.
+
 ### Writing barcodes
 
 - Aztec now throws `IllegalArgumentException` if the chosen character set would change the text, including when a character would become a question mark. Automatic UTF-8 selection still handles text outside ISO-8859-1 (#84).

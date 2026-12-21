@@ -246,6 +246,7 @@ public final class EanFit {
         if (module < MIN_MODULE || module > MAX_MODULE) {
             return null;
         }
+        FitWindow window = new FitWindow(g);
         double[] scores = new double[KEEP];
         double[][] kept = new double[KEEP][];
         Arrays.fill(scores, Double.MAX_VALUE);
@@ -260,22 +261,21 @@ public final class EanFit {
             double[] leftScore = new double[shifts.length];
             double[] rightScore = new double[shifts.length];
             for (int k = 0; k < shifts.length; k++) {
-                leftScore[k] = startCost(Window.of(g, left + shifts[k], module, sigma, 10));
-                rightScore[k] = endCost(Window.of(g, right - shifts[k] - 10 * module, module, sigma, 10));
+                leftScore[k] = startCost(window, left + shifts[k], module, sigma);
+                rightScore[k] = endCost(window, right - shifts[k] - 10 * module, module, sigma);
             }
             for (int a : lowest(leftScore, 4)) {
                 for (int b : lowest(rightScore, 4)) {
                     double x0 = left + shifts[a];
                     double x1 = right - shifts[b];
                     double w = (x1 - x0) / MODULES;
-                    Window first = Window.of(g, x0, w, sigma, 3);
-                    Window centre = Window.of(g, x0 + MIDDLE * w, w, sigma, 5);
-                    Window last = Window.of(g, x0 + (MODULES - 3) * w, w, sigma, 3);
-                    if (first == null || centre == null || last == null) {
+                    if (!window.ean(x0, w, sigma, 3) || !window.ean(x0 + (MODULES - 3) * w, w, sigma, 3)
+                            || !window.ean(x0 + MIDDLE * w, w, sigma, 5)) {
                         continue;
                     }
-                    double score = startCost(Window.of(g, x0, w, sigma, 10)) + centre.cost(MIDDLE_GUARD)
-                            + endCost(Window.of(g, x0 + (MODULES - 10) * w, w, sigma, 10));
+                    double middle = window.cost(MIDDLE_GUARD);
+                    double score = startCost(window, x0, w, sigma) + middle
+                            + endCost(window, x0 + (MODULES - 10) * w, w, sigma);
                     if (!(score < scores[KEEP - 1])) {
                         continue;
                     }
@@ -298,7 +298,7 @@ public final class EanFit {
             if (geometry == null) {
                 continue;
             }
-            Fit fit = fit(g, geometry[1], geometry[2], geometry[0], null);
+            Fit fit = fit(window, geometry[1], geometry[2], geometry[0], null);
             if (fit != null && better(fit, best)) {
                 best = fit;
             }
@@ -309,8 +309,8 @@ public final class EanFit {
         // A slight perspective gives the two halves different modules, which the ends alone do not see.
         for (int i = 0; i < ALIGN && kept[i] != null; i++) {
             double[] geometry = kept[i];
-            double[] digits = align(g, geometry[1], geometry[2], geometry[0]);
-            Fit fit = digits == null ? null : fit(g, geometry[1], geometry[2], geometry[0], digits);
+            double[] digits = align(window, geometry[1], geometry[2], geometry[0]);
+            Fit fit = digits == null ? null : fit(window, geometry[1], geometry[2], geometry[0], digits);
             if (fit != null && better(fit, best)) {
                 best = fit;
             }
@@ -323,7 +323,7 @@ public final class EanFit {
      * digits at most one step from the ends the screen fitted, that minimises the sum of every
      * digit's cheapest pattern at its shift. Null when a window leaves the profile.
      */
-    private static double[] align(double[] g, double left, double right, double sigma) {
+    private static double[] align(FitWindow window, double left, double right, double sigma) {
         double w = (right - left) / MODULES;
         int n = OFFSETS.length;
         int centre = n / 2;
@@ -336,7 +336,7 @@ public final class EanFit {
                 if (outer && Math.abs(o - centre) > 1) {
                     continue;
                 }
-                double[] costs = digitCosts(g, left, w, sigma, p, OFFSETS[o]);
+                double[] costs = digitCosts(window, left, w, sigma, p, OFFSETS[o]);
                 if (costs == null) {
                     return null;
                 }
@@ -378,29 +378,28 @@ public final class EanFit {
      * options 0 to 9 are L codes and 10 to 19 G codes on the left half, 0 to 9 R codes on the
      * right. Null when the window leaves the profile.
      */
-    private static double[] digitCosts(double[] g, double left, double w, double sigma, int p, double shift) {
+    private static double[] digitCosts(FitWindow window, double left, double w, double sigma, int p, double shift) {
         boolean leftHalf = p < 6;
         double x = left + ((leftHalf ? 3 + 7 * p : 3 + 42 + 5 + 7 * (p - 6)) + shift) * w;
-        Window window = Window.of(g, x, w, sigma, 7);
-        if (window == null) {
+        if (!window.ean(x, w, sigma, 7)) {
             return null;
         }
         double[] costs = new double[leftHalf ? 20 : 10];
+        // A left digit follows a bar and precedes a space, a right digit the other way round.
+        boolean[] dark = new boolean[9];
+        dark[0] = leftHalf;
+        dark[8] = !leftHalf;
         for (int o = 0; o < costs.length; o++) {
             boolean[] code = leftHalf ? (o < 10 ? L[o] : G[o - 10]) : R[o];
-            // A left digit follows a bar and precedes a space, a right digit the other way round.
-            boolean[] dark = new boolean[9];
-            dark[0] = leftHalf;
             System.arraycopy(code, 0, dark, 1, 7);
-            dark[8] = !leftHalf;
             costs[o] = window.cost(dark);
         }
         return costs;
     }
 
     /** The start guard and the cheapest first digit, from the quiet zone to the next digit. */
-    private static double startCost(Window window) {
-        if (window == null) {
+    private static double startCost(FitWindow window, double x, double width, double sigma) {
+        if (!window.ean(x, width, sigma, 10)) {
             return Double.POSITIVE_INFINITY;
         }
         double best = Double.POSITIVE_INFINITY;
@@ -416,8 +415,8 @@ public final class EanFit {
     }
 
     /** The cheapest last digit and the end guard, from the digit before to the quiet zone. */
-    private static double endCost(Window window) {
-        if (window == null) {
+    private static double endCost(FitWindow window, double x, double width, double sigma) {
+        if (!window.ean(x, width, sigma, 10)) {
             return Double.POSITIVE_INFINITY;
         }
         double best = Double.POSITIVE_INFINITY;
@@ -450,11 +449,11 @@ public final class EanFit {
      * The 12 encoded digits between the guards, each shifted by {@code shifts} modules when given;
      * the middle guard then moves halfway between the shifts of the digits beside it.
      */
-    private static Fit fit(double[] g, double left, double right, double sigma, double[] shifts) {
+    private static Fit fit(FitWindow window, double left, double right, double sigma, double[] shifts) {
         double w = (right - left) / MODULES;
         double[][] costs = new double[12][];
         for (int p = 0; p < 12; p++) {
-            costs[p] = digitCosts(g, left, w, sigma, p, shifts == null ? 0 : shifts[p]);
+            costs[p] = digitCosts(window, left, w, sigma, p, shifts == null ? 0 : shifts[p]);
             if (costs[p] == null) {
                 return null;
             }
@@ -465,8 +464,7 @@ public final class EanFit {
         double[] at = {left, left + (MIDDLE + middleShift) * w, left + (MODULES - 3) * w};
         int[] modules = {3, 5, 3};
         for (int k = 0; k < 3; k++) {
-            Window window = Window.of(g, at[k], w, sigma, modules[k]);
-            if (window == null) {
+            if (!window.ean(at[k], w, sigma, modules[k])) {
                 return null;
             }
             guardCost += window.cost(guards[k]);
@@ -560,95 +558,5 @@ public final class EanFit {
             mask |= 1 << p;
         }
         return mask * 10 + (sum + weight * (o % 10)) % 10;
-    }
-
-    /**
-     * Sums of one window: {@code modules} modules of {@code width} from {@code x}, with the module
-     * before and the module after it, sampled from half a module before to half a module after.
-     * A pattern is a set of dark modules, so its least-squares fit
-     * {@code g = white + slope * blurred} comes from sums over pairs of modules.
-     */
-    private static final class Window {
-        private final int count;
-        private final int modules;
-        private final double sum;
-        private final double squares;
-        private final double[] response;
-        private final double[] product;
-        private final double[][] overlap;
-
-        private Window(int count, int modules, double sum, double squares) {
-            this.count = count;
-            this.modules = modules;
-            this.sum = sum;
-            this.squares = squares;
-            this.response = new double[modules + 2];
-            this.product = new double[modules + 2];
-            this.overlap = new double[modules + 2][modules + 2];
-        }
-
-        /** Null when the window leaves the profile. */
-        static Window of(double[] g, double x, double width, double sigma, int modules) {
-            int first = (int) Math.ceil((x - 0.5 * width) / STEP);
-            int last = (int) Math.floor((x + (modules + 0.5) * width) / STEP);
-            if (first < 0 || last >= g.length || last <= first) {
-                return null;
-            }
-            int count = last - first + 1;
-            double sum = 0;
-            double squares = 0;
-            for (int i = first; i <= last; i++) {
-                sum += g[i];
-                squares += g[i] * g[i];
-            }
-            Window window = new Window(count, modules, sum, squares);
-            double[][] edge = new double[modules + 3][count];
-            for (int j = 0; j <= modules + 2; j++) {
-                double at = x + (j - 1) * width;
-                for (int i = 0; i < count; i++) {
-                    edge[j][i] = GrayProfile.phi((at - (first + i) * STEP) / sigma);
-                }
-            }
-            double[][] blurred = new double[modules + 2][count];
-            for (int j = 0; j <= modules + 1; j++) {
-                for (int i = 0; i < count; i++) {
-                    blurred[j][i] = edge[j + 1][i] - edge[j][i];
-                    window.response[j] += blurred[j][i];
-                    window.product[j] += blurred[j][i] * g[first + i];
-                }
-            }
-            GrayProfile.overlaps(blurred, window.overlap);
-            return window;
-        }
-
-        /** Residual of the best fit with dark bars, over the variance of the window. {@code dark} includes the modules before and after. */
-        double cost(boolean[] dark) {
-            double model = 0;
-            double modelTimesProfile = 0;
-            double modelSquares = 0;
-            for (int a = 0; a <= modules + 1; a++) {
-                if (!dark[a]) {
-                    continue;
-                }
-                model += response[a];
-                modelTimesProfile += product[a];
-                for (int b = 0; b <= modules + 1; b++) {
-                    if (dark[b]) {
-                        modelSquares += overlap[a][b];
-                    }
-                }
-            }
-            double determinant = count * modelSquares - model * model;
-            double variance = squares - sum * sum / count;
-            if (Math.abs(determinant) < 1e-9 || variance < 1e-6) {
-                return Double.POSITIVE_INFINITY;
-            }
-            // Bars are darker than spaces by at least one gray level.
-            double slope = Math.min(-1, (count * modelTimesProfile - model * sum) / determinant);
-            double white = (sum - slope * model) / count;
-            double residual = squares + count * white * white + slope * slope * modelSquares
-                    - 2 * white * sum - 2 * slope * modelTimesProfile + 2 * white * slope * model;
-            return Math.max(residual, 0) / variance;
-        }
     }
 }
