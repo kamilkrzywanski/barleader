@@ -41,6 +41,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -344,72 +345,68 @@ final class Scan {
         }
     }
 
+    /** Run only the stages needed by this mode, preserving the first accepted result. */
     private List<BarcodeHit> ladder(GrayU8 gray) {
-        // A hit on the two buffered attempts used to still build every later image and
-        // then throw the decode away. Those images are independent, so a miss runs them
-        // together and keeps the earliest hit in this same order.
         Set<Symbology> variants = variantFormats();
-        // The turned variants below read four of these images again: each is built once.
+        boolean candidates = !stop() && !variants.isEmpty();
+        if (candidates) {
+            readFirstCandidates(gray);
+        }
+        if (options.mode() == DecodeMode.QUICK) {
+            restoreHeld();
+            return hits.list();
+        }
+
+        // The turned variants reuse the thresholds. Later stages still need the halved frame.
         AtomicReferenceArray<Object> built = new AtomicReferenceArray<>(BUILT);
-        // Without findAll the symbols the linear locators found are read first, as tapirscan
-        // reads its candidates before anything else: the patches of BarStrips, the crops of
-        // BarSegments and their rescue. Only a miss there builds the variants of the whole frame,
-        // and these reads lend the variants the attempts they took. A read the frame does not
-        // confirm waits: the variants and the traces come first, as before, and it counts only
-        // when they read nothing.
-        boolean early = !options.findAll() && !stop() && !variants.isEmpty();
-        if (early) {
-            linearRegions(gray);
-            int spent = budget.attempts();
-            readCandidates(gray);
-            budget.lendSince(spent);
-            if (!hits.isEmpty() && !confirmedEarly(hits.list().get(0), gray)) {
-                held = hits;
-                hits = new HitCollector(gray);
-            }
+        if (finishOnVariants(gray, built, variants, candidates && options.findAll())) {
+            return hits.list();
         }
-        // With findAll the candidates come right after the original as well, and lend the variants
-        // the attempts they took. The read then stops, at the end of this or of any later step, once
-        // everything the locators found lies under a read the frame confirms (everythingRead): the
-        // variants of the whole frame ran on every image before, and took half the CPU of a read
-        // with findAll after its first hit. On 9643 images of our sets this halved the median of
-        // fast mode with findAll and read the same texts; with a time budget the candidates come in
-        // time on turned photos the variants used to run it out on.
-        boolean candidatesFirst = options.findAll() && !stop() && !variants.isEmpty();
-        if (candidatesFirst) {
-            linearRegions(gray);
-            int spent = budget.attempts();
-            readCandidates(gray);
-            budget.lendSince(spent);
+        if (finishFast(gray, candidates)) {
+            return hits.list();
         }
+        readAggressive(gray, built);
+        return hits.list();
+    }
+
+    /** The candidate attempts do not reduce the number of whole-frame variants we can try. */
+    private void readFirstCandidates(GrayU8 gray) {
+        linearRegions(gray);
+        int spent = budget.attempts();
+        readCandidates(gray);
+        budget.lendSince(spent);
+        // An unconfirmed single result waits for the variants and traces.
+        if (!options.findAll() && !hits.isEmpty() && !confirmedEarly(hits.list().get(0), gray)) {
+            held = hits;
+            hits = new HitCollector(gray);
+        }
+    }
+
+    private void restoreHeld() {
+        if (held != null && hits.isEmpty()) {
+            hits = held;
+        }
+    }
+
+    /** Whether the whole-frame variants have settled the read. */
+    private boolean finishOnVariants(GrayU8 gray, AtomicReferenceArray<Object> built,
+                                     Set<Symbology> variants, boolean multiCandidates) {
         // With findAll, once the original or the candidates read something, the variants leave out
         // the inverted frame and both thresholds of the whole frame, turned or not: on such images
         // of our sets they took 8% of the CPU time of fast mode with findAll and were the first to
         // read 9 values and 5 wrong texts. Without them our sets lose 2 values and 6 wrong texts;
         // on the Tapirscan set with the retail formats every value read stays the same.
-        boolean readFirst = candidatesFirst && !hits.isEmpty();
-        if (options.mode() == DecodeMode.QUICK) {
-            // The shortest ladder ends with the candidates.
-            if (!early && !candidatesFirst && !stop() && !variants.isEmpty()) {
-                linearRegions(gray);
-                readCandidates(gray);
-            }
-            // A read that waited for the variants has nothing left to wait for.
-            if (held != null && hits.isEmpty()) {
-                hits = held;
-            }
-            return hits.list();
-        }
+        boolean readFirst = multiCandidates && !hits.isEmpty();
         // Where everything the locators found is read but a Data Matrix is among the reads, the variants
         // still read the frame, for Data Matrix alone (dataMatrixRead).
         boolean dataMatrixOnly = false;
-        if (candidatesFirst) {
+        if (multiCandidates) {
             matrixEvidence(gray, built);
             tryPdf417Fit(gray, built);
             if (everythingRead(gray)) {
                 lookForDataMatrix(gray);
                 if (!dataMatrixRead()) {
-                    return hits.list();
+                    return true;
                 }
                 dataMatrixOnly = true;
             }
@@ -423,136 +420,13 @@ final class Scan {
                     matrixEvidence(gray, built);
                 }
             }));
-            if (!candidatesFirst) {
+            if (!multiCandidates) {
                 tryPdf417Fit(gray, built);
                 if (!hits.isEmpty()) {
-                    return hits.list();
+                    return true;
                 }
             }
-            Set<Symbology> read = dataMatrixOnly ? EnumSet.of(Symbology.DATA_MATRIX) : gated(variants);
-            boolean readVariants = !read.isEmpty();
-            List<Callable<List<BarcodeHit>>> jobs = new ArrayList<>();
-            // With findAll every variant returns all it reads, as the original does: on a label
-            // with a Data Matrix and a PDF417 one symbol a variant would always be the Data Matrix.
-            boolean all = options.findAll();
-            if (readVariants && !readFirst) {
-                jobs.add(() -> readVariant(GrayImages.invert(gray), PixelMap.IDENTITY, "inverted-luma", 0, false, read, 0.86, all));
-            }
-            if (readVariants) {
-                jobs.add(() -> {
-                    Transformed shifted = Geometry.pad(gray, 4);
-                    return readVariant(shifted.image(), shifted.toSource(), "pad-4", 0, false, read, 0.82, all);
-                });
-            }
-            // The stretched frame is kept in its slot, not in a local the frame of this method would hold to its end.
-            GrayU8 stretched = readVariants ? GrayImages.stretch(gray) : gray;
-            boolean stretches = stretched != gray;
-            if (stretches) {
-                built.set(STRETCHED, stretched);
-            }
-            stretched = null;
-            // On a large frame the stretched frame and the illumination are made again for their turned copies,
-            // not kept beside the variants: at 20 megapixels the two held 40 MB through them.
-            boolean keep = ScanFrame.keepVariants(gray);
-            if (stretches) {
-                jobs.add(() -> readVariant(keep ? built(built, STRETCHED, () -> GrayImages.stretch(gray)) : taken(built, STRETCHED, () -> GrayImages.stretch(gray)),
-                        PixelMap.IDENTITY, "contrast-stretch", 0, false, read, 0.74, all));
-            }
-            if (readVariants) {
-                jobs.add(() -> readVariant(
-                        keep ? built(built, 0, () -> GrayImages.flattenIllumination(gray)) : GrayImages.flattenIllumination(gray),
-                        PixelMap.IDENTITY, "illumination", 0, false, read, 0.74, all));
-            }
-            Set<Symbology> turned = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
-            for (int angle : turned.isEmpty() ? new int[0] : new int[]{90, 180, 270}) {
-                jobs.add(() -> {
-                    Transformed rotated = Geometry.rotateOrthogonal(gray, angle,
-                            filledRows(turned, Geometry.orthogonalMap(gray.width, gray.height, angle), gray, angle));
-                    return readVariant(rotated.image(), rotated.toSource(), "rotate-" + angle, angle, false,
-                            turned, 0.80, options.findAll());
-                });
-            }
-            if (readVariants && !readFirst) {
-                jobs.add(() -> readVariant(
-                        GrayImages.luma(built(built, 1, () -> Thresholds.meanBits(gray))),
-                        PixelMap.IDENTITY, "adaptive-mean", 0, true, read, 0.68, all));
-                jobs.add(() -> readVariant(
-                        GrayImages.luma(built(built, 2, () -> Thresholds.otsuBits(gray))),
-                        PixelMap.IDENTITY, "otsu", 0, true, read, 0.68, all));
-            }
-            if (readVariants && Math.min(gray.width, gray.height) <= 900 && Geometry.withinPixelBudget(gray.width, gray.height, 2.0)) {
-                jobs.add(() -> {
-                    Transformed scaled = Geometry.scale(gray, 2.0);
-                    return readVariant(scaled.image(), scaled.toSource(), "scale-2", 0, false, read, 0.80, all);
-                });
-            }
-            // The other way round for a large photo: a symbol blurred over several pixels reads
-            // once a box average has shrunk the blur. On BarBeR this reads 47 more labelled codes
-            // in fast mode, EAN-13 on Muenster and ZVZ, ten ZVZ PDF417 and a few QR codes; the
-            // pyramid of aggressive mode, by threes, reads few of them. Halving starts at a shorter
-            // side of 800, so the 1152×864 Arte-Lab frames get it too: 24 more labelled EAN-13 in
-            // fast mode, and nothing that read before is lost.
-            int halving = 800;
-            for (int factor : new int[]{2, 4}) {
-                if (readVariants && Math.min(gray.width, gray.height) >= (factor == 2 ? halving : 1400)) {
-                    jobs.add(() -> {
-                        Transformed smaller = factor == 2
-                                ? built(built, 3, () -> Geometry.boxDownscaled(gray, 2))
-                                : Geometry.boxDownscaled(gray, factor);
-                        return readVariant(smaller.image(), smaller.toSource(), "downscale-" + factor, 0, false,
-                                read, 0.78, all);
-                    });
-                }
-            }
-            runAttempts(jobs);
-            readMoreDataMatrix(gray, built, readFirst);
-            // The variants scan rows only, and rotate-90 turns only the original: a vertical symbol
-            // that needs a threshold, the illumination or the halved frame was lost. Turned by 90
-            // degrees as well, for the linear formats, they read 57 more snapshot images in fast
-            // mode, and of 930 photos turned by 90 degrees 827 read instead of 805. They come last,
-            // and like the fits they take no attempt slot, so the steps after them keep theirs.
-            Set<Symbology> across = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
-            if (!across.isEmpty() && (hits.isEmpty() || all) && !budget.outOfTime()) {
-                List<Callable<List<BarcodeHit>>> crossed = new ArrayList<>();
-                // Each turned copy takes its frame out of the slot: once read, nothing reads it again.
-                if (stretches) {
-                    crossed.add(() -> readTurned(taken(built, STRETCHED, () -> GrayImages.stretch(gray)), PixelMap.IDENTITY, "contrast-stretch-90", false, across, 0.72, all));
-                }
-                crossed.add(() -> readTurned(taken(built, 0, () -> GrayImages.flattenIllumination(gray)), PixelMap.IDENTITY, "illumination-90", false, across, 0.72, all));
-                if (!readFirst) {
-                    crossed.add(() -> readTurned(GrayImages.luma(taken(built, 1, () -> Thresholds.meanBits(gray))), PixelMap.IDENTITY, "adaptive-mean-90", true, across, 0.66, all));
-                    crossed.add(() -> readTurned(GrayImages.luma(taken(built, 2, () -> Thresholds.otsuBits(gray))), PixelMap.IDENTITY, "otsu-90", true, across, 0.66, all));
-                }
-                if (Math.min(gray.width, gray.height) >= halving) {
-                    crossed.add(() -> {
-                        Transformed smaller = built(built, 3, () -> Geometry.boxDownscaled(gray, 2));
-                        return readTurned(smaller.image(), smaller.toSource(), "downscale-2-90", false, across, 0.76, all);
-                    });
-                }
-                // The padded and quartered frames were read upright only, so a vertical symbol that only
-                // they read was lost although the same photo held upright gave it. They come last, on the
-                // same sizes as upright. The doubled frame turned read nothing more on any of our sets and
-                // scans four times the pixels, so it stays upright only.
-                crossed.add(() -> {
-                    Transformed shifted = Geometry.pad(gray, 4);
-                    return readTurned(shifted.image(), shifted.toSource(), "pad-4-90", false, across, 0.80, all);
-                });
-                if (Math.min(gray.width, gray.height) >= 1400) {
-                    crossed.add(() -> {
-                        Transformed smaller = Geometry.boxDownscaled(gray, 4);
-                        return readTurned(smaller.image(), smaller.toSource(), "downscale-4-90", false, across, 0.76, all);
-                    });
-                }
-                // A light symbol on a dark ground, as on a can, read upright only from the inverted frame.
-                if (!readFirst) {
-                    crossed.add(() -> readTurned(GrayImages.invert(gray), PixelMap.IDENTITY, "inverted-luma-90", false, across, 0.84, all));
-                }
-                fanout.inOrder(crossed, () -> budget.outOfTime() || !all && !hits.isEmpty(), found -> {
-                    if (found != null) {
-                        accept(found);
-                    }
-                });
-            }
+            readFrameVariants(gray, built, variants, dataMatrixOnly, readFirst);
         }
         // The illumination and the two thresholds of the frame are read no more: the steps after this
         // point build what they read themselves, and the three frames held 60 MB at 20 megapixels.
@@ -561,10 +435,153 @@ final class Scan {
             built.set(slot, null);
         }
         built.set(STRETCHED, null);
-        if (candidatesFirst && everythingRead(gray)) {
+        if (multiCandidates && everythingRead(gray)) {
             lookForDataMatrix(gray);
-            return hits.list();
+            return true;
         }
+        return false;
+    }
+
+    private static final int HALF_SIDE = 800;
+    private static final int QUARTER_SIDE = 1400;
+
+    private void readFrameVariants(GrayU8 gray, AtomicReferenceArray<Object> built, Set<Symbology> variants,
+                                   boolean dataMatrixOnly, boolean readFirst) {
+        Set<Symbology> read = dataMatrixOnly ? EnumSet.of(Symbology.DATA_MATRIX) : gated(variants);
+        boolean readVariants = !read.isEmpty();
+        List<Callable<List<BarcodeHit>>> jobs = new ArrayList<>();
+        // With findAll every variant returns all it reads, as the original does: on a label
+        // with a Data Matrix and a PDF417 one symbol a variant would always be the Data Matrix.
+        boolean all = options.findAll();
+        if (readVariants && !readFirst) {
+            jobs.add(() -> readVariant(GrayImages.invert(gray), PixelMap.IDENTITY, "inverted-luma", 0, false, read, 0.86, all));
+        }
+        if (readVariants) {
+            jobs.add(() -> {
+                Transformed shifted = Geometry.pad(gray, 4);
+                return readVariant(shifted.image(), shifted.toSource(), "pad-4", 0, false, read, 0.82, all);
+            });
+        }
+        // The stretched frame is kept in its slot, not in a local the frame of this method would hold to its end.
+        GrayU8 stretched = readVariants ? GrayImages.stretch(gray) : gray;
+        boolean stretches = stretched != gray;
+        if (stretches) {
+            built.set(STRETCHED, stretched);
+        }
+        stretched = null;
+        // On a large frame the stretched frame and the illumination are made again for their turned copies,
+        // not kept beside the variants: at 20 megapixels the two held 40 MB through them.
+        boolean keep = ScanFrame.keepVariants(gray);
+        if (stretches) {
+            jobs.add(() -> readVariant(keep ? built(built, STRETCHED, () -> GrayImages.stretch(gray)) : taken(built, STRETCHED, () -> GrayImages.stretch(gray)),
+                    PixelMap.IDENTITY, "contrast-stretch", 0, false, read, 0.74, all));
+        }
+        if (readVariants) {
+            jobs.add(() -> readVariant(
+                    keep ? built(built, 0, () -> GrayImages.flattenIllumination(gray)) : GrayImages.flattenIllumination(gray),
+                    PixelMap.IDENTITY, "illumination", 0, false, read, 0.74, all));
+        }
+        Set<Symbology> turned = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
+        for (int angle : turned.isEmpty() ? new int[0] : new int[]{90, 180, 270}) {
+            jobs.add(() -> {
+                Transformed rotated = Geometry.rotateOrthogonal(gray, angle,
+                        filledRows(turned, Geometry.orthogonalMap(gray.width, gray.height, angle), gray, angle));
+                return readVariant(rotated.image(), rotated.toSource(), "rotate-" + angle, angle, false,
+                        turned, 0.80, options.findAll());
+            });
+        }
+        if (readVariants && !readFirst) {
+            jobs.add(() -> readVariant(
+                    GrayImages.luma(built(built, 1, () -> Thresholds.meanBits(gray))),
+                    PixelMap.IDENTITY, "adaptive-mean", 0, true, read, 0.68, all));
+            jobs.add(() -> readVariant(
+                    GrayImages.luma(built(built, 2, () -> Thresholds.otsuBits(gray))),
+                    PixelMap.IDENTITY, "otsu", 0, true, read, 0.68, all));
+        }
+        if (readVariants && Math.min(gray.width, gray.height) <= 900 && Geometry.withinPixelBudget(gray.width, gray.height, 2.0)) {
+            jobs.add(() -> {
+                Transformed scaled = Geometry.scale(gray, 2.0);
+                return readVariant(scaled.image(), scaled.toSource(), "scale-2", 0, false, read, 0.80, all);
+            });
+        }
+        // The other way round for a large photo: a symbol blurred over several pixels reads
+        // once a box average has shrunk the blur. On BarBeR this reads 47 more labelled codes
+        // in fast mode, EAN-13 on Muenster and ZVZ, ten ZVZ PDF417 and a few QR codes; the
+        // pyramid of aggressive mode, by threes, reads few of them. Halving starts at a shorter
+        // side of 800, so the 1152×864 Arte-Lab frames get it too: 24 more labelled EAN-13 in
+        // fast mode, and nothing that read before is lost.
+        for (int factor : new int[]{2, 4}) {
+            if (readVariants && Math.min(gray.width, gray.height) >= (factor == 2 ? HALF_SIDE : QUARTER_SIDE)) {
+                jobs.add(() -> {
+                    Transformed smaller = factor == 2
+                            ? built(built, 3, () -> Geometry.boxDownscaled(gray, 2))
+                            : Geometry.boxDownscaled(gray, factor);
+                    return readVariant(smaller.image(), smaller.toSource(), "downscale-" + factor, 0, false,
+                            read, 0.78, all);
+                });
+            }
+        }
+        runAttempts(jobs);
+        readMoreDataMatrix(gray, built, readFirst);
+        if (!dataMatrixOnly) {
+            readTurnedVariants(gray, built, stretches, readFirst);
+        }
+    }
+
+    private void readTurnedVariants(GrayU8 gray, AtomicReferenceArray<Object> built, boolean stretches, boolean readFirst) {
+        boolean all = options.findAll();
+        // The variants scan rows only, and rotate-90 turns only the original: a vertical symbol
+        // that needs a threshold, the illumination or the halved frame was lost. Turned by 90
+        // degrees as well, for the linear formats, they read 57 more snapshot images in fast
+        // mode, and of 930 photos turned by 90 degrees 827 read instead of 805. They come last,
+        // and like the fits they take no attempt slot, so the steps after them keep theirs.
+        Set<Symbology> across = gated(rotationFormats());
+        if (!across.isEmpty() && (hits.isEmpty() || all) && !budget.outOfTime()) {
+            List<Callable<List<BarcodeHit>>> crossed = new ArrayList<>();
+            // Each turned copy takes its frame out of the slot: once read, nothing reads it again.
+            if (stretches) {
+                crossed.add(() -> readTurned(taken(built, STRETCHED, () -> GrayImages.stretch(gray)), PixelMap.IDENTITY, "contrast-stretch-90", false, across, 0.72, all));
+            }
+            crossed.add(() -> readTurned(taken(built, 0, () -> GrayImages.flattenIllumination(gray)), PixelMap.IDENTITY, "illumination-90", false, across, 0.72, all));
+            if (!readFirst) {
+                crossed.add(() -> readTurned(GrayImages.luma(taken(built, 1, () -> Thresholds.meanBits(gray))), PixelMap.IDENTITY, "adaptive-mean-90", true, across, 0.66, all));
+                crossed.add(() -> readTurned(GrayImages.luma(taken(built, 2, () -> Thresholds.otsuBits(gray))), PixelMap.IDENTITY, "otsu-90", true, across, 0.66, all));
+            }
+            if (Math.min(gray.width, gray.height) >= HALF_SIDE) {
+                crossed.add(() -> {
+                    Transformed smaller = built(built, 3, () -> Geometry.boxDownscaled(gray, 2));
+                    return readTurned(smaller.image(), smaller.toSource(), "downscale-2-90", false, across, 0.76, all);
+                });
+            }
+            // The padded and quartered frames were read upright only, so a vertical symbol that only
+            // they read was lost although the same photo held upright gave it. They come last, on the
+            // same sizes as upright. The doubled frame turned read nothing more on any of our sets and
+            // scans four times the pixels, so it stays upright only.
+            crossed.add(() -> {
+                Transformed shifted = Geometry.pad(gray, 4);
+                return readTurned(shifted.image(), shifted.toSource(), "pad-4-90", false, across, 0.80, all);
+            });
+            if (Math.min(gray.width, gray.height) >= QUARTER_SIDE) {
+                crossed.add(() -> {
+                    Transformed smaller = Geometry.boxDownscaled(gray, 4);
+                    return readTurned(smaller.image(), smaller.toSource(), "downscale-4-90", false, across, 0.76, all);
+                });
+            }
+            // A light symbol on a dark ground, as on a can, read upright only from the inverted frame.
+            if (!readFirst) {
+                crossed.add(() -> readTurned(GrayImages.invert(gray), PixelMap.IDENTITY, "inverted-luma-90", false, across, 0.84, all));
+            }
+            fanout.inOrder(crossed, () -> budget.outOfTime() || !all && !hits.isEmpty(), found -> {
+                if (found != null) {
+                    accept(found);
+                }
+            });
+        }
+    }
+
+    /** Finish fast mode, or return false to continue with the aggressive stages. */
+    private boolean finishFast(GrayU8 gray, boolean candidates) {
+        boolean multiCandidates = candidates && options.findAll();
         // A miss of the variants still looks for tilted linear strips: first the patches of bars
         // of BarStrips at their own angle, then the crops of BarSegments, then the fits to the
         // gray profile, EAN halves and the colour channels. Aggressive mode takes these steps too,
@@ -573,30 +590,28 @@ final class Scan {
         // tapirscan benchmark it missed 48 turned and 28 vertical photos fast mode read.
         // Read first, the candidates leave these steps independent of each other: they then run
         // side by side (readMissed).
-        boolean together = early && hits.isEmpty();
+        boolean together = candidates && !options.findAll() && hits.isEmpty();
         if (together) {
             readMissed(gray);
         } else {
             runTraces(gray);
-            if (held != null && hits.isEmpty()) {
-                hits = held;
-            }
+            restoreHeld();
         }
-        if (candidatesFirst && everythingRead(gray)) {
-            return hits.list();
+        if (multiCandidates && everythingRead(gray)) {
+            return true;
         }
         int before = budget.attempts();
         if (!together) {
             tryQrFit(gray);
             tryAztecFit(gray);
             if ((hits.isEmpty() || options.findAll()) && !stop()) {
-                if (!early && !candidatesFirst) {
+                if (!candidates) {
                     readCandidates(gray);
                 }
                 tryDeblurredBands(gray);
             }
-            if (candidatesFirst && everythingRead(gray)) {
-                return hits.list();
+            if (multiCandidates && everythingRead(gray)) {
+                return true;
             }
             tryCode128Fit(gray);
             tryCode39Fit(gray);
@@ -609,42 +624,51 @@ final class Scan {
             }
         }
         if (options.mode() == DecodeMode.FAST) {
-            return hits.list();
+            return true;
         }
         budget.lendSince(before);
-        if (stop()) {
-            return hits.list();
+        return stop();
+    }
+
+    private void readAggressive(GrayU8 gray, AtomicReferenceArray<Object> built) {
+        // With a hit, only findAll gets this far. A miss needs evidence to narrow the next steps.
+        if (!matrixSigns.collected) {
+            linearRegions(gray);
+            matrixEvidence(gray, built);
         }
-        // With findAll aggressive mode takes its own steps only where the steps of fast mode read
-        // nothing, or left something the locators found unread (everythingRead). On our sets it
-        // reads every value it read before and 6 wrong texts fewer, in a median of two thirds less
-        // CPU: where everything located was read, its own steps added wrong texts and duplicates.
-        if (options.findAll() && !hits.isEmpty()) {
-            if (!matrixSigns.collected) {
-                linearRegions(gray);
-                matrixEvidence(gray, built);
-            }
+        boolean fastRead = !hits.isEmpty();
+        if (fastRead) {
             if (everythingRead(gray)) {
-                return hits.list();
+                return;
             }
-        }
-        // Where the steps of fast mode read nothing the rest looks only for what the frame shows a sign
-        // of, and where it shows none it ends here (shown). The sweep of LinearBand alone took a tenth of
-        // the CPU time of aggressive mode with findAll on our sets, most of it on photos without a barcode.
-        if (hits.isEmpty()) {
-            if (!matrixSigns.collected) {
-                linearRegions(gray);
-                matrixEvidence(gray, built);
-            }
+        } else {
             symbologies = shown(gray);
             if (symbologies.isEmpty()) {
-                return hits.list();
+                return;
             }
         }
-        // Whether fast mode read something, taken before the angles: a read of theirs leaves the rest
-        // of aggressive mode looking for every format.
-        boolean fastRead = options.findAll() && !hits.isEmpty();
 
+        readAngles(gray, fastRead);
+        if (fastRead && finishOnMatrixRegions(gray)) {
+            return;
+        }
+        wholeTail = true;
+        if (fanout.parallel()) {
+            readTailSideBySide(gray);
+        } else {
+            // The ninth band crop needs a slot the later steps would spend.
+            if ((hits.isEmpty() || options.findAll()) && !stop()) {
+                tryLinearBands(gray);
+            }
+            tailSteps(gray, Runnable::run);
+        }
+        if ((hits.isEmpty() || options.findAll()) && !stop()) {
+            GrayU8 inverted = GrayImages.invert(gray);
+            runTraces(inverted);
+        }
+    }
+
+    private void readAngles(GrayU8 gray, boolean fastRead) {
         // Angle recovery before thresholds: a 30°–50° linear symbol is one rotation away,
         // and the Sauvola / quad work below is much more expensive.
         // The four rotations do not depend on each other. Results are still applied from
@@ -672,6 +696,9 @@ final class Scan {
             }
             runAttempts(angles);
         }
+    }
+
+    private boolean finishOnMatrixRegions(GrayU8 gray) {
         // With findAll, once the steps of fast mode have read something, the rest of aggressive mode
         // looks for the matrix formats and PDF417 alone, and with none of them asked for it ends here.
         // The angles above still look for every format: a second linear symbol tilted 30°–45° and
@@ -690,103 +717,19 @@ final class Scan {
         // formats, in place of the rest on the whole frame: one box around all of them read two more QR
         // codes of BoofCV and three QR codes that are not labelled, of shops and makers on KAIST
         // packaging, and aggressive mode with findAll took 14% less CPU time on our sets.
-        if (fastRead) {
-            symbologies = twoDimensional();
-            List<BarcodeHit> read = covering(hits.list(), gray);
-            if (symbologies.isEmpty() || matrixSignsRead(read)) {
-                return hits.list();
-            }
-            List<int[]> boxes = whole ? unreadRingBoxes(gray, read) : List.of();
-            if (!boxes.isEmpty()) {
-                for (int[] box : boxes) {
-                    readBox(gray, box, symbologies);
-                }
-                return hits.list();
-            }
+        symbologies = twoDimensional();
+        List<BarcodeHit> read = covering(hits.list(), gray);
+        if (symbologies.isEmpty() || matrixSignsRead(read)) {
+            return true;
         }
-        wholeTail = true;
-        if (fanout.parallel()) {
-            readTailSideBySide(gray);
-        } else {
-            // A strip that is still tilted after ±15/±30. It sits here, not after Sauvola:
-            // the ninth crop of a miss needs attempt budget the rest of this ladder would spend.
-            // FAST has already returned. A hit on the angle loop stops before this runs.
-            if ((hits.isEmpty() || options.findAll()) && !stop()) {
-                tryLinearBands(gray);
+        List<int[]> boxes = whole ? unreadRingBoxes(gray, read) : List.of();
+        if (!boxes.isEmpty()) {
+            for (int[] box : boxes) {
+                readBox(gray, box, symbologies);
             }
-            // zxing-cpp LumImagePyramid, after the angles so a rotated linear code still wins there.
-            // FAST returns above. The full-resolution layer is the cheap ladder, not a second pass.
-            tryDownscale(gray);
-            tryTiles(gray);
-            // The images below are built only while the budget lasts: each read stops on an empty
-            // budget anyway, and on a large frame building them took seconds past it.
-            GrayU8 sauvola = null;
-            for (int i = 0; i < 2 && !stop(); i++) {
-                GrayU8 image = Thresholds.sauvola(gray, i);
-                if (image == null) {
-                    break;
-                }
-                sauvola = i == 0 ? image : sauvola;
-                tryBinary(image, "sauvola-" + i, false, 0.68);
-            }
-            if (!stop() && Geometry.withinPixelBudget(gray.width, gray.height, 1.5)) {
-                Transformed scaled = Geometry.scale(gray, 1.5);
-                tryGray(scaled.image(), scaled.toSource(), "scale-1.5", 0, false, false, 0.80, false);
-            }
-            // On the fullest 1152×864 miss this pass is attempt 100 and still runs
-            // (Foto(799), Foto(848)). One more decode in front of it would drop both.
-            // The next slot used to be a full-frame gaussian, which recovered nothing
-            // labeled. It now sharpens the first band crop instead. Morphology still waits.
-            if (!stop() && gray.width * (long) gray.height > 800L * 800L && Geometry.withinPixelBudget(gray.width, gray.height, 0.5)) {
-                Transformed scaled = Geometry.scale(gray, 0.5);
-                tryGray(scaled.image(), scaled.toSource(), "scale-0.5", 0, false, false, 0.80, false);
-            }
-            if (!stop()) {
-                // Gaussian recovered no labeled symbol on the 430-frame set. When a band
-                // search already ran, that attempt instead sharpens the first crop: radius 4
-                // amount 4 then Otsu reads Foto(480), which the radius-3 unsharp does not.
-                Set<Symbology> linear = linearFormats();
-                if (!options.findAll() && !bandCrops.isEmpty() && !linear.isEmpty()) {
-                    LinearBand.Crop crop = bandCrops.get(0);
-                    GrayU8 sharp = GrayImages.unsharpHorizontal(crop.image(), 4, 4.0);
-                    tryGray(
-                            GrayImages.binaryToLuma(Thresholds.otsu(sharp)),
-                            crop.toSource(),
-                            "linear-band-us4-otsu",
-                            crop.degrees(),
-                            true,
-                            linear,
-                            0.70,
-                            false
-                    );
-                } else {
-                    tryBinary(Thresholds.gaussian(gray), "adaptive-gaussian", false, 0.68);
-                }
-            }
-            // The 3° band grid leaves a soft symbol tilted. A -2° correction, then a
-            // horizontal unsharp, reads labels the upright crop misses. The soft wide
-            // crop goes first at radius 3; Foto(846) has only one attempt left. Further
-            // crops stay at radius 4 while the attempt budget remains. This stays
-            // behind half-scale: Foto(799) and Foto(848) still win there.
-            if (!stop()) {
-                refineMissedBands(linearFormats());
-            }
-            // The opened, closed and other morphological images of the Sauvola image are read
-            // for the matrix formats alone: without one they are not built.
-            if (!stop() && sauvola != null && !twoDimensional().isEmpty()) {
-                int index = 0;
-                for (GrayU8 variant : Thresholds.morphology(sauvola)) {
-                    tryBinary(variant, "morph-" + index, true, 0.64);
-                    index++;
-                }
-            }
-            locate(gray);
+            return true;
         }
-        if ((hits.isEmpty() || options.findAll()) && !stop()) {
-            GrayU8 inverted = GrayImages.invert(gray);
-            runTraces(inverted);
-        }
-        return hits.list();
+        return false;
     }
 
     /**
@@ -813,10 +756,16 @@ final class Scan {
                 steps.add(budget.logging(() -> reader.readCrop(crop, at, bandFormats, extra)));
             }
         }
-        steps.add(budget.logging(() -> tryDownscale(gray)));
-        steps.add(budget.logging(() -> tryTiles(gray)));
+        tailSteps(gray, step -> steps.add(budget.logging(step)));
+        budget.runTail(steps, fanout, this::stop, this::replay);
+    }
+
+    /** The same ordered steps run inline or as jobs whose results the caller replays. */
+    private void tailSteps(GrayU8 gray, Consumer<Runnable> schedule) {
+        schedule.accept(() -> tryDownscale(gray));
+        schedule.accept(() -> tryTiles(gray));
         Once<GrayU8> firstSauvola = new Once<>(() -> Thresholds.sauvola(gray, 0));
-        steps.add(budget.logging(() -> {
+        schedule.accept(() -> {
             for (int i = 0; i < 2 && !stop(); i++) {
                 GrayU8 image = i == 0 ? firstSauvola.get() : Thresholds.sauvola(gray, i);
                 if (image == null) {
@@ -824,20 +773,21 @@ final class Scan {
                 }
                 tryBinary(image, "sauvola-" + i, false, 0.68);
             }
-        }));
-        steps.add(budget.logging(() -> {
+        });
+        schedule.accept(() -> {
             if (!stop() && Geometry.withinPixelBudget(gray.width, gray.height, 1.5)) {
                 Transformed scaled = Geometry.scale(gray, 1.5);
                 tryGray(scaled.image(), scaled.toSource(), "scale-1.5", 0, false, false, 0.80, false);
             }
-        }));
-        steps.add(budget.logging(() -> {
+        });
+        schedule.accept(() -> {
+            // This is attempt 100 on Foto(799) and Foto(848). Keep it ahead of refinement.
             if (!stop() && gray.width * (long) gray.height > 800L * 800L && Geometry.withinPixelBudget(gray.width, gray.height, 0.5)) {
                 Transformed scaled = Geometry.scale(gray, 0.5);
                 tryGray(scaled.image(), scaled.toSource(), "scale-0.5", 0, false, false, 0.80, false);
             }
-        }));
-        steps.add(budget.logging(() -> {
+        });
+        schedule.accept(() -> {
             if (!stop()) {
                 Set<Symbology> linear = linearFormats();
                 if (!options.findAll() && !bandCrops.isEmpty() && !linear.isEmpty()) {
@@ -849,14 +799,14 @@ final class Scan {
                     tryBinary(Thresholds.gaussian(gray), "adaptive-gaussian", false, 0.68);
                 }
             }
-        }));
-        steps.add(budget.logging(() -> {
+        });
+        schedule.accept(() -> {
             if (!stop()) {
                 refineMissedBands(linearFormats());
             }
-        }));
-        steps.add(budget.logging(() -> {
-            if (twoDimensional().isEmpty()) {
+        });
+        schedule.accept(() -> {
+            if (stop() || twoDimensional().isEmpty()) {
                 return;
             }
             GrayU8 sauvola = firstSauvola.get();
@@ -867,9 +817,8 @@ final class Scan {
                     index++;
                 }
             }
-        }));
-        steps.add(budget.logging(() -> locate(gray)));
-        budget.runTail(steps, fanout, this::stop, this::replay);
+        });
+        schedule.accept(() -> locate(gray));
     }
 
     /** The attempts of a logged step, counted and taken as they were made, until the ladder stops. */
@@ -1012,7 +961,7 @@ final class Scan {
     }
 
     /** What runs the pieces of one job side by side on the reader's pool, or null for one after another. */
-    private java.util.function.Consumer<List<Runnable>> within() {
+    private Consumer<List<Runnable>> within() {
         return fanout.parallel() ? fanout::runAll : null;
     }
 
@@ -1232,7 +1181,7 @@ final class Scan {
         }
         String[] names = {"linear-band-deghost", "linear-band-deghost-back", "linear-band-defocus"};
         // Side by side the three copies are built and read at once, and taken in this order.
-        java.util.function.Consumer<List<Runnable>> within = within();
+        Consumer<List<Runnable>> within = within();
         GrayU8[] copies = within == null ? deblur.variants() : deblur.variants(within);
         @SuppressWarnings("unchecked")
         List<BarcodeHit>[] reads = new List[copies.length];
@@ -1447,7 +1396,7 @@ final class Scan {
      * Whether {@link EanFit} reads {@code key} on the resampled crop or on one of its copies; with
      * {@code within} the four fits run side by side and are taken in this order.
      */
-    private static boolean fitted(Deblur deblur, GrayU8[] copies, String key, java.util.function.Consumer<List<Runnable>> within) {
+    private static boolean fitted(Deblur deblur, GrayU8[] copies, String key, Consumer<List<Runnable>> within) {
         if (within != null) {
             GrayU8[] images = new GrayU8[copies.length + 1];
             images[0] = deblur.original();

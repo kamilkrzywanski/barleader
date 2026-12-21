@@ -222,7 +222,8 @@ public final class ProfileReads {
                     default -> null;
                 };
             } else if (name.equals("MatrixReader")) {
-                stage = method.getName().endsWith("Fit") ? "matrix fits" : "traces";
+                stage = method.getName().endsWith("Fit") || method.getName().equals("outlines")
+                        ? "matrix fits" : "traces";
             } else if (name.equals("MatrixEvidence")) {
                 stage = "matrix evidence";
             } else if (name.equals("LineReader") || name.equals("BandReader")) {
