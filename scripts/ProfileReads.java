@@ -218,9 +218,13 @@ public final class ProfileReads {
                     case "tryEanHalves" -> "EAN halves";
                     case "runTraces" -> "traces";
                     case "deblurred", "tryDeblurredBands" -> "deblur";
-                    case "qrFit", "dmFit", "aztecFit", "tryPdf417Fit" -> "matrix fits";
+                    case "tryPdf417Fit" -> "matrix fits";
                     default -> null;
                 };
+            } else if (name.equals("MatrixReader")) {
+                stage = method.getName().endsWith("Fit") ? "matrix fits" : "traces";
+            } else if (name.equals("MatrixEvidence")) {
+                stage = "matrix evidence";
             } else if (name.equals("LineReader") || name.equals("BandReader")) {
                 stage = "linear candidates";
             } else if (name.equals("image.GrayImages") && method.getName().equals("convert")) {
