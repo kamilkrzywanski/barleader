@@ -2,6 +2,8 @@ package io.github.kamilkrzywanski.barleader;
 
 import org.junit.jupiter.api.Test;
 
+import java.awt.Color;
+import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
@@ -88,5 +90,56 @@ class LargeFrameTest {
         assertEquals(1, hits.size());
         assertEquals(TEXT, hits.get(0).text());
         assertTrue(hits.get(0).corners().get(0).x() < 1000 && hits.get(0).corners().get(1).x() > 4800, hits.get(0).corners().toString());
+    }
+
+    private static BufferedImage twoSizes(BarcodeType large) {
+        BufferedImage page = new BufferedImage(3000, 2000, BufferedImage.TYPE_INT_RGB);
+        var g = page.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, page.getWidth(), page.getHeight());
+            RenderOptions bars = RenderOptions.defaults().humanReadable(false).barHeight(80);
+            // A one-pixel module on the centre row reads on the original and disappears when halved.
+            BufferedImage small = BarcodeWriter.encode(BarcodeType.EAN_13, TEXT).toImage(1, bars);
+            g.drawImage(small, 500, 1000 - small.getHeight() / 2, null);
+            g.drawImage(BarcodeWriter.encode(large, "4000492512476").toImage(8, bars), 1500, 100, null);
+        } finally {
+            g.dispose();
+        }
+        return page;
+    }
+
+    @Test
+    void aggressiveUsesTheFastCopyButKeepsTheOriginalForShortBudgetsAndFindAll() {
+        BufferedImage page = twoSizes(BarcodeType.EAN_13);
+        BarcodeReader reader = BarcodeReader.sequential();
+        ReadOptions aggressive = ReadOptions.aggressive().timeBudgetMillis(Long.MAX_VALUE);
+        List<BarcodeHit> fast = reader.read(page, ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE));
+        assertEquals(List.of("4000492512476"), fast.stream().map(BarcodeHit::text).toList());
+        assertTrue(fast.get(0).corners().get(0).x() > 1500);
+        assertEquals(fast, reader.read(page, aggressive));
+        assertEquals(fast, BarcodeReader.parallel().read(page, aggressive));
+        assertEquals(TEXT, reader.read(page, aggressive.maxAttempts(1)).get(0).text());
+        assertEquals(List.of("4000492512476", TEXT), reader.read(page, aggressive.findAll(true)).stream()
+                .map(BarcodeHit::text).sorted().toList());
+    }
+
+    @Test
+    void reducedMatrixDoesNotHideTheRetailCodeOnTheOriginal() {
+        for (BarcodeType type : List.of(BarcodeType.DATA_MATRIX, BarcodeType.QR_CODE)) {
+            BufferedImage page = twoSizes(type);
+            BarcodeReader reader = BarcodeReader.sequential();
+            assertEquals("4000492512476", reader.read(page, ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE)).get(0).text());
+            assertEquals(TEXT, reader.read(page, ReadOptions.aggressive().timeBudgetMillis(Long.MAX_VALUE)).get(0).text());
+        }
+    }
+
+    @Test
+    void aMissOnTheCopyStillSearchesAtFullResolution() {
+        BufferedImage page = twoSizes(BarcodeType.DATA_MATRIX);
+        ReadOptions retail = ReadOptions.aggressive().symbologies(Symbology.EAN_13).timeBudgetMillis(Long.MAX_VALUE);
+        List<BarcodeHit> hits = BarcodeReader.sequential().read(page, retail);
+        assertEquals(List.of(TEXT), hits.stream().map(BarcodeHit::text).toList());
+        assertTrue(hits.get(0).corners().get(0).x() < 650);
     }
 }

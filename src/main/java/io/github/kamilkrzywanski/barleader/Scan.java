@@ -96,7 +96,7 @@ final class Scan {
     /** Frames of at least this many pixels are read where they hold anything ({@link ContentBounds}). */
     private static final long CROP_PIXELS = 20_000_000L;
     /**
-     * Fast mode reads frames of at least this many pixels on a reduced copy first. Frames of 4
+     * Threshold for trying a reduced copy before the full frame. Frames of 4
      * megapixels or more took 50% of the CPU of fast mode on our sets and 61% on the Tapirscan set;
      * from 6 megapixels the reduced copy lost no labelled code, read 19 more on our sets and 6 more on
      * Tapirscan and nothing wrong, and fast mode took 18% and 17% less CPU there; from 4 it read a
@@ -249,35 +249,71 @@ final class Scan {
             work = ContentBounds.crop(gray, box);
             luma = luma == gray ? work : ContentBounds.crop(luma, box);
         }
-        List<BarcodeHit> found = null;
-        long pixels = (long) work.width * work.height;
-        // A large frame holds symbols whose modules span many pixels, past the windows of the
-        // thresholds: an EAN-8 upsampled to 48 megapixels read on every reduced copy and on none of
-        // the full frame. Fast mode first reads a box-averaged copy of about four megapixels, then
-        // the full frame when that read nothing. Reading the copy with the steps of quick mode alone
-        // read half as many more labelled codes on our sets and saved less there. With findAll the
-        // full frame is read, as a reduced copy can lose a small second symbol: one read with the
-        // steps of quick mode lost 43 labelled codes on our sets.
-        if (pixels >= REDUCE_PIXELS && options.mode() != DecodeMode.AGGRESSIVE && !options.findAll()) {
-            int factor = (int) Math.ceil(Math.sqrt(pixels / (double) REDUCED_PIXELS));
-            Transformed small = Geometry.boxDownscaled(work, factor);
-            List<BarcodeHit> reduced = new ArrayList<>(new Scan(options.timeBudgetMillis(remainingMillis()), fanout)
-                    .runWhole(small.image(), small.image()));
-            // The four-state bars of a Japan Post code, halved and halved again, read as the
-            // EAN-13 6111111111111; such a read sends the frame back to full resolution.
-            reduced.removeIf(Scan::repetitiveRetail);
-            if (!reduced.isEmpty()) {
-                found = moved(reduced, small.toSource(), 0, 0);
-            }
-        }
-        if (found == null) {
+        List<BarcodeHit> found = readReduced(work);
+        if (found.isEmpty()) {
             found = runWhole(work, null);
+        } else if (options.mode() == DecodeMode.AGGRESSIVE && found.get(0).symbology() == Symbology.QR_CODE
+                && symbologies.stream().anyMatch(Symbology::linear)) {
+            // A small EAN beside a QR can disappear when halved. Give the original, including
+            // its turned retail rows, the first say before accepting a QR from the copy.
+            hits = new HitCollector(work);
+            tryOriginals(work);
+            if (!hits.isEmpty()) {
+                found = hits.list();
+            }
         }
         // A step that reads a frame as a whole, as the QR trace, may come back with several symbols.
         if (!options.findAll() && found.size() > 1) {
             found = List.of(found.get(0));
         }
         return box == null ? found : moved(found, PixelMap.IDENTITY, box[0], box[1]);
+    }
+
+    /**
+     * A large frame can hold symbols whose modules span more than a threshold window.
+     * Try a box-averaged copy first. With findAll a small second symbol could disappear,
+     * so start at full resolution. A copy read with quick mode alone saved less CPU
+     * and recovered half as many additional labelled codes as the fast ladder.
+     */
+    private List<BarcodeHit> readReduced(GrayU8 work) {
+        long pixels = pixels(work);
+        if (pixels < REDUCE_PIXELS || options.findAll()) {
+            return List.of();
+        }
+        ReadOptions preview = options;
+        boolean aggressive = options.mode() == DecodeMode.AGGRESSIVE;
+        if (aggressive) {
+            // Keep a short custom budget for the full frame. Never run the expensive
+            // aggressive tail twice, even if the reduced copy finds nothing.
+            if (options.maxAttempts() < ReadOptions.AGGRESSIVE_ATTEMPTS
+                    || symbologies.stream().noneMatch(Scan::previewFormat)) {
+                return List.of();
+            }
+            preview = options.mode(DecodeMode.FAST).maxAttempts(ReadOptions.FAST_ATTEMPTS);
+        }
+        int factor = (int) Math.ceil(Math.sqrt(pixels / (double) REDUCED_PIXELS));
+        if (Math.min(work.width, work.height) / factor < 2) {
+            return List.of();
+        }
+        Transformed small = Geometry.boxDownscaled(work, factor);
+        Scan scan = new Scan(preview.timeBudgetMillis(remainingMillis()), fanout);
+        List<BarcodeHit> reduced = new ArrayList<>(scan.runWhole(small.image(), small.image()));
+        if (aggressive) {
+            // Charge the preview against the same budget, excluding attempts lent to the variants.
+            attempts += scan.attempts - scan.lent;
+            reduced.removeIf(hit -> !previewFormat(hit.symbology()));
+        }
+        // The four-state bars of a Japan Post code, halved and halved again, read as the
+        // EAN-13 6111111111111. Send such a read back to full resolution.
+        reduced.removeIf(Scan::repetitiveRetail);
+        return reduced.isEmpty() ? List.of() : moved(reduced, small.toSource(), 0, 0);
+    }
+
+    // A reduced Data Matrix can hide a retail code on the same pack. A Micro QR on the
+    // reduced image can be a false read of a larger QR. Leave both to the full frame.
+    private static boolean previewFormat(Symbology format) {
+        return RETAIL.contains(format) || format == Symbology.CODE_128 || format == Symbology.CODE_39
+                || format == Symbology.QR_CODE;
     }
 
     /** {@code hits} with their corners mapped by {@code map} and shifted by ({@code dx}, {@code dy}). */
