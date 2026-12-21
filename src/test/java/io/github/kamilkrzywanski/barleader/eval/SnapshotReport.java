@@ -48,6 +48,7 @@ final class SnapshotReport {
 
     static String render(List<Snapshot.Outcome> outcomes) {
         Map<String, Map<String, Row>> sets = new LinkedHashMap<>();
+        Map<String, Attempts> attempts = new TreeMap<>();
         int unreadable = 0;
         List<String> errors = new ArrayList<>();
         for (Snapshot.Outcome outcome : outcomes) {
@@ -68,6 +69,8 @@ final class SnapshotReport {
             } else if (!(expected instanceof Labels.Unlabelled)) {
                 row.labelled++;
             }
+            String fast = null;
+            String aggressive = null;
             for (String config : Snapshot.CONFIGS) {
                 List<Read> reads = outcome.reads().getOrDefault(config, List.of());
                 for (Read read : reads) {
@@ -81,15 +84,43 @@ final class SnapshotReport {
                             ? Labels.judgeRegions(regions, reads) : Labels.judgeCodes((Codes) expected, reads);
                     counts[4] += score.matched();
                     counts[5] += score.unmatched();
-                    continue;
+                    if (score.matched() == 0) {
+                        continue;
+                    }
+                } else {
+                    Outcome verdict = Labels.judge(expected, reads);
+                    switch (verdict) {
+                        case HIT -> counts[0]++;
+                        case PARTIAL -> counts[1]++;
+                        case WRONG -> counts[2]++;
+                        case FALSE_READ -> counts[3]++;
+                        default -> {
+                        }
+                    }
+                    if (verdict != Outcome.HIT) {
+                        continue;
+                    }
                 }
-                Outcome verdict = Labels.judge(expected, reads);
-                switch (verdict) {
-                    case HIT -> counts[0]++;
-                    case PARTIAL -> counts[1]++;
-                    case WRONG -> counts[2]++;
-                    case FALSE_READ -> counts[3]++;
-                    default -> {
+                // Both single-result modes have at most one read to credit.
+                if (config.equals("fast")) {
+                    fast = reads.get(0).attempt();
+                } else if (config.equals("aggr")) {
+                    aggressive = reads.get(0).attempt();
+                }
+            }
+            if (!APART.contains(family) && valid(outcome, "fast") && valid(outcome, "aggr")) {
+                if (fast != null) {
+                    Attempts a = attempts.computeIfAbsent(fast, key -> new Attempts());
+                    a.fast++;
+                    if (aggressive == null) {
+                        a.fastOnly++;
+                    }
+                }
+                if (aggressive != null) {
+                    Attempts a = attempts.computeIfAbsent(aggressive, key -> new Attempts());
+                    a.aggressive++;
+                    if (fast == null) {
+                        a.aggressiveOnly++;
                     }
                 }
             }
@@ -156,7 +187,30 @@ final class SnapshotReport {
                         .append(regions);
             }
         }
+        if (!attempts.isEmpty()) {
+            out.append("\n## First matching attempt by image\n\n")
+                    .append("Single-result modes on paired images, excluding errors and folders marked *apart*. ")
+                    .append("A match uses the same text or location rules as above. The *only* columns count images where the other mode ")
+                    .append("matched nothing on the image, even if it returned a result. ")
+                    .append("Later attempts may also have been able to read it.\n\n")
+                    .append("| attempt | fast | aggr | fast only | aggr only |\n| --- | ---: | ---: | ---: | ---: |\n");
+            attempts.forEach((name, a) -> out.append("| ").append(name).append(" | ").append(a.fast)
+                    .append(" | ").append(a.aggressive).append(" | ").append(a.fastOnly)
+                    .append(" | ").append(a.aggressiveOnly).append(" |\n"));
+        }
         return out.toString();
+    }
+
+    private static boolean valid(Snapshot.Outcome outcome, String config) {
+        List<Read> reads = outcome.reads().get(config);
+        return reads != null && reads.stream().noneMatch(read -> read.symbology().equals(Snapshot.ERROR));
+    }
+
+    private static final class Attempts {
+        int fast;
+        int aggressive;
+        int fastOnly;
+        int aggressiveOnly;
     }
 
     private static Row total(Map<String, Row> families) {

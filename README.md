@@ -207,6 +207,8 @@ This needs JDK 17 or later and Maven 3.9. CI builds on JDK 17, 21 and 25: [.gith
 
 `mvn -q -Psnapshot test-compile exec:java -Dexec.args="target/snapshot.tsv"` reads every image of the sets in the repository and its `datasets` submodule, and 1,040 synthetic frames made in the run that count as a set of their own, with plain ZXing and in each mode, without a time budget, and writes every read plus a scored summary (`target/snapshot.tsv.summary.md`). Two runs of the same code give the same bytes, so a `diff` between runs before and after a change lists exactly the reads it moved. `scripts/fetch-datasets.sh` downloads more public sets that need no account (KAIST DEAL, the ZXing test images, BoofCV QR v3) to `~/.cache/barleader/datasets`, checking their SHA-256, and unpacks BarBeR from `BARBER_ZIP=<archive>` (it needs an account, so it is not downloaded); `--external <that dir>` adds them to the run. `--rescore` before the file name scores an existing run again with the current labels (give it the same `--external`), without reading an image.
 
+The last table of the summary groups the first matching read by `attempt()`. The *only* columns count images where just one of fast and aggressive matched a label. A winning attempt can hide a later one that would also succeed. Use [the read profiler](docs/PROFILING.md) to measure CPU time and allocation by image and sample where they go.
+
 ## Packages
 
 | Package | Role |
