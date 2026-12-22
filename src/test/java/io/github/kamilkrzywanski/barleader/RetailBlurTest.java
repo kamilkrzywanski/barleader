@@ -47,6 +47,22 @@ class RetailBlurTest {
         assertEquals("0082882268839", ean.get(0).text());
     }
 
+    @Test
+    void checksConflictingNumbersAgainstTheOriginalBars() {
+        assertNumber(BarcodeType.UPC_A, "797614252702", 1053165);
+        assertNumber(BarcodeType.UPC_A, "730383239420", 1084199);
+        assertNumber(BarcodeType.EAN_13, "7896234859575", 1222076);
+        assertNumber(BarcodeType.UPC_A, "724939827681", 1329805);
+    }
+
+    private static void assertNumber(BarcodeType type, String text, int seed) {
+        var image = blurred(type, text, seed);
+        var hits = BarcodeReader.sequential().read(image, OPTIONS);
+        assertEquals(1, hits.size());
+        assertEquals(text, hits.get(0).text());
+        assertEquals(hits, BarcodeReader.parallel().read(image, OPTIONS));
+    }
+
     // Render fractional modules at a slight slant, then blur across the bars and add sensor noise.
     private static BufferedImage blurred(BarcodeType type, String text, int seed) {
         var code = BarcodeWriter.encode(type, text);

@@ -849,11 +849,73 @@ final class Scan {
                 return;
             }
             BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
-            BarcodeHit hit = rowHit(source, EanHalves.repeated(bitmap), "ean-sharp");
+            EanHalves.Found found = EanHalves.repeated(bitmap);
+            if (found != null && found.right() - found.left() + 1 < 2 * 95 && !budget.outOfTime()) {
+                found = checkNarrowBars(image, rows, found);
+            }
+            BarcodeHit hit = rowHit(source, found, "ean-sharp");
             if (hit != null && !budget.outOfTime() && hits.add(hit)) {
                 return;
             }
         }
+    }
+
+    /**
+     * Below two pixels per module several sharpened rows can share the same misplaced
+     * edges. Try a gentler one-pixel mask. Each candidate must pass the three-row
+     * rule independently. Change the text only if the two reads cover the same span
+     * and the unmodified bars clearly favour the alternative on the first scan line.
+     */
+    private EanHalves.Found checkNarrowBars(GrayU8 image, boolean[] rows, EanHalves.Found first) {
+        GrayU8 sharp = GrayImages.unsharpHorizontal(image, 1, 3);
+        if (budget.outOfTime()) {
+            return first;
+        }
+        var bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
+        var other = EanHalves.repeated(bitmap);
+        if (budget.outOfTime() || other != null && other.text().equals(first.text())) {
+            return first;
+        }
+        double left = first.left();
+        double right = first.right();
+        int y = first.row();
+        double[] box = {left, y - 2, right, y - 2, right, y + 2, left, y + 2};
+        double fit = SourceCheck.fit(image, box, first.text());
+        // A low score alone also occurs on valid photos with uneven illumination.
+        // Use it to request more evidence, never as a veto.
+        if (other == null && fit < 0.85 && !budget.outOfTime()) {
+            other = interpolatedRows(image, first);
+        }
+        if (other == null || other.text().equals(first.text())
+                || Math.abs(left - other.left()) > 2 || Math.abs(right - other.right()) > 2
+                || budget.outOfTime()) {
+            return first;
+        }
+        return SourceCheck.fit(image, box, other.text()) > fit + 0.05 ? other : first;
+    }
+
+    /** Put a sample halfway between adjacent pixels before sharpening. Keep original
+     * rows distinct and bound this retry to the candidate plus its quiet zones. */
+    private static EanHalves.Found interpolatedRows(GrayU8 image, EanHalves.Found first) {
+        int left = Math.max(0, (int) first.left() - 24);
+        int right = Math.min(image.width, (int) Math.ceil(first.right()) + 25);
+        int reach = (int) Math.ceil((first.right() - first.left() + 1) / 4);
+        int top = Math.max(0, first.row() - reach);
+        int bottom = Math.min(image.height, first.row() + reach + 1);
+        GrayU8 strip = new GrayU8(2 * (right - left) - 1, bottom - top);
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
+                int value = image.get(x, y);
+                strip.set(2 * (x - left), y - top, value);
+                if (x + 1 < right) {
+                    strip.set(2 * (x - left) + 1, y - top, (value + image.get(x + 1, y) + 1) / 2);
+                }
+            }
+        }
+        GrayU8 sharp = GrayImages.unsharpHorizontal(strip, 3, 5);
+        var hit = EanHalves.repeated(BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)));
+        return hit == null ? null : new EanHalves.Found(hit.text(), left + hit.left() / 2,
+                left + hit.right() / 2, top + hit.row(), hit.upsideDown());
     }
 
     /**
