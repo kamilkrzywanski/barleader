@@ -163,6 +163,12 @@ final class Scan {
         if (gray.width < 2 || gray.height < 2) {
             return List.of();
         }
+        // A flat gray plane alone is insufficient. The raw samples may differ
+        // after gamma conversion, and equal luma can hide coloured bars.
+        if (constant(gray) && (gray == luma || constant(luma))
+                && (colour == null || GrayImages.singleColour(colour))) {
+            return List.of();
+        }
         ScanFrame frame = ScanFrame.prepare(gray);
         fanout = frame.limit(fanout);
         if (frame.large()) {
@@ -188,6 +194,16 @@ final class Scan {
             found = List.of(found.get(0));
         }
         return frame.toSource(found);
+    }
+
+    private static boolean constant(GrayU8 image) {
+        byte first = image.data[0];
+        for (byte sample : image.data) {
+            if (sample != first) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<BarcodeHit> readReduced(GrayU8 work) {
