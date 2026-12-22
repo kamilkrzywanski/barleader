@@ -10,11 +10,26 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 /** The top band of a sweep angle is the band {@link LinearBand#pick} with a limit of one puts first. */
 class BandTopTest {
+
+    @Test
+    void columnCountsSurviveBothSignedAndUnsignedByteWraps() {
+        int[] column = new int[4];
+        byte[] sums = new byte[4 * 301];
+        int[] above = {120, 250, 255, 0};
+        int[] changes = {40, 17, 1, 0};
+        for (int x = 0; x < column.length; x++) {
+            sums[260 * 4 + x] = (byte) above[x];
+            sums[300 * 4 + x] = (byte) (above[x] + changes[x]);
+        }
+        LinearBand.bandColumns(column, sums, 260, 40);
+        assertArrayEquals(changes, column);
+    }
 
     @Test
     void theFirstBandOfTheHighestScoreWithManyTies() {

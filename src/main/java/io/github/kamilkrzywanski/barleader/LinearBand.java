@@ -54,77 +54,40 @@ final class LinearBand {
             return List.of();
         }
         GrayU8 view = GrayImages.stretch(low);
-        // Density and pitch rank the same runs. Angles do not depend on each other.
-        // Scores are merged in sweep order, so a tie stays with the earlier angle.
-        int[] sweep = new int[64];
-        int sweepCount = 0;
-        for (int degrees = -90; degrees < 90; degrees += coarse ? 6 : 3) {
-            sweep[sweepCount++] = degrees;
+        int step = coarse ? 6 : 3;
+        int reach = coarse ? 3 : 4;
+        Sweep sweep = new Sweep(view);
+        for (int angle = -90; angle < 90; angle += step) {
+            sweep.schedule(angle);
         }
-        Band[] densityBands = new Band[sweepCount];
-        Band[] pitchBands = new Band[sweepCount];
-        List<Runnable> tasks = new ArrayList<>(sweepCount);
-        for (int i = 0; i < sweepCount; i++) {
-            int index = i;
-            tasks.add(() -> {
-                GrayU8 rotated = Geometry.rotatePixels(view, sweep[index]);
-                List<Band> runs = candidates(rotated);
-                densityBands[index] = top(runs, false);
-                pitchBands[index] = top(runs, true);
-            });
-        }
-        fanout.runAll(tasks);
-        double[] angles = new double[64];
-        int[] densityScores = new int[64];
-        int[] pitchScores = new int[64];
-        int count = 0;
-        for (int i = 0; i < sweepCount; i++) {
-            Band byDensity = densityBands[i];
-            Band byPitch = pitchBands[i];
-            if (byDensity == null && byPitch == null) {
-                continue;
-            }
-            angles[count] = sweep[i];
-            densityScores[count] = byDensity == null ? -1 : byDensity.score;
-            pitchScores[count] = byPitch == null ? -1 : byPitch.pitchScore;
-            count++;
-        }
-        if (count == 0) {
+        sweep.run(fanout);
+        int density = sweep.best(-90, 90, step, false);
+        if (density == Sweep.NONE) {
             return List.of();
         }
-        int winner = indexOfMax(densityScores, count);
-        int pitchWinner = indexOfMax(pitchScores, count);
-        int reach = coarse ? 3 : 4;
-        // Each ranking refines around its own winner, and they often share one, so one sweep ranks both;
-        // two winners refine side by side.
-        double[][] refined = new double[2][];
-        double densityAngle = angles[winner];
-        double pitchStart = angles[pitchWinner];
-        if (pitchWinner == winner) {
-            refined[0] = refine(view, densityAngle, fanout, reach);
-        } else {
-            fanout.runAll(List.of(
-                    () -> refined[0] = refine(view, densityAngle, fanout, reach),
-                    () -> refined[1] = refine(view, pitchStart, fanout, reach)));
+        int pitch = sweep.best(-90, 90, step, true);
+        // Refine both rankings together. Their windows can overlap and each includes
+        // up to three angles already measured, including any that found no band.
+        for (int offset = -reach; offset <= reach; offset++) {
+            sweep.schedule(density + offset);
+            sweep.schedule(pitch + offset);
         }
-        double bestAngle = refined[0][0];
-        double pitchAngle = pitchWinner == winner ? refined[0][1] : refined[1][1];
-        int second = -1;
-        for (int i = 0; i < count; i++) {
-            if (densityScores[i] < 0 || angleDistance(angles[i], bestAngle) < 12.0) {
-                continue;
-            }
-            if (second < 0 || densityScores[i] > densityScores[second]) {
-                second = i;
+        sweep.run(fanout);
+        int bestAngle = sweep.best(density - reach, density + reach + 1, 1, false);
+        int pitchAngle = sweep.best(pitch - reach, pitch + reach + 1, 1, true);
+        int second = Sweep.NONE;
+        for (int angle = -90; angle < 90; angle += step) {
+            if (angleDistance(angle, bestAngle) >= 12.0 && sweep.score(angle, false) > sweep.score(second, false)) {
+                second = angle;
             }
         }
         // The crops at the three angles are sampled side by side and kept in this order. Their bands
         // add up to MAX_CROPS, so the cap never cuts an angle short and each is sampled as on its own.
         List<List<Crop>> atAngles = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
-        double secondAngle = second >= 0 ? angles[second] : Double.NaN;
         List<Runnable> sampled = new ArrayList<>(3);
         sampled.add(() -> addAtAngle(atAngles.get(0), gray, view, factor, bestAngle, DENSITY_BANDS, false));
-        if (second >= 0) {
+        if (second != Sweep.NONE) {
+            int secondAngle = second;
             sampled.add(() -> addAtAngle(atAngles.get(1), gray, view, factor, secondAngle, SECOND_ANGLE_BANDS, false));
         }
         sampled.add(() -> addAtAngle(atAngles.get(2), gray, view, factor, pitchAngle, PITCH_BANDS, true));
@@ -188,49 +151,52 @@ final class LinearBand {
         return count;
     }
 
-    private static int indexOfMax(int[] scores, int count) {
-        int winner = 0;
-        for (int i = 1; i < count; i++) {
-            if (scores[i] > scores[winner]) {
-                winner = i;
+    /** One rotation per integer angle. A task writes only its own slot, read after runAll joins. */
+    private static final class Sweep {
+        private static final int LIMIT = 90 + 4;
+        private static final int NONE = Integer.MIN_VALUE;
+        private final GrayU8 view;
+        private final boolean[] scheduled = new boolean[2 * LIMIT + 1];
+        private final Band[] density = new Band[scheduled.length];
+        private final Band[] pitch = new Band[scheduled.length];
+        private final List<Runnable> tasks = new ArrayList<>(60);
+
+        Sweep(GrayU8 view) {
+            this.view = view;
+        }
+
+        void schedule(int angle) {
+            int index = angle + LIMIT;
+            if (!scheduled[index]) {
+                scheduled[index] = true;
+                tasks.add(() -> {
+                    List<Band> runs = candidates(Geometry.rotatePixels(view, angle));
+                    density[index] = top(runs, false);
+                    pitch[index] = top(runs, true);
+                });
             }
         }
-        return winner;
-    }
 
-    /** The best angle near {@code angle} by density, then by pitch. */
-    private static double[] refine(GrayU8 view, double angle, Fanout fanout, int reach) {
-        int rounded = (int) Math.round(angle);
-        int offsets = 2 * reach + 1;
-        int[] densityScores = new int[offsets];
-        int[] pitchScores = new int[offsets];
-        List<Runnable> tasks = new ArrayList<>(offsets);
-        for (int i = 0; i < offsets; i++) {
-            int index = i;
-            int degrees = rounded - reach + i;
-            tasks.add(() -> {
-                List<Band> runs = candidates(Geometry.rotatePixels(view, degrees));
-                Band byDensity = top(runs, false);
-                Band byPitch = top(runs, true);
-                densityScores[index] = byDensity == null ? -1 : byDensity.score;
-                pitchScores[index] = byPitch == null ? -1 : byPitch.pitchScore;
-            });
+        void run(Fanout fanout) {
+            fanout.runAll(tasks);
+            tasks.clear();
         }
-        fanout.runAll(tasks);
-        return new double[]{bestOffset(densityScores, angle, rounded - reach), bestOffset(pitchScores, angle, rounded - reach)};
-    }
 
-    /** A complete miss keeps the unrounded angle. A tie keeps the lower offset. */
-    private static double bestOffset(int[] scores, double angle, int lowest) {
-        double bestAngle = angle;
-        int bestScore = -1;
-        for (int i = 0; i < scores.length; i++) {
-            if (scores[i] > bestScore) {
-                bestScore = scores[i];
-                bestAngle = lowest + i;
+        int score(int angle, boolean byPitch) {
+            Band band = angle == NONE ? null : (byPitch ? pitch : density)[angle + LIMIT];
+            return band == null ? -1 : active(band, byPitch);
+        }
+
+        /** Walk in sweep order so a tie keeps the lower angle. */
+        int best(int from, int end, int step, boolean byPitch) {
+            int best = NONE;
+            for (int angle = from; angle < end; angle += step) {
+                if (score(angle, byPitch) > score(best, byPitch)) {
+                    best = angle;
+                }
             }
+            return best;
         }
-        return bestAngle;
     }
 
     private static int active(Band band, boolean pitch) {
@@ -321,12 +287,14 @@ final class LinearBand {
         int sumNeed = Math.multiplyExact(height + 1, width);
         int prefixStride = width + 1;
         int prefixNeed = Math.multiplyExact(height, prefixStride);
-        // Neither buffer is cleared: the loop below writes every entry that is read.
+        // The view is under 840 pixels per side before rotation, so a row count fits
+        // in a short. Column totals can wrap: bandColumns needs only the difference
+        // modulo 256, at most one change per row of the tallest band (40 rows).
         if (scratch.columnSums.length < sumNeed) {
-            scratch.columnSums = new int[sumNeed];
+            scratch.columnSums = new byte[sumNeed];
         }
         if (scratch.prefix.length < prefixNeed) {
-            scratch.prefix = new int[prefixNeed];
+            scratch.prefix = new short[prefixNeed];
         }
         if (scratch.column.length != width) {
             scratch.column = new int[width];
@@ -336,10 +304,10 @@ final class LinearBand {
         }
         // columnSums holds, per column, the edge changes above each row, so any band's column
         // profile is a difference of two rows and needs no walk down the image.
-        int[] columnSums = scratch.columnSums;
-        int[] prefix = scratch.prefix;
+        byte[] columnSums = scratch.columnSums;
+        short[] prefix = scratch.prefix;
         int[] rowSums = scratch.rowSums;
-        Arrays.fill(columnSums, 0, width, 0);
+        Arrays.fill(columnSums, 0, width, (byte) 0);
         for (int y = 0; y < height; y++) {
             int row = image.startIndex + y * image.stride;
             int previous = 0;
@@ -362,8 +330,8 @@ final class LinearBand {
                     }
                     previous = sign;
                 }
-                prefix[prefixRow + x + 1] = count;
-                columnSums[sumRow + x] = columnSums[sumsAbove + x] + changed;
+                prefix[prefixRow + x + 1] = (short) count;
+                columnSums[sumRow + x] = (byte) (columnSums[sumsAbove + x] + changed);
             }
             rowSums[y + 1] = rowSums[y] + count;
         }
@@ -442,18 +410,18 @@ final class LinearBand {
     }
 
     /** Per column, the edge changes in rows {@code y0} up to {@code y0 + bandHeight}. */
-    private static void bandColumns(int[] column, int[] columnSums, int y0, int bandHeight) {
+    static void bandColumns(int[] column, byte[] columnSums, int y0, int bandHeight) {
         int width = column.length;
         int above = y0 * width;
         int below = (y0 + bandHeight) * width;
         for (int x = 0; x < width; x++) {
-            column[x] = columnSums[below + x] - columnSums[above + x];
+            column[x] = (columnSums[below + x] - columnSums[above + x]) & 255;
         }
     }
 
     private static Band consider(
             GrayU8 image,
-            int[] prefix,
+            short[] prefix,
             int prefixStride,
             int[] column,
             int y0,
@@ -500,7 +468,7 @@ final class LinearBand {
 
     private static Band scoreRun(
             GrayU8 image,
-            int[] prefix,
+            short[] prefix,
             int prefixStride,
             int[] column,
             int y0,
@@ -859,9 +827,9 @@ final class LinearBand {
 
     /** Per-thread buffers. {@link #candidates} does not call itself, and only reads them while it runs. */
     private static final class Scratch {
-        int[] columnSums = new int[0];
+        byte[] columnSums = new byte[0];
         int[] rowSums = new int[1];
-        int[] prefix = new int[0];
+        short[] prefix = new short[0];
         int[] column = new int[0];
         final int[] runs = new int[96];
         int[] tally = new int[0];
