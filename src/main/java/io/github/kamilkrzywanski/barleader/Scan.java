@@ -165,7 +165,7 @@ final class Scan {
         }
         // A flat gray plane alone is insufficient. The raw samples may differ
         // after gamma conversion, and equal luma can hide coloured bars.
-        if (constant(gray) && (gray == luma || constant(luma))
+        if (luma != null && constant(gray) && (gray == luma || constant(luma))
                 && (colour == null || GrayImages.singleColour(colour))) {
             return List.of();
         }
