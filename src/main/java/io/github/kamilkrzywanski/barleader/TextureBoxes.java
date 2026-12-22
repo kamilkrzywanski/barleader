@@ -40,6 +40,9 @@ final class TextureBoxes {
     private static final int SHEET_SIDE = 1000;
     private static final int SMALL_SIDE = 256;
     private static final double FAINT_LEAST = 3;
+    private static final double SMALL_MEDIAN = 1.6;
+    private static final double FAINT_MEDIAN = 1.4;
+    private static final double NOISY_MEDIAN = 1.15;
 
     /** Minimum cell count, mean over the threshold, maximum aspect ratio and minimum fill. */
     private record Shape(int cells, double mean, double longest, double compact) {
@@ -55,7 +58,8 @@ final class TextureBoxes {
     record Box(int x0, int y0, int x1, int y1, double weight) {
     }
 
-    record Candidates(List<Box> normal, List<Box> small) {
+    /** Faint-only patches are reserved for QR and Aztec. Keep the Data Matrix search at its original threshold. */
+    record Candidates(List<Box> normal, List<Box> small, boolean faintOnly) {
     }
 
     /** The patches of {@code gray}, the heaviest first. */
@@ -64,16 +68,25 @@ final class TextureBoxes {
     }
 
     /** Share the gradient calculation unless the sheet needs a finer grid. */
-    static Candidates withDataMatrix(GrayU8 gray, boolean sheet) {
+    static Candidates candidates(GrayU8 gray, boolean sheet, boolean besideLinear) {
         int factor = factor(gray, SIDE);
         int finer = sheet ? factor(gray, SHEET_SIDE) : factor;
         if (finer != factor) {
             List<Box> small = grid(gray, finer).small(true);
-            return new Candidates(find(gray), small);
+            return new Candidates(find(gray), small, false);
         }
         Grid grid = grid(gray, factor);
         List<Box> small = grid.small(sheet);
-        return new Candidates(grid.normal(), small);
+        // Noise can split a faint symbol into pieces at the usual threshold. Only look
+        // again when no small patch survived, before the normal pass consumes the grid.
+        boolean faintOnly = besideLinear && small.isEmpty() && SMALL_MEDIAN * grid.median > FAINT_LEAST;
+        if (faintOnly) {
+            small = grid.isolatedBoxes(FAINT_MEDIAN * grid.median, Shape.SMALL);
+            if (small.isEmpty() && FAINT_MEDIAN * grid.median > FAINT_LEAST) {
+                small = grid.isolatedBoxes(NOISY_MEDIAN * grid.median, Shape.SMALL);
+            }
+        }
+        return new Candidates(grid.normal(), small, faintOnly);
     }
 
     private static int factor(GrayU8 gray, int side) {
@@ -99,9 +112,13 @@ final class TextureBoxes {
                         double median, double lowerQuartile) {
         List<Box> small(boolean sheet) {
             // Dense print can set the median well above the contrast of a faint symbol.
-            double least = Math.max(FAINT_LEAST, sheet ? 2 * lowerQuartile : 1.6 * median);
+            return isolatedBoxes(sheet ? 2 * lowerQuartile : SMALL_MEDIAN * median, sheet ? Shape.SHEET : Shape.SMALL);
+        }
+
+        List<Box> isolatedBoxes(double threshold, Shape shape) {
+            double least = Math.max(FAINT_LEAST, threshold);
             System.arraycopy(energy, 0, scratch, 0, energy.length);
-            List<Box> small = gather(scratch, least, sheet ? Shape.SHEET : Shape.SMALL);
+            List<Box> small = gather(scratch, least, shape);
             small.removeIf(box -> !isolated(box, energy, columns, rows, cell, least));
             return small;
         }

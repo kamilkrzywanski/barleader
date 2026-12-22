@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -33,12 +34,40 @@ class FindAllBesideTest {
 
     @Test
     void fastModeReadsAQrCodeBesideALinearSymbol() {
-        assertReads(BarcodeType.QR_CODE, ReadOptions.fast(), 60, 34);
+        assertReads(BarcodeType.QR_CODE, ReadOptions.fast(), 60, 53);
     }
 
     @Test
     void fastModeReadsAnAztecCodeBesideALinearSymbol() {
-        assertReads(BarcodeType.AZTEC, ReadOptions.fast(), 60, 29);
+        assertReads(BarcodeType.AZTEC, ReadOptions.fast(), 60, 44);
+    }
+
+    @Test
+    void aggressiveModeReadsMatrixSymbolsBesideLinearOnes() {
+        assertReads(BarcodeType.QR_CODE, ReadOptions.aggressive(), 60, 53);
+        assertReads(BarcodeType.AZTEC, ReadOptions.aggressive(), 60, 40);
+    }
+
+    @Test
+    void localFitsRespectTheFormatFilterAndMapCornersBackToTheFrame() {
+        assertLocalFit(new BesideFrame(BarcodeType.QR_CODE, 14), Symbology.QR_CODE, Symbology.AZTEC);
+        assertLocalFit(new BesideFrame(BarcodeType.AZTEC, 12), Symbology.AZTEC, Symbology.QR_CODE);
+    }
+
+    private static void assertLocalFit(BesideFrame frame, Symbology requested, Symbology other) {
+        byte[] image = frame.luminance();
+        ReadOptions all = ReadOptions.fast().findAll(true).timeBudgetMillis(Long.MAX_VALUE);
+        ReadOptions options = all.symbologies(Symbology.EAN_13, Symbology.CODE_128, requested);
+        List<BarcodeHit> hits = BarcodeReader.sequential().read(image, BesideFrame.WIDTH, BesideFrame.HEIGHT, options);
+        assertEquals(hits, BarcodeReader.parallel().read(image, BesideFrame.WIDTH, BesideFrame.HEIGHT, options));
+        assertEquals(2, hits.size(), frame.toString());
+        BarcodeHit hit = hits.stream().filter(h -> h.symbology() == requested).findFirst().orElseThrow();
+        assertEquals(frame.text(), hit.text());
+        assertEquals(540, hit.corners().stream().mapToDouble(ImagePoint::x).average().orElseThrow(), 4);
+        assertEquals(278, hit.corners().stream().mapToDouble(ImagePoint::y).average().orElseThrow(), 4);
+        List<BarcodeHit> filtered = BarcodeReader.sequential().read(image, BesideFrame.WIDTH, BesideFrame.HEIGHT,
+                all.symbologies(Symbology.EAN_13, Symbology.CODE_128, other));
+        assertEquals(List.of(frame.linearText()), filtered.stream().map(BarcodeHit::text).toList());
     }
 
     private static void assertReads(BarcodeType type, ReadOptions mode, int frames, int least) {
@@ -52,10 +81,8 @@ class FindAllBesideTest {
         return (int) BesideFrame.of(type, frames).parallelStream().filter(frame -> {
             List<BarcodeHit> hits = BarcodeReader.sequential().read(frame.luminance(), BesideFrame.WIDTH, BesideFrame.HEIGHT, all);
             assertTrue(hits.stream().anyMatch(hit -> hit.text().equals(frame.linearText())), "the linear symbol of " + frame + ": " + hits);
-            if (type == BarcodeType.DATA_MATRIX) {
-                assertTrue(hits.size() <= 2 && hits.stream().allMatch(hit -> hit.text().equals(frame.linearText())
-                        || hit.symbology() == Symbology.DATA_MATRIX && hit.text().equals(frame.text())), frame + ": " + hits);
-            }
+            assertTrue(hits.size() <= 2 && hits.stream().allMatch(hit -> hit.text().equals(frame.linearText())
+                    || hit.symbology().name().equals(type.name()) && hit.text().equals(frame.text())), frame + ": " + hits);
             return hits.stream().anyMatch(hit -> hit.text().equals(frame.text()));
         }).count();
     }
