@@ -4,14 +4,19 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+### In short
+
+- `findAll` reads more small, faint or blurred Data Matrix, QR and Aztec codes on printed sheets and beside a linear barcode, for some more reading time (#94, #95).
+- On photos of at least 6 megapixels, aggressive mode without `findAll` may return another symbol first than 0.5.1 did (#91).
+
 ### Reading barcodes
 
-- Fast and aggressive reads with `findAll` can recover more blurred or noisy QR and Aztec codes beside a linear barcode by sharpening one isolated crop.
-- Fast and aggressive reads with `findAll` recover more small, faint Data Matrix symbols on printed sheets and beside linear barcodes. The extra local search can increase reading time.
+- Fast and aggressive reads with `findAll` can recover more blurred or noisy QR and Aztec codes beside a linear barcode by sharpening one isolated crop. The extra search can increase reading time, most where a QR code shows its finder patterns but is too damaged to read (#95).
+- Fast and aggressive reads with `findAll` recover more small, faint Data Matrix symbols on printed sheets and beside linear barcodes. The extra local search can increase reading time (#94).
 - Code 128, EAN-13 and UPC-A reuse the buffers for fitting modules to the gray profile within each search. This reduces allocation on difficult images without retaining buffers between reads (#89).
 - `findAll` keeps a UPC-E label that stands beside an EAN-13 or UPC-A with the same six digits after its first. Until now the UPC-E was dropped wherever it was on the image, as if it had been read from the left half of the longer symbol; now it is dropped only where its scan line and that of the longer symbol cross the same bars (#85).
 - Once a read has what it needs, its time is up or its thread is interrupted, pieces of it that still wait for their turn on an executor no longer start. A read that is interrupted or fails first waits for the threads that still write to its buffers, so it can return a little later (#87).
-- On photos of at least 6 megapixels, aggressive mode can read a single symbol from a reduced copy before trying the full frame. This can change the first symbol, attempt and corners returned. Reads with `findAll` or fewer than 100 attempts in aggressive mode still start at full resolution.
+- On photos of at least 6 megapixels, aggressive mode can read a single symbol from a reduced copy before trying the full frame. This can change the first symbol, attempt and corners returned. Reads with `findAll` or fewer than 100 attempts in aggressive mode still start at full resolution (#91).
 
 ### Writing barcodes
 
