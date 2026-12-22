@@ -25,6 +25,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - The linear barcode search reuses angles it already measured and keeps smaller edge-count tables. The search itself takes a little less CPU time and each thread keeps less memory; whole reads take about as long as before (#98).
 - The Aztec reader rechecks the data length on the fitted grid to avoid appending error correction words to the text of a blurred code (#100).
 - After a miss on images up to 2 megapixels, aggressive mode can read more blurred EAN-13 and UPC-A labels by sharpening rows across the bars. This can take extra time on difficult images.
+- Aggressive mode checks the leading margin and module centres before accepting EAN-13 or UPC-A without clear guard bars. This reduces false reads on blurred labels and postal codes.
 
 ### Writing barcodes
 

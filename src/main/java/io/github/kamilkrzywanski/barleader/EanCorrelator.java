@@ -183,7 +183,7 @@ final class EanCorrelator {
                 digits[0] = first;
                 System.arraycopy(left.digits, 0, digits, 1, 6);
                 System.arraycopy(right.digits, 0, digits, 7, 6);
-                if (!checksum(digits)) {
+                if (!checksum(digits) || !confirmed(signal, origin, module, digits)) {
                     continue;
                 }
                 double min = Math.min(left.min, right.min);
@@ -193,6 +193,40 @@ final class EanCorrelator {
             }
         }
         return best;
+    }
+
+    /**
+     * Without guards a repeating texture can fit twelve digits. Look for a light leading margin
+     * where the crop includes it, then check the digits again at the centres of the modules.
+     * A blurred edge may change one decision. Two changes can hide behind a valid checksum.
+     */
+    private static boolean confirmed(int[] signal, double origin, double module, int[] digits) {
+        if (origin >= 5 * module) {
+            int guard = Math.max(signal[(int) (origin + 0.5 * module)], signal[(int) (origin + 2.5 * module)]);
+            for (int i = 2; i < 5; i++) {
+                if (signal[(int) (origin - (i + 0.5) * module)] <= guard) {
+                    return false;
+                }
+            }
+        }
+        int[] centres = new int[7];
+        int changes = 0;
+        for (int i = 0; i < 12; i++) {
+            boolean left = i < 6;
+            int start = (left ? 3 : 8) + 7 * i;
+            for (int j = 0; j < 7; j++) {
+                double x = origin + (start + j + 0.5) * module - 0.5;
+                int at = (int) x;
+                centres[j] = (int) Math.round(signal[at] + (x - at) * (signal[at + 1] - signal[at]));
+            }
+            Pick pick = pick(centres, 0, 1, left, 0);
+            if (pick == null || pick.digit != digits[i + 1] || left && pick.set != PARITY[digits[0]].charAt(i)) {
+                if (++changes > 1) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static Assembled assemble(int[] signal, double origin, double module, boolean left) {
