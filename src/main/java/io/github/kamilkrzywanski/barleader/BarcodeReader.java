@@ -98,8 +98,17 @@ public final class BarcodeReader {
      * @param rowStride bytes from the start of one row to the start of the next, at least {@code width}
      */
     public List<BarcodeHit> read(byte[] luminance, int offset, int rowStride, int width, int height, ReadOptions options) {
-        Objects.requireNonNull(luminance, "luminance");
+        checkPlane(luminance, offset, rowStride, width, height);
         Objects.requireNonNull(options, "options");
+        GrayU8 gray = new GrayU8(width, height);
+        for (int y = 0; y < height; y++) {
+            System.arraycopy(luminance, offset + y * rowStride, gray.data, y * width, width);
+        }
+        return new Scan(options, fanout).run(gray, gray);
+    }
+
+    static void checkPlane(byte[] luminance, int offset, int rowStride, int width, int height) {
+        Objects.requireNonNull(luminance, "luminance");
         if (width < 1 || height < 1) {
             throw new IllegalArgumentException("width and height must be at least 1");
         }
@@ -107,10 +116,5 @@ public final class BarcodeReader {
                 || offset + (long) (height - 1) * rowStride + width > luminance.length) {
             throw new IllegalArgumentException("offset, rowStride, width and height do not fit the array");
         }
-        GrayU8 gray = new GrayU8(width, height);
-        for (int y = 0; y < height; y++) {
-            System.arraycopy(luminance, offset + y * rowStride, gray.data, y * width, width);
-        }
-        return new Scan(options, fanout).run(gray, gray);
     }
 }
