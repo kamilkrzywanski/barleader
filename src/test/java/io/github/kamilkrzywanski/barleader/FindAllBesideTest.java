@@ -23,12 +23,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FindAllBesideTest {
     @Test
     void fastModeReadsADataMatrixBesideALinearSymbol() {
-        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.fast(), 120, 68);
+        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.fast(), 120, 90);
     }
 
     @Test
     void aggressiveModeReadsADataMatrixBesideALinearSymbol() {
-        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.aggressive(), 60, 32);
+        assertReads(BarcodeType.DATA_MATRIX, ReadOptions.aggressive(), 60, 39);
     }
 
     @Test
@@ -52,6 +52,10 @@ class FindAllBesideTest {
         return (int) BesideFrame.of(type, frames).parallelStream().filter(frame -> {
             List<BarcodeHit> hits = BarcodeReader.sequential().read(frame.luminance(), BesideFrame.WIDTH, BesideFrame.HEIGHT, all);
             assertTrue(hits.stream().anyMatch(hit -> hit.text().equals(frame.linearText())), "the linear symbol of " + frame + ": " + hits);
+            if (type == BarcodeType.DATA_MATRIX) {
+                assertTrue(hits.size() <= 2 && hits.stream().allMatch(hit -> hit.text().equals(frame.linearText())
+                        || hit.symbology() == Symbology.DATA_MATRIX && hit.text().equals(frame.text())), frame + ": " + hits);
+            }
             return hits.stream().anyMatch(hit -> hit.text().equals(frame.text()));
         }).count();
     }

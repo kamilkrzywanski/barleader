@@ -248,9 +248,14 @@ final class Scan {
             tryDmFit(gray);
         }
         int read = 0;
-        for (TextureBoxes.Box patch : TextureBoxes.find(gray)) {
+        if (budget.outOfTime()) {
+            return;
+        }
+        TextureBoxes.Candidates patches = formats.contains(Symbology.DATA_MATRIX)
+                ? TextureBoxes.withDataMatrix(gray, looked) : new TextureBoxes.Candidates(TextureBoxes.find(gray), List.of());
+        for (TextureBoxes.Box patch : patches.normal()) {
             if (read == TEXTURE_BOXES || budget.outOfTime()) {
-                return;
+                break;
             }
             if (signRead(hits.list(), (patch.x0() + patch.x1()) / 2.0, (patch.y0() + patch.y1()) / 2.0)) {
                 continue;
@@ -268,6 +273,38 @@ final class Scan {
                 }
             }
             readBox(gray, box, formats);
+        }
+        readSmallDataMatrix(gray, patches.small(), looked ? TEXTURE_BOXES : 1);
+    }
+
+    /** Pixels of context for the local histogram and of white quiet zone outside the crop. */
+    private static final int DM_CONTEXT = 12;
+    private static final int DM_PADDING = 10;
+
+    /**
+     * A block of print can outweigh a faint Data Matrix and use up the usual crop slots. Give small
+     * isolated patches a separate pass after the ordinary reads. Without a Data Matrix on the page
+     * try just one. Stretch before padding so the added white border cannot set the contrast.
+     */
+    private void readSmallDataMatrix(GrayU8 gray, List<TextureBoxes.Box> small, int limit) {
+        for (TextureBoxes.Box patch : small) {
+            if (limit == 0 || budget.outOfTime()) {
+                return;
+            }
+            if (signRead(hits.list(), (patch.x0() + patch.x1()) / 2.0, (patch.y0() + patch.y1()) / 2.0)) {
+                continue;
+            }
+            limit--;
+            int[] box = {Math.max(0, patch.x0() - DM_CONTEXT), Math.max(0, patch.y0() - DM_CONTEXT),
+                    Math.min(gray.width, patch.x1() + DM_CONTEXT), Math.min(gray.height, patch.y1() + DM_CONTEXT)};
+            GrayU8 part = GrayImages.stretch(ContentBounds.crop(gray, box));
+            Transformed padded = Geometry.pad(part, DM_PADDING);
+            List<BarcodeHit> found = BitmapDecoder.read(padded.image(), PixelMap.IDENTITY, "dm-local", 0, 0.84,
+                    EnumSet.of(Symbology.DATA_MATRIX), true, true);
+            if (found.isEmpty() && !budget.outOfTime()) {
+                found = MatrixReader.dmFit(padded.image(), List.of(), true);
+            }
+            accept(ScanFrame.moved(found, padded.toSource(), box[0], box[1]));
         }
     }
 

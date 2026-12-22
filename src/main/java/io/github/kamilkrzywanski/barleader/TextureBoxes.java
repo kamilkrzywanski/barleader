@@ -25,7 +25,8 @@ import java.util.List;
  * <p>On 600 synthetic frames with a Data Matrix turned, blurred, faint and in noise beside a sharp linear
  * symbol a patch lies on 330 of the 365 that aggressive mode read without it. On our photos a frame shows
  * one patch on average, half of them none, and the patches take 2.5% of it: most are short words and logos.
- * A rectangular Data Matrix is too long for one: shapes as long as it let in the words of any text.
+ * The normal search rejects rectangles as long as words. A separate, bounded Data Matrix search
+ * admits small isolated rectangles on pages that already yielded one Data Matrix.
  */
 final class TextureBoxes {
     /** About the shorter side of the reduced frame, in pixels. */
@@ -35,14 +36,17 @@ final class TextureBoxes {
     private static final double OVER_MEDIAN = 2.5;
     /** The least energy of a cell, per pixel: the noise of a flat frame stays below it. */
     private static final double LEAST = 20;
-    /** The least cells of a patch; the three by three cells make even a small symbol this large. */
-    private static final int LEAST_CELLS = 12;
-    /** The most a patch may be longer than wide. */
-    private static final double LONGEST = 1.25;
-    /** The least share of the rectangle of its moments a patch has to fill. */
-    private static final double COMPACT = 0.92;
-    /** How far above the threshold of a cell the mean of a patch has to be. */
-    private static final double LEAST_MEAN = 1.1;
+    /** A finer grid keeps small modules on sheets. Limit both the fitting cost and the size of print blocks. */
+    private static final int SHEET_SIDE = 1000;
+    private static final int SMALL_SIDE = 256;
+    private static final double FAINT_LEAST = 3;
+
+    /** Minimum cell count, mean over the threshold, maximum aspect ratio and minimum fill. */
+    private record Shape(int cells, double mean, double longest, double compact) {
+        static final Shape NORMAL = new Shape(12, 1.1, 1.25, 0.92);
+        static final Shape SMALL = new Shape(7, 1, 1.5, 0.8);
+        static final Shape SHEET = new Shape(7, 1, 4, 0.8);
+    }
 
     private TextureBoxes() {
     }
@@ -51,31 +55,93 @@ final class TextureBoxes {
     record Box(int x0, int y0, int x1, int y1, double weight) {
     }
 
+    record Candidates(List<Box> normal, List<Box> small) {
+    }
+
     /** The patches of {@code gray}, the heaviest first. */
     static List<Box> find(GrayU8 gray) {
-        int factor = Math.max(1, Math.min(gray.width, gray.height) / SIDE);
+        return grid(gray, factor(gray, SIDE)).normal();
+    }
+
+    /** Share the gradient calculation unless the sheet needs a finer grid. */
+    static Candidates withDataMatrix(GrayU8 gray, boolean sheet) {
+        int factor = factor(gray, SIDE);
+        int finer = sheet ? factor(gray, SHEET_SIDE) : factor;
+        if (finer != factor) {
+            List<Box> small = grid(gray, finer).small(true);
+            return new Candidates(find(gray), small);
+        }
+        Grid grid = grid(gray, factor);
+        List<Box> small = grid.small(sheet);
+        return new Candidates(grid.normal(), small);
+    }
+
+    private static int factor(GrayU8 gray, int side) {
+        return Math.max(1, Math.min(gray.width, gray.height) / side);
+    }
+
+    private static Grid grid(GrayU8 gray, int factor) {
         GrayU8 view = factor == 1 ? gray : Geometry.boxDownscaled(gray, factor).image();
         int columns = view.width / CELL;
         int rows = view.height / CELL;
         if (columns < 4 || rows < 4) {
-            return List.of();
+            return new Grid(0, 0, CELL, new double[0], new double[0], new int[0], 0, 0);
         }
         double[] energy = crossEnergy(view, columns, rows);
         double[] sorted = energy.clone();
         Arrays.sort(sorted);
-        double least = Math.max(LEAST, OVER_MEDIAN * sorted[sorted.length / 2]);
-        List<Box> boxes = new ArrayList<>();
-        int[] stack = new int[columns * rows];
-        for (int start = 0; start < energy.length; start++) {
-            if (energy[start] >= least) {
-                Box box = patch(energy, columns, rows, start, least, stack, CELL * factor);
-                if (box != null) {
-                    boxes.add(box);
+        return new Grid(columns, rows, CELL * factor, energy, sorted, new int[energy.length],
+                sorted[sorted.length / 2], sorted[sorted.length / 4]);
+    }
+
+    /** Flood fill consumes its input. Use the sorting scratch space for the first pass. */
+    private record Grid(int columns, int rows, int cell, double[] energy, double[] scratch, int[] stack,
+                        double median, double lowerQuartile) {
+        List<Box> small(boolean sheet) {
+            // Dense print can set the median well above the contrast of a faint symbol.
+            double least = Math.max(FAINT_LEAST, sheet ? 2 * lowerQuartile : 1.6 * median);
+            System.arraycopy(energy, 0, scratch, 0, energy.length);
+            List<Box> small = gather(scratch, least, sheet ? Shape.SHEET : Shape.SMALL);
+            small.removeIf(box -> !isolated(box, energy, columns, rows, cell, least));
+            return small;
+        }
+
+        List<Box> normal() {
+            return gather(energy, Math.max(LEAST, OVER_MEDIAN * median), Shape.NORMAL);
+        }
+
+        private List<Box> gather(double[] values, double least, Shape shape) {
+            List<Box> boxes = new ArrayList<>();
+            for (int start = 0; start < values.length; start++) {
+                if (values[start] >= least) {
+                    Box box = patch(values, columns, rows, start, least, stack, cell, shape);
+                    if (box != null) {
+                        boxes.add(box);
+                    }
+                }
+            }
+            boxes.sort((a, b) -> Double.compare(b.weight, a.weight));
+            return boxes;
+        }
+    }
+
+    /** Require a quiet perimeter two cells out, except where the page edge cuts it off. */
+    private static boolean isolated(Box box, double[] energy, int columns, int rows, int cell, double least) {
+        if (Math.max(box.x1 - box.x0, box.y1 - box.y0) > SMALL_SIDE) {
+            return false;
+        }
+        int x0 = box.x0 / cell - 2;
+        int y0 = box.y0 / cell - 2;
+        int x1 = box.x1 / cell + 1;
+        int y1 = box.y1 / cell + 1;
+        for (int y = Math.max(0, y0); y <= Math.min(rows - 1, y1); y++) {
+            for (int x = Math.max(0, x0); x <= Math.min(columns - 1, x1); x++) {
+                if ((x == x0 || x == x1 || y == y0 || y == y1) && energy[y * columns + x] >= least) {
+                    return false;
                 }
             }
         }
-        boxes.sort((a, b) -> Double.compare(b.weight, a.weight));
-        return boxes;
+        return true;
     }
 
     /** For each cell the smaller eigenvalue of the structure tensor of the cells around it, per pixel. */
@@ -129,7 +195,7 @@ final class TextureBoxes {
     }
 
     /** The patch of the cells of at least {@code least} that touch {@code start}, set to zero; null when it is not shaped like a symbol. */
-    private static Box patch(double[] energy, int columns, int rows, int start, double least, int[] stack, int cell) {
+    private static Box patch(double[] energy, int columns, int rows, int start, double least, int[] stack, int cell, Shape shape) {
         int top = 0;
         stack[top++] = start;
         double sum = energy[start];
@@ -168,7 +234,7 @@ final class TextureBoxes {
                 }
             }
         }
-        if (count < LEAST_CELLS || sum < LEAST_MEAN * least * count) {
+        if (count < shape.cells || sum < shape.mean * least * count) {
             return null;
         }
         // The variances of a filled rectangle are its sides squared over 12, a cell's own a twelfth.
@@ -180,7 +246,7 @@ final class TextureBoxes {
         double spread = Math.sqrt((a - b) * (a - b) + 4 * c * c);
         double major = (a + b + spread) / 2;
         double minor = (a + b - spread) / 2;
-        if (major > LONGEST * LONGEST * minor || count < COMPACT * 12 * Math.sqrt(major * minor)) {
+        if (major > shape.longest * shape.longest * minor || count < shape.compact * 12 * Math.sqrt(major * minor)) {
             return null;
         }
         return new Box(x0 * cell, y0 * cell, (x1 + 1) * cell, (y1 + 1) * cell, sum / least);

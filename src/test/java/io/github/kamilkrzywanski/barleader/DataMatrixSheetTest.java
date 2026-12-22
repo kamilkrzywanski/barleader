@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * returned fewer symbols of such pages than 0.3.0 had.
  *
  * <p>On each page here one symbol is read only because a Data Matrix was read before: on the sheets of labels without
- * print the variants then still read the page, on the others the mean threshold reads a faint one. Every symbol of
+ * print the variants still read the page, on the others the mean threshold or a local crop reads a faint one. Every symbol of
  * these pages has to be read, in fast and in aggressive mode, and no text may be wrong.
  */
 class DataMatrixSheetTest {
@@ -29,6 +29,22 @@ class DataMatrixSheetTest {
     private static final List<Integer> LABELS = List.of(92, 125);
     /** Pages of print with a faint symbol that only the mean threshold reads. */
     private static final List<Integer> FAINT = List.of(59, 74, 134, 150, 157);
+
+    /** Faint squares beside print, and a rectangular symbol clipped by the page edge. */
+    private static final List<Integer> LOCAL = List.of(14, 96, 117);
+
+    @Test
+    void paddedCropMapsTheRectangularSymbolBackToThePage() {
+        DataMatrixSheet.Page page = new DataMatrixSheet(117).page();
+        ReadOptions options = ReadOptions.fast().symbologies(Symbology.DATA_MATRIX)
+                .findAll(true).timeBudgetMillis(Long.MAX_VALUE);
+        List<BarcodeHit> hits = BarcodeReader.parallel().read(page.luminance(), page.width(), page.height(), options);
+        assertEquals(page.texts().size(), hits.size());
+        BarcodeHit edge = hits.stream().filter(hit -> hit.text().equals(page.texts().get(3))).findFirst().orElseThrow();
+        assertEquals(4, edge.corners().size());
+        assertEquals(73, edge.corners().stream().mapToDouble(ImagePoint::x).average().orElseThrow(), 2);
+        assertEquals(753, edge.corners().stream().mapToDouble(ImagePoint::y).average().orElseThrow(), 2);
+    }
 
     @Test
     void fastModeReadsEverySymbolOfThePages() {
@@ -44,6 +60,7 @@ class DataMatrixSheetTest {
         ReadOptions options = mode.symbologies(Symbology.DATA_MATRIX).findAll(true).timeBudgetMillis(Long.MAX_VALUE);
         List<Integer> seeds = new ArrayList<>(LABELS);
         seeds.addAll(FAINT);
+        seeds.addAll(LOCAL);
         List<String> missed = Collections.synchronizedList(new ArrayList<>());
         List<String> wrong = Collections.synchronizedList(new ArrayList<>());
         seeds.parallelStream().forEach(seed -> {
