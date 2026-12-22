@@ -17,6 +17,8 @@ The release workflow takes the section of the tagged version as the notes of its
 - `findAll` keeps a UPC-E label that stands beside an EAN-13 or UPC-A with the same six digits after its first. Until now the UPC-E was dropped wherever it was on the image, as if it had been read from the left half of the longer symbol; now it is dropped only where its scan line and that of the longer symbol cross the same bars (#85).
 - Once a read has what it needs, its time is up or its thread is interrupted, pieces of it that still wait for their turn on an executor no longer start. A read that is interrupted or fails first waits for the threads that still write to its buffers, so it can return a little later (#87).
 - On photos of at least 6 megapixels, aggressive mode can read a single symbol from a reduced copy before trying the full frame. This can change the first symbol, attempt and corners returned. Reads with `findAll` or fewer than 100 attempts in aggressive mode still start at full resolution (#91).
+- A single read can now recover the full EAN-13 when a slanted row through its left half looks like a UPC-E. Checking an ambiguous UPC-E may take one extra attempt.
+- The Aztec reader checks for surrounding data before accepting a heavily corrected Rune. This avoids returning a short number from the centre of a damaged compact Aztec Code.
 
 ### Writing barcodes
 
