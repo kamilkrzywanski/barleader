@@ -34,6 +34,7 @@ import io.github.kamilkrzywanski.barleader.locate.dm.QrFit;
 import io.github.kamilkrzywanski.barleader.locate.dm.TraceMatrix;
 import io.github.kamilkrzywanski.barleader.preprocess.Thresholds;
 import io.github.kamilkrzywanski.barleader.retail.RetailEngine;
+import io.github.kamilkrzywanski.barleader.retail.StackedRows;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -821,6 +822,23 @@ final class Scan {
             readSharpRows(gray, 0, true);
             if (hits.isEmpty() && !stop()) {
                 readSharpRows(gray, 90, true);
+            }
+        }
+        // A scratch can move from digit to digit along the bars. Try the median
+        // profile only after the individual rows and sharpening missed.
+        if (hits.isEmpty() && !stop() && options.eanAddOn() == EanAddOn.IGNORE
+                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
+                && Math.max(gray.width, gray.height) <= 512) {
+            for (int angle : new int[]{0, 90}) {
+                if (stop()) {
+                    return;
+                }
+                Transformed source = Geometry.rotateOrthogonal(gray, angle);
+                BarcodeHit hit = rowHit(source, StackedRows.read(source.image()), "ean-median");
+                if (hit != null && !budget.outOfTime() && hits.add(hit)) {
+                    // Stop rotating this label, but let findAll search the remaining regions.
+                    break;
+                }
             }
         }
         wholeTail = true;

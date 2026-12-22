@@ -4,6 +4,9 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ## Unreleased
 
+### Reading barcodes
+
+- In aggressive mode with supplements disabled, the reader can recover scratched EAN-13 and UPC-A labels on images up to 512 pixels on each side by combining brightness samples across rows. The extra search can take more time on misses (#115).
 ## 0.6.0
 
 ### In short
