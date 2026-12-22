@@ -140,7 +140,10 @@ final class Scan {
         if (image.getWidth() < 2 || image.getHeight() < 2) {
             return List.of();
         }
-        GrayImages.Converted converted = GrayImages.convert(image, true, fanout::runAll);
+        // The reduced read uses only the first plane. On large photos defer
+        // the second one until we know whether the original is needed.
+        boolean defer = !options.findAll() && ScanFrame.deferLuminance(image.getWidth(), image.getHeight());
+        GrayImages.Converted converted = GrayImages.convert(image, !defer, fanout::runAll);
         colour = image;
         GrayU8 gray = converted.gray();
         luma = converted.zxing();
@@ -171,16 +174,25 @@ final class Scan {
         }
         ScanFrame frame = ScanFrame.prepare(gray);
         fanout = frame.limit(fanout);
+        BufferedImage deferred = luma == null ? colour : null;
         if (frame.large()) {
             colour = null;
         }
-        luma = frame.luminance(gray, luma);
+        if (deferred == null) {
+            luma = frame.luminance(gray, luma);
+        }
         GrayU8 work = frame.image();
         List<BarcodeHit> found = readReduced(work);
+        boolean checkRetail = !found.isEmpty() && options.mode() == DecodeMode.AGGRESSIVE
+                && found.get(0).symbology() == Symbology.QR_CODE && symbologies.stream().anyMatch(Symbology::linear);
+        if (deferred != null && (found.isEmpty() || checkRetail)) {
+            int[] box = frame.box();
+            luma = GrayImages.original(box == null ? deferred
+                    : deferred.getSubimage(box[0], box[1], work.width, work.height));
+        }
         if (found.isEmpty()) {
             found = runWhole(work, null);
-        } else if (options.mode() == DecodeMode.AGGRESSIVE && found.get(0).symbology() == Symbology.QR_CODE
-                && symbologies.stream().anyMatch(Symbology::linear)) {
+        } else if (checkRetail) {
             // A small EAN beside a QR can disappear when halved. Give the original, including
             // its turned retail rows, the first say before accepting a QR from the copy.
             hits = new HitCollector(work);

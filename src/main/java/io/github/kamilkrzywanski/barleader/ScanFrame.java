@@ -47,6 +47,10 @@ record ScanFrame(GrayU8 image, int[] box, boolean large, boolean limitParallelis
         return new ScanFrame(box == null ? gray : ContentBounds.crop(gray, box), box, large, !keepVariants(gray));
     }
 
+    static boolean deferLuminance(int width, int height) {
+        return (long) width * height >= SIDE_BY_SIDE_PIXELS;
+    }
+
     static boolean keepVariants(GrayU8 gray) {
         return pixels(gray) < SIDE_BY_SIDE_PIXELS;
     }

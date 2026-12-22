@@ -200,6 +200,7 @@ class GrayConversionTest {
         GrayImages.Converted converted = GrayImages.convert(image, true);
         assertArrayEquals(perPixelGray(image), converted.gray().data, label + " gray");
         assertArrayEquals(new BufferedImageLuminanceSource(image).getMatrix(), converted.zxing().data, label + " zxing");
+        assertArrayEquals(converted.zxing().data, GrayImages.original(image).data, label + " deferred");
         assertArrayEquals(perPixelGray(image), GrayImages.from(image).data, label + " from");
     }
 
