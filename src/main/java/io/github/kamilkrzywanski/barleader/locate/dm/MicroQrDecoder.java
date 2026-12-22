@@ -102,10 +102,18 @@ final class MicroQrDecoder {
         if (codewords == null) {
             return null;
         }
-        try {
-            ReedSolomon.correct(ReedSolomon.QR_CODE, codewords, ecWords);
-        } catch (ReedSolomonException failed) {
-            return null;
+        if (version == 1) {
+            // ISO/IEC 18004:2024, Table 13. M1 uses its two check words for detection only.
+            // Correcting one word would also admit many unrelated 11-by-11 patterns.
+            if (!ReedSolomon.valid(ReedSolomon.QR_CODE, codewords, ecWords)) {
+                return null;
+            }
+        } else {
+            try {
+                ReedSolomon.correct(ReedSolomon.QR_CODE, codewords, ecWords);
+            } catch (ReedSolomonException failed) {
+                return null;
+            }
         }
         byte[] data = new byte[dataWords];
         for (int i = 0; i < dataWords; i++) {
@@ -185,8 +193,8 @@ final class MicroQrDecoder {
     /**
      * Data codewords, then error-correction codewords.
      * In M1 and M3 only the high four bits of the last data word are printed.
-     * Restore the four trailing zeros before error correction. Otherwise even a clean
-     * M1 with a nonzero final nibble would need its only correction.
+     * Restore the four trailing zeros before checking the block. Otherwise even a clean
+     * M1 with a nonzero final nibble would fail the check.
      */
     static int[] readCodewords(Bits matrix, int version, Format format, int total) {
         int dimension = matrix.height;
