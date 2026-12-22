@@ -585,7 +585,10 @@ final class Scan {
         }
         Set<Symbology> turned = dataMatrixOnly ? EnumSet.noneOf(Symbology.class) : gated(rotationFormats());
         for (int angle : turned.isEmpty() ? new int[0] : new int[]{90, 180, 270}) {
-            jobs.add(() -> {
+            // The upright variants scan rows. When every strong box crosses
+            // rows vertically, try the existing quarter turn before those copies.
+            int slot = angle == 90 && !all && verticalBars(gray) ? 0 : jobs.size();
+            jobs.add(slot, () -> {
                 Transformed rotated = Geometry.rotateOrthogonal(gray, angle,
                         filledRows(turned, Geometry.orthogonalMap(gray.width, gray.height, angle), gray, angle));
                 return readVariant(rotated.image(), rotated.toSource(), "rotate-" + angle, angle, false,
@@ -628,6 +631,23 @@ final class Scan {
         if (!dataMatrixOnly) {
             readTurnedVariants(gray, built, stretches, readFirst);
         }
+    }
+
+    private boolean verticalBars(GrayU8 gray) {
+        if (linearRegions == null || matrixSigns.qrEvidence() || matrixSigns.aztecEvidence()
+                || !matrixSigns.pdf417Guards().isEmpty()) {
+            return false;
+        }
+        boolean vertical = false;
+        for (LinearBand.Crop box : segments(gray, 8)) {
+            if (box.strength >= BAR_EDGES) {
+                if (Math.abs(Math.floorMod(box.degrees(), 180) - 90) > TILTED) {
+                    return false;
+                }
+                vertical = true;
+            }
+        }
+        return vertical;
     }
 
     private void readTurnedVariants(GrayU8 gray, AtomicReferenceArray<Object> built, boolean stretches, boolean readFirst) {
