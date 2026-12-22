@@ -20,7 +20,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - A single read can now recover the full EAN-13 when a slanted row through its left half looks like a UPC-E. Checking an ambiguous UPC-E may take one extra attempt (#97).
 - With `findAll`, when the same bars yield two different EAN-13 numbers, the reader can now use three more lines between the original scans to resolve the conflict (#97).
 - The Aztec reader checks for surrounding data before accepting a heavily corrected Rune. This avoids returning a short number from the centre of a damaged compact Aztec Code (#97).
-- The linear barcode search reuses angles it already measured and keeps smaller edge-count tables, reducing CPU time and per-thread memory use.
+- The linear barcode search reuses angles it already measured and keeps smaller edge-count tables. The search itself takes a little less CPU time and each thread keeps less memory; whole reads take about as long as before (#98).
 
 ### Writing barcodes
 
