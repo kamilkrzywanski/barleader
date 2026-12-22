@@ -20,6 +20,30 @@ class EanHalvesTest {
     private static final int MODULE = 4;
     private static final int QUIET = 15 * MODULE;
 
+    @Test
+    void threeRowsAgreeAtOneResolutionAndTwoRowsCanVeto() {
+        String text = "4006381333931";
+        String other = "5901234123457";
+        assertNull(EanHalves.repeated(rows(text, text)));
+        assertNull(EanHalves.repeated(rows(text, text, text, other, other)));
+        var hit = EanHalves.repeated(rows(text, other, text, text));
+        assertNotNull(hit);
+        assertEquals(text, hit.text());
+        assertEquals(3, hit.row());
+    }
+
+    private static BinaryBitmap rows(String... labels) {
+        GrayU8 gray = new GrayU8(95 * MODULE + 2 * QUIET, labels.length);
+        for (int y = 0; y < labels.length; y++) {
+            String bars = modules(labels[y]);
+            for (int x = 0; x < gray.width; x++) {
+                int module = Math.floorDiv(x - QUIET, MODULE);
+                gray.set(x, y, module >= 0 && module < 95 && bars.charAt(module) == '1' ? 25 : 225);
+            }
+        }
+        return BinaryBitmap.hybrid(new GrayLuminanceSource(gray));
+    }
+
     private static String modules(String text) {
         StringBuilder bars = new StringBuilder("101");
         String parity = PARITY[text.charAt(0) - '0'];

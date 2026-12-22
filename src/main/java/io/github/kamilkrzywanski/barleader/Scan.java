@@ -760,6 +760,13 @@ final class Scan {
         if (fastRead && finishOnMatrixRegions(gray)) {
             return;
         }
+        // The band crops often spend the last attempt. Fit the sharpened rows before them,
+        // like the halves without an extra attempt slot, so the last scale still runs.
+        if (hits.isEmpty() && !stop() && options.eanAddOn() != EanAddOn.REQUIRE
+                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
+                && ScanFrame.pixels(gray) <= 2_000_000) {
+            retryRetail(gray);
+        }
         wholeTail = true;
         if (fanout.parallel()) {
             readTailSideBySide(gray);
@@ -777,6 +784,41 @@ final class Scan {
         if (hits.isEmpty() && symbologies.contains(Symbology.AZTEC) && Math.min(gray.width, gray.height) >= 15
                 && ScanFrame.pixels(gray) <= SMALL_FRAME && !stop()) {
             retryAztec(gray);
+        }
+    }
+
+    /**
+     * Sharpen only across the bars. The narrow filter recovers small labels, the
+     * wider one recovers more defocused bars, and the strongest one is last
+     * because it also amplifies noise. Never combine votes from different filters.
+     */
+    private void retryRetail(GrayU8 gray) {
+        for (int angle : new int[]{0, 90}) {
+            if (stop()) {
+                return;
+            }
+            Transformed source = Geometry.rotateOrthogonal(gray, angle);
+            GrayU8 image = source.image();
+            boolean[] rows = linearRows(image.width, image.height, source.toSource());
+            for (int radius : new int[]{2, 4, 1}) {
+                if (stop()) {
+                    return;
+                }
+                int amount = switch (radius) {
+                    case 2 -> 3;
+                    case 4 -> 1;
+                    default -> 5;
+                };
+                GrayU8 sharp = GrayImages.unsharpHorizontal(image, radius, amount);
+                if (budget.outOfTime()) {
+                    return;
+                }
+                BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
+                BarcodeHit hit = rowHit(source, EanHalves.repeated(bitmap), "ean-sharp");
+                if (hit != null && !budget.outOfTime() && hits.add(hit)) {
+                    return;
+                }
+            }
         }
     }
 
@@ -1454,15 +1496,15 @@ final class Scan {
                 Transformed source = made.get();
                 BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(source.image()))
                         .restrictRows(linearRows(source.image().width, source.image().height, source.toSource()));
-                BarcodeHit hit = halvesHit(source, EanHalves.read(bitmap, 1));
-                return hit != null || budget.outOfTime() ? hit : halvesHit(source, EanHalves.read(bitmap, 4));
+                BarcodeHit hit = rowHit(source, EanHalves.read(bitmap, 1), "ean-halves");
+                return hit != null || budget.outOfTime() ? hit : rowHit(source, EanHalves.read(bitmap, 4), "ean-halves");
             });
         }
         return reads;
     }
 
     /** {@code found} on {@code source} as an EAN-13 or a UPC-A asked for, or null. */
-    private BarcodeHit halvesHit(Transformed source, EanHalves.Found found) {
+    private BarcodeHit rowHit(Transformed source, EanHalves.Found found, String attempt) {
         if (found == null) {
             return null;
         }
@@ -1481,7 +1523,7 @@ final class Scan {
                 List.of(map.toSource(found.left(), found.row()), map.toSource(found.right(), found.row())),
                 Math.floorMod(source.degrees() + (found.upsideDown() ? 180 : 0), 360),
                 0.60,
-                "ean-halves"
+                attempt
         );
     }
 
