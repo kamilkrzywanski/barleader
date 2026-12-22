@@ -47,7 +47,16 @@ final class MatrixReader {
     /** Sharpen the finder edges in both directions. Smooth first on the contrast-stretched retry. */
     static List<BarcodeHit> fitPatch(GrayU8 crop, Set<Symbology> formats, boolean smooth, BooleanSupplier expired) {
         GrayU8 input = smooth ? smooth(crop) : crop;
-        GrayU8 sharp = sharpen(input, 3, smooth ? 2 : 3);
+        List<BarcodeHit> found = fitSharpened(sharpen(input, 3, smooth ? 2 : 3), formats, expired);
+        if (!found.isEmpty() || !smooth || expired.getAsBoolean()) {
+            return found;
+        }
+        // Broad blur can merge the finder rings even after contrast stretching.
+        // Reuse the smoothed patch and try a wider mask only after both fits miss.
+        return fitSharpened(sharpen(input, 4, 4), formats, expired);
+    }
+
+    private static List<BarcodeHit> fitSharpened(GrayU8 sharp, Set<Symbology> formats, BooleanSupplier expired) {
         TraceMatrix matrix = TraceMatrix.of(sharp);
         if (formats.contains(Symbology.QR_CODE) && !expired.getAsBoolean()) {
             List<BarcodeHit> qr = qrFit(sharp, matrix, List.of(), true);

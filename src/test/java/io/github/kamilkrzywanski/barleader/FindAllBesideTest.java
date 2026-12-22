@@ -51,7 +51,9 @@ class FindAllBesideTest {
     @Test
     void localFitsRespectTheFormatFilterAndMapCornersBackToTheFrame() {
         assertLocalFit(new BesideFrame(BarcodeType.QR_CODE, 14), Symbology.QR_CODE, Symbology.AZTEC);
+        assertLocalFit(new BesideFrame(BarcodeType.QR_CODE, 315), Symbology.QR_CODE, Symbology.AZTEC);
         assertLocalFit(new BesideFrame(BarcodeType.AZTEC, 12), Symbology.AZTEC, Symbology.QR_CODE);
+        assertLocalFit(new BesideFrame(BarcodeType.AZTEC, 84), Symbology.AZTEC, Symbology.QR_CODE);
     }
 
     private static void assertLocalFit(BesideFrame frame, Symbology requested, Symbology other) {
