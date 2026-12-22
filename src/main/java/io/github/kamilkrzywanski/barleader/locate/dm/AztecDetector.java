@@ -299,7 +299,23 @@ public final class AztecDetector {
      */
     record Symbol(int turns, boolean mirror, boolean compact, int dimension, int layers, int dataBlocks, boolean readerInitialisation) {
         Decoded decode(Bits modules) {
-            return AztecDecoder.decodeContent(modules, compact, layers, dataBlocks);
+            Decoded decoded = AztecDecoder.decodeContent(modules, compact, layers, dataBlocks);
+            if (decoded == null) {
+                return null;
+            }
+            // The first mode message comes from the bullseye alone. An overestimated length can
+            // still pass Reed-Solomon correction with fewer check words and append parity as text.
+            // Recheck the mode on the fitted, upright grid and require the stronger correction to pass.
+            Symbol fitted = symbol(modules);
+            if (fitted != null && fitted.turns == 0 && !fitted.mirror && fitted.compact == compact
+                    && fitted.layers == layers && fitted.readerInitialisation == readerInitialisation
+                    && fitted.dataBlocks < dataBlocks) {
+                Decoded shorter = AztecDecoder.decodeContent(modules, compact, layers, fitted.dataBlocks);
+                if (shorter != null) {
+                    return shorter;
+                }
+            }
+            return decoded;
         }
     }
 

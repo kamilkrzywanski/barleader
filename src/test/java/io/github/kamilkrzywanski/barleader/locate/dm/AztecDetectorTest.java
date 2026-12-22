@@ -31,6 +31,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AztecDetectorTest {
     @Test
+    void keepsTheOriginalLengthWhenTheFittedModeDisagreesWithThePayload() {
+        for (int layers : List.of(-4, 5)) {
+            String text = "AZTEC-LENGTH";
+            BitMatrix modules = Encoder.encode(text, 33, layers).getMatrix();
+            var original = AztecDetector.symbol(scaledModules(modules, 1, 0));
+            assertNotNull(original);
+            // Substitute only the mode message, leaving the data and check words intact.
+            for (String other : List.of("A", "AZTEC-LENGTH-PLUS")) {
+                BitMatrix replacement = Encoder.encode(other, 33, layers).getMatrix();
+                int middle = modules.getWidth() / 2;
+                int radius = original.compact() ? 5 : 7;
+                for (int y = middle - radius; y <= middle + radius; y++) {
+                    for (int x = middle - radius; x <= middle + radius; x++) {
+                        if (modules.get(x, y) != replacement.get(x, y)) {
+                            modules.flip(x, y);
+                        }
+                    }
+                }
+                Bits fitted = scaledModules(modules, 1, 0);
+                var mode = AztecDetector.symbol(fitted);
+                assertNotNull(mode);
+                assertTrue(mode.dataBlocks() != original.dataBlocks());
+                assertEquals(text, original.decode(fitted).text());
+            }
+        }
+    }
+
+    @Test
     void readsFlatAztec() {
         assertReads(symbol("AZTEC-FLAT"), "AZTEC-FLAT");
     }
