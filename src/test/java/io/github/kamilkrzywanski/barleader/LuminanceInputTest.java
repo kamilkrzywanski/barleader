@@ -18,6 +18,19 @@ class LuminanceInputTest {
     private final BarcodeReader reader = BarcodeReader.sequential();
 
     @Test
+    void blankFramesIgnorePaddingAndRespectTheLastPixel() {
+        var image = new java.awt.image.BufferedImage(120, 80, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        assertEquals(List.of(), reader.read(image, ReadOptions.aggressive().findAll(true)));
+        image.setRGB(119, 79, 0x000001);
+        org.junit.jupiter.api.Assertions.assertFalse(GrayImages.singleColour(image));
+        byte[] padded = new byte[128 * 80];
+        for (int y = 0; y < 80; y++) {
+            padded[y * 128 + 120] = 100;
+        }
+        assertEquals(List.of(), reader.read(padded, 0, 128, 120, 80, ReadOptions.aggressive()));
+    }
+
+    @Test
     void readsEveryCleanSampleFromLuminance() {
         for (Sample sample : Samples.all()) {
             if (sample.kind() != Kind.CLEAN) {

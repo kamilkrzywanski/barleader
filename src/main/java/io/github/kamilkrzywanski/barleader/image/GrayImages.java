@@ -20,6 +20,22 @@ public final class GrayImages {
         return convert(image, false).gray();
     }
 
+    /** Check every colour channel before discarding a frame with constant luminance. */
+    public static boolean singleColour(BufferedImage image) {
+        RgbRows rows = new RgbRows(image);
+        int[] row = new int[image.getWidth()];
+        int first = image.getRGB(0, 0);
+        for (int y = 0; y < image.getHeight(); y++) {
+            rows.read(y, row);
+            for (int pixel : row) {
+                if (pixel != first) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /**
      * Both grays of {@link #convert(BufferedImage, boolean)}, from one pass over the image.
      *
