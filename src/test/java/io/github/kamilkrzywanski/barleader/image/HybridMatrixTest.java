@@ -29,6 +29,10 @@ class HybridMatrixTest {
             // light and dark patches over a gradient, so blocks are flat, edged and in between
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
+                    if (y < 8) {
+                        gray.set(x, y, x < 8 ? 255 : 0);
+                        continue;
+                    }
                     int base = 60 + 140 * x / width;
                     boolean patch = ((x / 13) + (y / 9)) % 3 == 0;
                     gray.set(x, y, Math.max(0, Math.min(255, (patch ? base / 3 : base) + random.nextInt(21) - 10)));

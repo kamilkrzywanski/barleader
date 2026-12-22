@@ -11,6 +11,7 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ### Reading barcodes
 
+- Hybrid binarization uses half as much memory for its grid of local thresholds, saving about 375 KB on a 12 megapixel image. (#104).
 - With `EanAddOn.REQUIRE`, a row search can now find a later EAN or UPC label with a supplement when an earlier label has none. (#106).
 - Aggressive mode can recover more blurred Aztec codes on small images. When the usual steps find nothing it may spend up to three extra attempts sharpening the image (#99, #110).
 - Fast and aggressive reads with `findAll` can recover more blurred or noisy QR and Aztec codes beside a linear barcode by sharpening one isolated crop. The extra search can increase reading time, most where a QR code shows its finder patterns but is too damaged to read (#95).
