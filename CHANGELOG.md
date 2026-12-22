@@ -24,6 +24,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - The Aztec reader checks for surrounding data before accepting a heavily corrected Rune. This avoids returning a short number from the centre of a damaged compact Aztec Code (#97).
 - The linear barcode search reuses angles it already measured and keeps smaller edge-count tables. The search itself takes a little less CPU time and each thread keeps less memory; whole reads take about as long as before (#98).
 - The Aztec reader rechecks the data length on the fitted grid to avoid appending error correction words to the text of a blurred code (#100).
+- After a miss on images up to 2 megapixels, aggressive mode can read more blurred EAN-13 and UPC-A labels by sharpening rows across the bars. This can take extra time on difficult images.
 
 ### Writing barcodes
 

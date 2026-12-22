@@ -122,6 +122,51 @@ public final class EanHalves {
         return best;
     }
 
+    /**
+     * Whole EAN-13 on sharpened rows. On small, soft labels a single-pixel change
+     * in a bar can turn a pair of rows into the same wrong, checksum-valid number.
+     * Require three distinct rows at one resolution, with no competing pair.
+     */
+    public static Found repeated(BinaryBitmap image) {
+        Found best = null;
+        String repeated = null;
+        for (int scale : new int[]{1, OneDRow.FINE}) {
+            Map<String, Integer> counts = new HashMap<>();
+            for (int y = 0; y < image.getHeight(); y++) {
+                // 59 runs from guard to guard and a white run on either end. Fine
+                // sampling moves edges but never adds one. Skip the reverse copy too.
+                int[] plain = image.runs(y, false);
+                if (plain == null || plain.length < 61) {
+                    continue;
+                }
+                String seen = null;
+                for (int pass = 0; pass < 2; pass++) {
+                    boolean reversed = pass == 1;
+                    int[] runs = image.runs(y, reversed, scale);
+                    var span = UpcEanDecoder.decodeSpan(runs, false, false);
+                    if (span == null || span.kind() != UpcEanDecoder.Kind.EAN_13 || span.text().equals(seen)) {
+                        continue;
+                    }
+                    seen = span.text();
+                    int count = counts.merge(seen, 1, Integer::sum);
+                    if (count == 2) {
+                        if (repeated != null && !repeated.equals(seen)) {
+                            return null;
+                        }
+                        repeated = seen;
+                    }
+                    if (count == 3) {
+                        double left = span.left() / (double) scale;
+                        double right = span.right() / (double) scale;
+                        int last = image.getWidth() - 1;
+                        best = new Found(seen, reversed ? last - right : left, reversed ? last - left : right, y, reversed);
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
     private static int rows(List<Half> halves, String digits) {
         Set<Integer> rows = new HashSet<>();
         for (Half half : halves) {
