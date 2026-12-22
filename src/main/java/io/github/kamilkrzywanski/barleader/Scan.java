@@ -921,13 +921,17 @@ final class Scan {
     /**
      * Blur can hide the bullseye itself. On a small frame try the gray fit again even
      * without a ring. Smooth the noise once, then emphasize narrow and broad edges in
-     * turn. Run last so the two attempts never displace a read of another format.
+     * turn. Run last so the attempts never displace a read of another format.
      */
     private void retryAztec(GrayU8 gray) {
         GrayU8 smooth = MatrixReader.smooth(gray);
-        for (int pass = 0; pass < 2 && hits.isEmpty() && !stop(); pass++) {
+        for (int pass = 0; pass < 3 && hits.isEmpty() && !stop(); pass++) {
             budget.count();
-            GrayU8 sharp = pass == 0 ? MatrixReader.sharpen(smooth, 1, 6) : MatrixReader.sharpen(smooth, 4, 1);
+            GrayU8 sharp = switch (pass) {
+                case 0 -> MatrixReader.sharpen(smooth, 1, 6);
+                case 1 -> MatrixReader.sharpen(smooth, 4, 1);
+                default -> MatrixReader.sharpen(smooth, 2, 6);
+            };
             if (!budget.outOfTime()) {
                 accept(MatrixReader.aztecFit(sharp, TraceMatrix.of(sharp), List.of(), options.findAll(), "aztec-fit-sharp"));
             }
