@@ -82,7 +82,7 @@ public final class HitCollector {
      * BarBeR's Muenster photos gave ten such texts in {@code findAll} once fast mode searched
      * band crops. The six digits of the UPC-E are then digits 2 to 7 of the EAN-13.
      */
-    private boolean leftHalf(BarcodeHit upcE, BarcodeHit full) {
+    public boolean leftHalf(BarcodeHit upcE, BarcodeHit full) {
         if (upcE.symbology() != Symbology.UPC_E || upcE.text().length() != 8) {
             return false;
         }
