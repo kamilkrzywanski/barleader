@@ -27,6 +27,26 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class UpcEanDecoderTest {
     @Test
+    void requiredSupplementCanBelongToALaterLabel() {
+        boolean[] first = pixels(new EAN13Writer().encode("400638133393"), 1, 10);
+        boolean[] second = pixels(new EAN13Writer().encode("590123412345"), 1, 10);
+        // EAN-2 value 00 has two L digits. EAN-5 value 00000 uses GGLLL.
+        String l = "0001101";
+        String g = "0100111";
+        for (String value : List.of("00", "00000")) {
+            String digits = value.length() == 2 ? l + "01" + l : String.join("01", g, g, l, l, l);
+            boolean[] extra = ink("1011", digits, "0000000000");
+            boolean[] row = new boolean[first.length + second.length + extra.length];
+            System.arraycopy(first, 0, row, 0, first.length);
+            System.arraycopy(second, 0, row, first.length, second.length);
+            System.arraycopy(extra, 0, row, first.length + second.length, extra.length);
+            assertEquals("4006381333931", UpcEanDecoder.decode(row, true, false));
+            assertEquals("5901234123457" + value, UpcEanDecoder.decode(row, true, true));
+            assertNull(UpcEanDecoder.decodeSpan(OneDRow.runs(row), true, true, false));
+        }
+    }
+
+    @Test
     void roundTripsEanUpcAndScales() throws Exception {
         assertEan13("400638133393");
         assertEan13("012345678905");
