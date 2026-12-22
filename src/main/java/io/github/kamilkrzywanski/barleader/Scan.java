@@ -807,14 +807,15 @@ final class Scan {
 
     /**
      * A soft barcode can lose its individual edges but still vary more across the
-     * bars than along them. Sample every third pixel in both directions. Require
+     * bars than along them. Sampling every third pixel can alias narrow bars
+     * or overcount the horizontal edges of a short label. Require
      * a quarter more contrast on one axis to avoid sharpening most empty frames.
      */
     private static int retailAngle(GrayU8 gray) {
         int across = 0;
         int down = 0;
-        for (int y = 1; y < gray.height - 1; y += 3) {
-            for (int x = 1; x < gray.width - 1; x += 3) {
+        for (int y = 1; y < gray.height - 1; y++) {
+            for (int x = 1; x < gray.width - 1; x++) {
                 across += Math.abs(gray.get(x - 1, y) - gray.get(x + 1, y));
                 down += Math.abs(gray.get(x, y - 1) - gray.get(x, y + 1));
             }

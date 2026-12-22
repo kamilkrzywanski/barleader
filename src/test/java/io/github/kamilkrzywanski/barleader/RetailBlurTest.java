@@ -27,6 +27,15 @@ class RetailBlurTest {
     }
 
     @Test
+    void shortBarsDoNotLoseTheirDirectionToSubsampling() {
+        var image = blurred(BarcodeType.UPC_A, "938176866536", 1423947);
+        var hits = BarcodeReader.sequential().read(image, OPTIONS);
+        assertEquals(1, hits.size());
+        assertEquals("938176866536", hits.get(0).text());
+        assertEquals(hits, BarcodeReader.parallel().read(image, OPTIONS));
+    }
+
+    @Test
     void verticalUpcUsesTheRequestedFormat() {
         BufferedImage image = blurred(BarcodeType.UPC_A, "082882268839", 1111667);
         var hits = BarcodeReader.sequential().read(image, OPTIONS);
