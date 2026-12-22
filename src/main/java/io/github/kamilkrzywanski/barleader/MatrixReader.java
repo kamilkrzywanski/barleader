@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader;
 
+import io.github.kamilkrzywanski.barleader.image.BoxMean;
 import io.github.kamilkrzywanski.barleader.image.Geometry;
 import io.github.kamilkrzywanski.barleader.image.GrayImages;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
@@ -20,6 +21,8 @@ import io.github.kamilkrzywanski.barleader.locate.dm.TraceMatrix;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Read matrix symbols from traces or gray profiles and map detector results to hits. */
@@ -39,6 +42,34 @@ final class MatrixReader {
             read.add(new BarcodeHit(hit.text(), Symbology.QR_CODE, corners, hit.orientationDegrees(), 0.84, "qr-trace-2", hit.bytes(), "", hit.details()));
         }
         return read;
+    }
+
+    /** Sharpen the finder edges in both directions. Smooth first on the contrast-stretched retry. */
+    static List<BarcodeHit> fitPatch(GrayU8 crop, Set<Symbology> formats, boolean smooth, BooleanSupplier expired) {
+        GrayU8 input = crop;
+        if (smooth) {
+            input = new GrayU8(crop.width, crop.height);
+            BoxMean.mean(crop, input, 1);
+        }
+        GrayU8 sharp = new GrayU8(input.width, input.height);
+        BoxMean.mean(input, sharp, 3);
+        int amount = smooth ? 2 : 3;
+        for (int y = 0; y < input.height; y++) {
+            for (int x = 0; x < input.width; x++) {
+                int value = input.get(x, y);
+                int edge = value - sharp.get(x, y);
+                sharp.set(x, y, Math.max(0, Math.min(255, value + amount * edge)));
+            }
+        }
+        TraceMatrix matrix = TraceMatrix.of(sharp);
+        if (formats.contains(Symbology.QR_CODE) && !expired.getAsBoolean()) {
+            List<BarcodeHit> qr = qrFit(sharp, matrix, List.of(), true);
+            if (!qr.isEmpty()) {
+                return qr;
+            }
+        }
+        return formats.contains(Symbology.AZTEC) && !expired.getAsBoolean()
+                ? aztecFit(sharp, matrix, List.of(), true) : List.of();
     }
 
     static List<BarcodeHit> dmFit(GrayU8 gray, List<BarcodeHit> before, boolean findAll) {

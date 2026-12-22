@@ -212,7 +212,7 @@ public final class ProfileReads {
                     case "matrixEvidence" -> "matrix evidence";
                     case "readCandidates", "tryLinearBands", "refineMissedBands" -> "linear candidates";
                     case "runAttempts", "tryGray", "tryBinary" -> "variants";
-                    case "tryTiles", "readTextureBoxes" -> "tiles";
+                    case "tryTiles", "readTextureBoxes", "readSmallPatches" -> "tiles";
                     case "tryDownscale" -> "downscale";
                     case "tryColourChannels" -> "colour";
                     case "tryEanHalves" -> "EAN halves";
@@ -222,7 +222,7 @@ public final class ProfileReads {
                     default -> null;
                 };
             } else if (name.equals("MatrixReader")) {
-                stage = method.getName().endsWith("Fit") || method.getName().equals("outlines")
+                stage = method.getName().endsWith("Fit") || method.getName().equals("outlines") || method.getName().equals("fitPatch")
                         ? "matrix fits" : "traces";
             } else if (name.equals("MatrixEvidence")) {
                 stage = "matrix evidence";

@@ -43,7 +43,6 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -247,12 +246,15 @@ final class Scan {
         if (looked) {
             tryDmFit(gray);
         }
-        int read = 0;
         if (budget.outOfTime()) {
             return;
         }
-        TextureBoxes.Candidates patches = formats.contains(Symbology.DATA_MATRIX)
-                ? TextureBoxes.withDataMatrix(gray, looked) : new TextureBoxes.Candidates(TextureBoxes.find(gray), List.of());
+        boolean besideLinear = !looked && (formats.contains(Symbology.AZTEC) || formats.contains(Symbology.QR_CODE))
+                && hits.list().stream().anyMatch(hit -> hit.symbology().linear());
+        TextureBoxes.Candidates patches = formats.contains(Symbology.DATA_MATRIX) || besideLinear
+                ? TextureBoxes.candidates(gray, looked, besideLinear)
+                : new TextureBoxes.Candidates(TextureBoxes.find(gray), List.of(), false);
+        int read = 0;
         for (TextureBoxes.Box patch : patches.normal()) {
             if (read == TEXTURE_BOXES || budget.outOfTime()) {
                 break;
@@ -274,19 +276,28 @@ final class Scan {
             }
             readBox(gray, box, formats);
         }
-        readSmallDataMatrix(gray, patches.small(), looked ? TEXTURE_BOXES : 1);
+        if (patches.small().isEmpty()) {
+            return;
+        }
+        if (patches.faintOnly()) {
+            formats.remove(Symbology.DATA_MATRIX);
+        }
+        if (!besideLinear) {
+            formats.retainAll(EnumSet.of(Symbology.DATA_MATRIX));
+        }
+        readSmallPatches(gray, patches.small(), looked ? TEXTURE_BOXES : 1, formats);
     }
 
     /** Pixels of context for the local histogram and of white quiet zone outside the crop. */
-    private static final int DM_CONTEXT = 12;
-    private static final int DM_PADDING = 10;
+    private static final int PATCH_CONTEXT = 12;
+    private static final int PATCH_PADDING = 10;
 
     /**
      * A block of print can outweigh a faint Data Matrix and use up the usual crop slots. Give small
      * isolated patches a separate pass after the ordinary reads. Without a Data Matrix on the page
      * try just one. Stretch before padding so the added white border cannot set the contrast.
      */
-    private void readSmallDataMatrix(GrayU8 gray, List<TextureBoxes.Box> small, int limit) {
+    private void readSmallPatches(GrayU8 gray, List<TextureBoxes.Box> small, int limit, Set<Symbology> formats) {
         for (TextureBoxes.Box patch : small) {
             if (limit == 0 || budget.outOfTime()) {
                 return;
@@ -295,16 +306,30 @@ final class Scan {
                 continue;
             }
             limit--;
-            int[] box = {Math.max(0, patch.x0() - DM_CONTEXT), Math.max(0, patch.y0() - DM_CONTEXT),
-                    Math.min(gray.width, patch.x1() + DM_CONTEXT), Math.min(gray.height, patch.y1() + DM_CONTEXT)};
-            GrayU8 part = GrayImages.stretch(ContentBounds.crop(gray, box));
-            Transformed padded = Geometry.pad(part, DM_PADDING);
-            List<BarcodeHit> found = BitmapDecoder.read(padded.image(), PixelMap.IDENTITY, "dm-local", 0, 0.84,
-                    EnumSet.of(Symbology.DATA_MATRIX), true, true);
-            if (found.isEmpty() && !budget.outOfTime()) {
-                found = MatrixReader.dmFit(padded.image(), List.of(), true);
+            int[] box = {Math.max(0, patch.x0() - PATCH_CONTEXT), Math.max(0, patch.y0() - PATCH_CONTEXT),
+                    Math.min(gray.width, patch.x1() + PATCH_CONTEXT), Math.min(gray.height, patch.y1() + PATCH_CONTEXT)};
+            GrayU8 crop = ContentBounds.crop(gray, box);
+            Transformed padded = Geometry.pad(GrayImages.stretch(crop), PATCH_PADDING);
+            if (formats.contains(Symbology.DATA_MATRIX)) {
+                List<BarcodeHit> found = BitmapDecoder.read(padded.image(), PixelMap.IDENTITY, "dm-local", 0, 0.84,
+                        EnumSet.of(Symbology.DATA_MATRIX), true, true);
+                if (found.isEmpty() && !budget.outOfTime()) {
+                    found = MatrixReader.dmFit(padded.image(), List.of(), true);
+                }
+                if (!found.isEmpty()) {
+                    accept(ScanFrame.moved(found, padded.toSource(), box[0], box[1]));
+                    continue;
+                }
             }
-            accept(ScanFrame.moved(found, padded.toSource(), box[0], box[1]));
+            if ((formats.contains(Symbology.QR_CODE) || formats.contains(Symbology.AZTEC)) && !budget.outOfTime()) {
+                List<BarcodeHit> found = MatrixReader.fitPatch(crop, formats, false, budget::outOfTime);
+                if (!found.isEmpty()) {
+                    accept(ScanFrame.moved(found, PixelMap.IDENTITY, box[0], box[1]));
+                } else if (!budget.outOfTime()) {
+                    found = MatrixReader.fitPatch(padded.image(), formats, true, budget::outOfTime);
+                    accept(ScanFrame.moved(found, padded.toSource(), box[0], box[1]));
+                }
+            }
         }
     }
 

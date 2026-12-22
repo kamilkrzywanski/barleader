@@ -6,6 +6,7 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ### Reading barcodes
 
+- Fast and aggressive reads with `findAll` can recover more blurred or noisy QR and Aztec codes beside a linear barcode by sharpening one isolated crop.
 - Fast and aggressive reads with `findAll` recover more small, faint Data Matrix symbols on printed sheets and beside linear barcodes. The extra local search can increase reading time.
 - Code 128, EAN-13 and UPC-A reuse the buffers for fitting modules to the gray profile within each search. This reduces allocation on difficult images without retaining buffers between reads (#89).
 - `findAll` keeps a UPC-E label that stands beside an EAN-13 or UPC-A with the same six digits after its first. Until now the UPC-E was dropped wherever it was on the image, as if it had been read from the left half of the longer symbol; now it is dropped only where its scan line and that of the longer symbol cross the same bars (#85).
