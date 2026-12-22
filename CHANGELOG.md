@@ -23,6 +23,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - With `findAll`, when the same bars yield two different EAN-13 numbers, the reader can now use three more lines between the original scans to resolve the conflict (#97).
 - The Aztec reader checks for surrounding data before accepting a heavily corrected Rune. This avoids returning a short number from the centre of a damaged compact Aztec Code (#97).
 - The linear barcode search reuses angles it already measured and keeps smaller edge-count tables. The search itself takes a little less CPU time and each thread keeps less memory; whole reads take about as long as before (#98).
+- The Aztec reader rechecks the data length on the fitted grid to avoid appending error correction words to the text of a blurred code.
 
 ### Writing barcodes
 
