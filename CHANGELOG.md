@@ -11,6 +11,7 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ### Reading barcodes
 
+- Aggressive mode can recover more blurred Aztec codes on small images. When the usual steps find nothing it may spend up to two extra attempts sharpening the image.
 - Fast and aggressive reads with `findAll` can recover more blurred or noisy QR and Aztec codes beside a linear barcode by sharpening one isolated crop. The extra search can increase reading time, most where a QR code shows its finder patterns but is too damaged to read (#95).
 - Fast and aggressive reads with `findAll` recover more small, faint Data Matrix symbols on printed sheets and beside linear barcodes. The extra local search can increase reading time (#94).
 - Code 128, EAN-13 and UPC-A reuse the buffers for fitting modules to the gray profile within each search. This reduces allocation on difficult images without retaining buffers between reads (#89).

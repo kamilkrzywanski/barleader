@@ -774,6 +774,26 @@ final class Scan {
             GrayU8 inverted = GrayImages.invert(gray);
             runTraces(inverted);
         }
+        if (hits.isEmpty() && symbologies.contains(Symbology.AZTEC) && Math.min(gray.width, gray.height) >= 15
+                && ScanFrame.pixels(gray) <= SMALL_FRAME && !stop()) {
+            retryAztec(gray);
+        }
+    }
+
+    /**
+     * Blur can hide the bullseye itself. On a small frame try the gray fit again even
+     * without a ring. Smooth the noise once, then emphasize narrow and broad edges in
+     * turn. Run last so the two attempts never displace a read of another format.
+     */
+    private void retryAztec(GrayU8 gray) {
+        GrayU8 smooth = MatrixReader.smooth(gray);
+        for (int pass = 0; pass < 2 && hits.isEmpty() && !stop(); pass++) {
+            budget.count();
+            GrayU8 sharp = pass == 0 ? MatrixReader.sharpen(smooth, 1, 6) : MatrixReader.sharpen(smooth, 4, 1);
+            if (!budget.outOfTime()) {
+                accept(MatrixReader.aztecFit(sharp, TraceMatrix.of(sharp), List.of(), options.findAll(), "aztec-fit-sharp"));
+            }
+        }
     }
 
     private void readAngles(GrayU8 gray, boolean fastRead) {

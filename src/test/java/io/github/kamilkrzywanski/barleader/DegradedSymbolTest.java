@@ -33,6 +33,23 @@ class DegradedSymbolTest {
         assertReads(BarcodeType.DATA_MATRIX, 306);
     }
 
+    @Test
+    void aggressiveRecoversABlurredAztecFromLuminance() {
+        DegradedSymbol symbol = new DegradedSymbol(BarcodeType.AZTEC, 75);
+        DegradedSymbol.Photo photo = symbol.photo();
+        ReadOptions options = ReadOptions.aggressive().timeBudgetMillis(Long.MAX_VALUE);
+        for (boolean all : List.of(false, true)) {
+            ReadOptions mode = options.findAll(all);
+            List<BarcodeHit> read = BarcodeReader.sequential().read(photo.luminance(), photo.side(), photo.side(), mode);
+            assertEquals(List.of(symbol.text()), read.stream().map(BarcodeHit::text).toList());
+            assertEquals(Symbology.AZTEC, read.get(0).symbology());
+            assertEquals(read, BarcodeReader.parallel().read(photo.luminance(), photo.side(), photo.side(), mode));
+        }
+        for (ReadOptions limited : List.of(options.maxAttempts(1), options.symbologies(Symbology.QR_CODE))) {
+            assertTrue(BarcodeReader.sequential().read(photo.luminance(), photo.side(), photo.side(), limited).isEmpty());
+        }
+    }
+
     private static void assertReads(BarcodeType type, int least) {
         ReadOptions options = ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE);
         List<DegradedSymbol> symbols = DegradedSymbol.of(type, 400);
