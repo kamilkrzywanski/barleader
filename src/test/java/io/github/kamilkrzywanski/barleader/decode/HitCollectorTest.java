@@ -180,6 +180,42 @@ class HitCollectorTest {
         assertEquals(2, forms.list().size());
     }
 
+    @Test
+    void aSmallAdvantageNeedsAgreementBetweenDistinctScanLines() {
+        String text = "5901234123457";
+        String other = "4006381123457";
+        GrayU8 one = blank(140, 50);
+        GrayU8 two = blank(140, 50);
+        ean13(one, text, 0, 50);
+        ean13(two, other, 0, 50);
+        // A 52:48 blend gives the first text an advantage of about 0.04 on each line.
+        GrayU8 blend = blank(140, 50);
+        for (int y = 0; y < blend.height; y++) {
+            for (int x = 0; x < blend.width; x++) {
+                blend.set(x, y, (52 * one.get(x, y) + 48 * two.get(x, y)) / 100);
+            }
+        }
+        BarcodeHit right = ean13(text, 12);
+        BarcodeHit wrong = ean13(other, 36);
+        for (List<BarcodeHit> order : List.of(List.of(right, wrong), List.of(wrong, right))) {
+            HitCollector hits = new HitCollector(blend);
+            order.forEach(hits::add);
+            assertEquals(List.of(right), hits.list());
+        }
+
+        HitCollector close = new HitCollector(blend);
+        close.add(right);
+        close.add(ean13(other, 13));
+        assertEquals(2, close.list().size());
+
+        // The middle now supports the other reading. Both endpoints still favour text.
+        ean13(blend, other, 21, 28);
+        HitCollector split = new HitCollector(blend);
+        split.add(right);
+        split.add(wrong);
+        assertEquals(2, split.list().size());
+    }
+
     /** Where the frame does not say which text its bars are, or the lines are of two symbols, both stay. */
     @Test
     void twoTextsTheFrameDoesNotTellApartBothStay() {

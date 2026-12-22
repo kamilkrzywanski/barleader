@@ -364,6 +364,36 @@ final class Scan {
         matrix.removeAll(ROW_READERS);
         tryOriginal(original, true, "original-global", 0.84, false, matrix);
         retailTurned(gray, luma);
+        checkUpcEHalf(gray);
+    }
+
+    /**
+     * A slanted row can leave an EAN-13 at the centre guard and read just its left half.
+     * The first digit of that half uses odd parity, as on a number-system 1 UPC-E.
+     * With findAll the normal candidate pass already checks both lines against the frame.
+     * Without it the original used to end the read on a false UPC-E on 48 of 288 rotated
+     * EAN-13 frames. Keep that first read unless a confirmed EAN spans the same bars.
+     */
+    private void checkUpcEHalf(GrayU8 gray) {
+        if (options.findAll() || hits.isEmpty() || !symbologies.contains(Symbology.EAN_13)
+                || options.eanAddOn() != EanAddOn.IGNORE || budget.attempts() >= options.maxAttempts()) {
+            return;
+        }
+        BarcodeHit first = hits.list().get(0);
+        if (first.symbology() != Symbology.UPC_E || !first.text().startsWith("1") || budget.outOfTime()) {
+            return;
+        }
+        List<LinearBand.Crop> boxes = segments(gray, 8);
+        if (boxes.isEmpty() || budget.outOfTime()) {
+            return;
+        }
+        budget.count();
+        List<BarcodeHit> lines = LineReader.read(gray, boxes, EnumSet.of(Symbology.EAN_13), false, false);
+        for (BarcodeHit line : lines) {
+            if (hits.leftHalf(first, line) && confirmedEarly(line, gray) && hits.add(line)) {
+                return;
+            }
+        }
     }
 
     private boolean retailFirstApplies() {

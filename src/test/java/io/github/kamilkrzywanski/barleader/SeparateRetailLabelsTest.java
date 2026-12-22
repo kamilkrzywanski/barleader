@@ -40,8 +40,22 @@ class SeparateRetailLabelsTest {
             } finally {
                 g.dispose();
             }
-            List<BarcodeHit> hits = BarcodeReader.sequential().read(page, all);
-            assertEquals(List.of("4000492512476"), hits.stream().map(BarcodeHit::text).toList(), "angle " + angle);
+            for (ReadOptions options : List.of(all, all.findAll(false), all.findAll(false).mode(DecodeMode.AGGRESSIVE))) {
+                List<BarcodeHit> hits = BarcodeReader.sequential().read(page, options);
+                assertEquals(List.of("4000492512476"), hits.stream().map(BarcodeHit::text).toList(), "angle " + angle);
+            }
+        }
+    }
+
+    @Test
+    void singleResultKeepsANumberSystemOneUpcE() {
+        BufferedImage page = BarcodeWriter.encode(BarcodeType.UPC_E, "10004924")
+                .toImage(4, RenderOptions.defaults().humanReadable(false).barHeight(60));
+        for (ReadOptions mode : List.of(ReadOptions.quick(), ReadOptions.fast(), ReadOptions.aggressive())) {
+            ReadOptions options = mode.symbologies(Symbology.EAN_13, Symbology.UPC_E).timeBudgetMillis(Long.MAX_VALUE);
+            List<BarcodeHit> hits = BarcodeReader.parallel().read(page, options);
+            assertEquals(List.of("10004924"), hits.stream().map(BarcodeHit::text).toList());
+            assertEquals(Symbology.UPC_E, hits.get(0).symbology());
         }
     }
 
