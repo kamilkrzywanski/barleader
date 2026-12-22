@@ -187,6 +187,14 @@ class AztecDetectorTest {
         }
     }
 
+    @Test
+    void aRuneWithTwoDamagedWordsStillDecodes() {
+        String[] damaged = flipped(flipped(RUNE_25, 3, 0), 7, 10);
+        for (int turn = 0; turn < 4; turn++) {
+            assertReads(render(turned(damaged, turn)), "025");
+        }
+    }
+
     /**
      * Module grids from zxing-cpp {@code AZEncoderTest}. Compact layer 3 is the Wikipedia
      * sentence. Full layer 6 is the public-domain description. Rune 255 is the second

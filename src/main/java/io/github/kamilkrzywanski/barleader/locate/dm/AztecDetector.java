@@ -668,7 +668,12 @@ public final class AztecDetector {
                 nibbles[i] ^= 0b1010;
             }
             try {
-                ReedSolomon.correct(ReedSolomon.AZTEC_4, nibbles, words - dataWords);
+                int used = ReedSolomon.correct(ReedSolomon.AZTEC_4, nibbles, words - dataWords);
+                // At the two-error limit a damaged compact mode message can pass as a Rune.
+                // Its surrounding payload is visible even when the larger symbol fails to decode.
+                if (used == 4 && surroundedByData(image, warp)) {
+                    return -1;
+                }
             } catch (ReedSolomonException again) {
                 return -1;
             }
@@ -679,6 +684,36 @@ public final class AztecDetector {
             value = (value << 4) + nibbles[i];
         }
         return value;
+    }
+
+    /**
+     * A Rune ends at radius five. A compact Aztec has at least two more rows of modules.
+     * Look for a mix of dark and light modules on three sides so a clipped image or a
+     * neighbour along one edge does not by itself rule out a damaged Rune.
+     */
+    private static boolean surroundedByData(Bits image, Warp warp) {
+        int sides = 0;
+        for (int side = 0; side < 4; side++) {
+            int dark = 0;
+            int light = 0;
+            for (int radius = 6; radius <= 7; radius++) {
+                int offset = side < 2 ? radius : -radius;
+                for (int i = -5; i <= 5; i++) {
+                    P at = side % 2 == 0 ? warp.apply(i, offset) : warp.apply(offset, i);
+                    if (image.isIn(at)) {
+                        if (image.get(at)) {
+                            dark++;
+                        } else {
+                            light++;
+                        }
+                    }
+                }
+            }
+            if (dark >= 5 && light >= 5) {
+                sides++;
+            }
+        }
+        return sides >= 3;
     }
 
     private static int orientation(P a, P b) {
