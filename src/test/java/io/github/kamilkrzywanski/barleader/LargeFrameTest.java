@@ -79,6 +79,20 @@ class LargeFrameTest {
     }
 
     @Test
+    void deferredOriginalUsesTheCroppedGrayRasterAndFullFrameCoordinates() {
+        var page = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_BYTE_GRAY);
+        byte[] raw = ((java.awt.image.DataBufferByte) page.getRaster().getDataBuffer()).getData();
+        Arrays.fill(raw, (byte) 245);
+        draw(raw, 4000, 3000, 3, 200);
+        var options = ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE);
+        var hits = BarcodeReader.sequential().read(page, options);
+        assertEquals(1, hits.size());
+        assertEquals(TEXT, hits.get(0).text());
+        assertTrue(hits.get(0).corners().get(0).x() >= 3999);
+        assertEquals(hits, BarcodeReader.parallel().read(page, options));
+    }
+
+    @Test
     void aSymbolEnlargedFarPastAPixelAModuleReadsOnTheReducedCopy() {
         byte[] luma = new byte[WIDTH * HEIGHT];
         Random random = new Random(11);
