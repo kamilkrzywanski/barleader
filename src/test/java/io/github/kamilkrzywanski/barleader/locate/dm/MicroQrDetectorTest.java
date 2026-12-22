@@ -120,8 +120,15 @@ class MicroQrDetectorTest {
     }
 
     @Test
-    void m1KeepsItsCorrectionForADamagedDataWord() {
-        // M1-Numeric.png. The bottom-right module belongs to the first data word.
+    void m1StillCorrectsTheSeparateFormatInformation() {
+        Bits bits = grid(M1);
+        bits.words[8] ^= 1L << 8;
+        assertEquals("123", MicroQrDecoder.decode(bits));
+    }
+
+    @Test
+    void m1RestoresTheShortWordAndDetectsEverySingleBitError() {
+        // M1-Numeric.png has a nonzero final nibble.
         String[] rows = {
                 "XXXXXXX X X",
                 "X     X XX ",
@@ -140,8 +147,15 @@ class MicroQrDetectorTest {
         assertNotNull(words);
         assertEquals(0xD0, words[2]);
         assertEquals("12345", MicroQrDecoder.decode(bits));
-        rows[10] = "XXXX     X ";
-        assertEquals("12345", MicroQrDecoder.decode(grid(rows)));
+        // The two right columns and the last two rows below the finder contain
+        // all 20 data bits and 16 check bits. Flip each in an otherwise clean grid.
+        for (int y = 1; y <= 10; y++) {
+            for (int x = y < 9 ? 9 : 1; x <= 10; x++) {
+                Bits damaged = grid(rows);
+                damaged.words[y] ^= 1L << x;
+                assertNull(MicroQrDecoder.decode(damaged), "module " + x + "," + y);
+            }
+        }
     }
 
     @Test

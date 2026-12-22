@@ -230,10 +230,15 @@ public final class ReedSolomon {
             codeword[position] = field.sub(codeword[position], magnitudes[i]);
         }
         // A wrong correction can still leave a codeword with syndromes: check again.
-        if (!isZero(syndromes(field, codeword, numEcc))) {
+        if (!valid(field, codeword, numEcc)) {
             return -1;
         }
         return 2 * numErrors + numErasures;
+    }
+
+    /** Whether the received symbols already satisfy every check, without attempting correction. */
+    public static boolean valid(Field field, int[] codeword, int numEcc) {
+        return isZero(syndromes(field, codeword, numEcc));
     }
 
     /** The syndromes, highest power first: the codeword evaluated at a^(numEcc - 1 - i + fcr). */
