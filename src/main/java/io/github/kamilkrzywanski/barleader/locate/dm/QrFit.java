@@ -313,6 +313,10 @@ public final class QrFit {
                 int d = corners.pattern.width;
                 P[] outline = QrDetector.corners(corners.warp(), d);
                 Found hit = GridFit.decode(gray, corners.pattern, corners.warp(), bits -> QrDetector.decode(new Grid(bits, outline)));
+                if (hit == null && corners.agreement >= 0.9) {
+                    hit = GridFit.retry(gray, corners.pattern, corners.warp(),
+                            (bits, weak) -> QrDetector.decode(new Grid(bits, outline), weak));
+                }
                 if (hit != null) {
                     return hit;
                 }

@@ -11,6 +11,7 @@ import io.github.kamilkrzywanski.barleader.locate.dm.DmGeometry.Bits;
 import io.github.kamilkrzywanski.barleader.locate.dm.DmGeometry.P;
 import io.github.kamilkrzywanski.barleader.locate.dm.DmGeometry.Warp;
 
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
@@ -135,6 +136,24 @@ final class GridFit {
             }
         }
         return read.apply(bits);
+    }
+
+    /** One last sample after the ordinary fits missed. A module within 0.15 local
+     * standard deviations of the threshold marks its entire word as uncertain. */
+    static <T> T retry(GrayU8 gray, GridPattern pattern, Warp warp,
+                       BiFunction<Bits, Bits, T> read) {
+        double[][] dark = new GridUnblur.Darkness(sample(gray, pattern, warp::apply), 4).dark;
+        Bits weak = new Bits(pattern.width, pattern.height);
+        int count = 0;
+        for (int y = 0; y < weak.height; y++) {
+            for (int x = 0; x < weak.width; x++) {
+                if (Math.abs(dark[y + QUIET][x + QUIET]) < 0.15) {
+                    weak.set(x, y);
+                    count++;
+                }
+            }
+        }
+        return count < 3 ? null : symbol(dark, bits -> read.apply(bits, weak));
     }
 
     private interface Place {

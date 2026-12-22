@@ -1113,7 +1113,11 @@ public final class QrDetector {
     }
 
     static Found decode(Grid grid) {
-        Decoded decoded = QrDecoder.decodeContent(grid.bits);
+        return decode(grid, null);
+    }
+
+    static Found decode(Grid grid, Bits weak) {
+        Decoded decoded = QrDecoder.decodeContent(grid.bits, weak);
         if (decoded == null || decoded.text().isBlank()) {
             return null;
         }

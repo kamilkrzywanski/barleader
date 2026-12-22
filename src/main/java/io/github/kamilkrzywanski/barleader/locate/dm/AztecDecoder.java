@@ -11,7 +11,6 @@ import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.decode.Decoded;
 import io.github.kamilkrzywanski.barleader.decode.TextDecoder;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
-import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
 import io.github.kamilkrzywanski.barleader.locate.dm.DmGeometry.Bits;
 
 import java.util.ArrayList;
@@ -71,12 +70,17 @@ final class AztecDecoder {
 
     /** {@link #decode} with the content bytes. */
     static Decoded decodeContent(Bits matrix, boolean compact, int layers, int dataBlocks) {
+        return decodeContent(matrix, compact, layers, dataBlocks, null);
+    }
+
+    static Decoded decodeContent(Bits matrix, boolean compact, int layers, int dataBlocks, Bits weak) {
         if (matrix == null || layers < 1 || dataBlocks < 1) {
             return null;
         }
         try {
             boolean[] raw = extractBits(matrix, compact, layers);
-            boolean[] corrected = correctBits(raw, layers, dataBlocks);
+            boolean[] uncertain = weak == null ? null : extractBits(weak, compact, layers);
+            boolean[] corrected = correctBits(raw, layers, dataBlocks, uncertain);
             if (corrected == null) {
                 return null;
             }
@@ -154,7 +158,7 @@ final class AztecDecoder {
         return layers <= 2 ? 6 : layers <= 8 ? 8 : layers <= 22 ? 10 : 12;
     }
 
-    private static boolean[] correctBits(boolean[] raw, int layers, int dataBlocks) {
+    private static boolean[] correctBits(boolean[] raw, int layers, int dataBlocks, boolean[] uncertain) {
         int wordSize = wordSize(layers);
         ReedSolomon.Field field = switch (wordSize) {
             case 6 -> ReedSolomon.AZTEC_6;
@@ -170,11 +174,12 @@ final class AztecDecoder {
         int offset = raw.length % wordSize;
         for (int i = 0; i < words; i++) {
             data[i] = read(raw, offset, wordSize);
+            if (uncertain != null && read(uncertain, offset, wordSize) != 0) {
+                data[i] |= WeakWords.MARK;
+            }
             offset += wordSize;
         }
-        try {
-            ReedSolomon.correct(field, data, words - dataBlocks);
-        } catch (ReedSolomonException failed) {
+        if (!WeakWords.correct(field, data, words - dataBlocks)) {
             return null;
         }
         int mask = (1 << wordSize) - 1;

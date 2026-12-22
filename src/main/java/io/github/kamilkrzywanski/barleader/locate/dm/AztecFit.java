@@ -121,6 +121,18 @@ public final class AztecFit {
         GridPattern pattern = AztecPattern.of(symbol.compact(), symbol.dimension());
         Warp warp = grown(gray, pattern, eye, symbol, module);
         Decoded decoded = GridFit.decode(gray, pattern, warp, symbol::decode);
+        if (decoded == null) {
+            Symbol expected = symbol;
+            decoded = GridFit.retry(gray, pattern, warp, (bits, weak) -> {
+                Symbol fitted = AztecDetector.symbol(bits);
+                if (fitted == null || fitted.turns() != 0 || fitted.mirror() || fitted.compact() != expected.compact()
+                        || fitted.layers() != expected.layers() || fitted.dataBlocks() != expected.dataBlocks()
+                        || fitted.readerInitialisation() != expected.readerInitialisation()) {
+                    return null;
+                }
+                return AztecDecoder.decodeContent(bits, fitted.compact(), fitted.layers(), fitted.dataBlocks(), weak);
+            });
+        }
         if (decoded == null || decoded.text().isBlank()) {
             return;
         }

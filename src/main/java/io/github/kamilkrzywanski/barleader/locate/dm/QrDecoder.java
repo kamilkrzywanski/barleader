@@ -12,7 +12,6 @@ import io.github.kamilkrzywanski.barleader.SymbolDetails;
 import io.github.kamilkrzywanski.barleader.decode.Decoded;
 import io.github.kamilkrzywanski.barleader.decode.TextDecoder;
 import io.github.kamilkrzywanski.barleader.ecc.ReedSolomon;
-import io.github.kamilkrzywanski.barleader.ecc.ReedSolomonException;
 import io.github.kamilkrzywanski.barleader.locate.dm.DmGeometry.Bits;
 
 import java.io.ByteArrayOutputStream;
@@ -165,6 +164,10 @@ final class QrDecoder {
 
     /** {@link #decode(Bits)} with the content bytes. */
     static Decoded decodeContent(Bits bits) {
+        return decodeContent(bits, null);
+    }
+
+    static Decoded decodeContent(Bits bits, Bits weak) {
         if (!model2(bits)) {
             return null;
         }
@@ -173,7 +176,7 @@ final class QrDecoder {
         if (!format.valid()) {
             return null;
         }
-        int[] raw = readCodewords(bits, version, format);
+        int[] raw = readCodewords(bits, version, format, weak);
         if (raw == null) {
             return null;
         }
@@ -317,7 +320,7 @@ final class QrDecoder {
         return (value << 1) | (bit ? 1 : 0);
     }
 
-    private static int[] readCodewords(Bits bits, int version, Format format) {
+    private static int[] readCodewords(Bits bits, int version, Format format, Bits weak) {
         int[] level = LEVELS[version][format.ecLevel];
         int expected = blockBytes(level);
         Bits function = functionPattern(version);
@@ -325,6 +328,7 @@ final class QrDecoder {
         int[] result = new int[expected];
         int count = 0;
         int current = 0;
+        boolean uncertain = false;
         int bitsRead = 0;
         boolean readingUp = true;
         for (int x = dimension - 1; x > 0; x -= 2) {
@@ -337,12 +341,14 @@ final class QrDecoder {
                     int xx = x - col;
                     if (!function.get(xx, y)) {
                         boolean module = format.mirrored ? bits.get(y, xx) : bits.get(xx, y);
+                        uncertain |= weak != null && (format.mirrored ? weak.get(y, xx) : weak.get(xx, y));
                         current = appendBit(current, dataMask(format.dataMask, xx, y) != module);
                         if (++bitsRead % 8 == 0) {
                             if (count >= expected) {
                                 return null;
                             }
-                            result[count++] = current;
+                            result[count++] = uncertain ? current | WeakWords.MARK : current;
+                            uncertain = false;
                             current = 0;
                         }
                     }
@@ -465,9 +471,7 @@ final class QrDecoder {
         byte[] data = new byte[dataBytes(level)];
         int written = 0;
         for (int block = 0; block < blocks; block++) {
-            try {
-                ReedSolomon.correct(ReedSolomon.QR_CODE, words[block], words[block].length - numData[block]);
-            } catch (ReedSolomonException failed) {
+            if (!WeakWords.correct(ReedSolomon.QR_CODE, words[block], ec)) {
                 return null;
             }
             for (int i = 0; i < numData[block]; i++) {
