@@ -80,15 +80,12 @@ final class UpcEanDecoder {
      * The digits are appended with no separator. UPC-E comes back expanded to 13 digits.
      */
     static String decode(boolean[] black, boolean addOn, boolean require) {
-        if (black == null || black.length == 0) {
+        Span span = decodeSpan(black, addOn, require);
+        if (span == null) {
             return null;
         }
-        Raw raw = read(OneDRow.runs(black), true);
-        if (raw == null) {
-            return null;
-        }
-        String text = raw.kind == Kind.UPC_E ? "0" + expandUpce(raw.digits) : raw.digits;
-        return withAddOn(raw.begin, raw.end, text, addOn, require);
+        String text = span.kind == Kind.UPC_E ? "0" + expandUpce(span.text) : span.text;
+        return text + span.addOn;
     }
 
     /** Same symbol as {@link #decode(boolean[])}, with guard columns and the unexpanded UPC-E text. */
@@ -117,26 +114,6 @@ final class UpcEanDecoder {
      * first guard of the row, as a thresholded image is read.
      */
     static Span decodeSpan(int[] runs, boolean addOn, boolean require, boolean everyGuard) {
-        Raw raw = read(runs, everyGuard);
-        if (raw == null) {
-            return null;
-        }
-        int left = raw.begin.pixelsInFront();
-        int right = raw.end.pixelsInFront() + raw.end.sum(0) - 1;
-        if (right < left) {
-            return null;
-        }
-        String extra = addOn ? readAddOn(raw.begin, raw.end) : null;
-        if (require && extra == null) {
-            return null;
-        }
-        return new Span(raw.kind, raw.digits, left, right, extra == null ? "" : extra, raw.later);
-    }
-
-    private record Raw(Kind kind, String digits, View begin, View end, boolean later) {
-    }
-
-    private static Raw read(int[] runs, boolean everyGuard) {
         View next = OneDRow.View.of(runs);
         boolean later = false;
         // ODReader's DoDecode with tryHarder: a failed try goes on from the bar after its guard, so
@@ -146,9 +123,19 @@ final class UpcEanDecoder {
             if (guard == null) {
                 return null;
             }
-            Raw raw = readAt(guard, later);
-            if (raw != null || !everyGuard) {
-                return raw;
+            Raw raw = readAt(guard);
+            if (raw != null) {
+                int left = raw.begin.pixelsInFront();
+                int right = raw.end.pixelsInFront() + raw.end.sum(0) - 1;
+                String extra = addOn ? readAddOn(raw.begin, raw.end) : null;
+                if (right >= left && (!require || extra != null)) {
+                    return new Span(raw.kind, raw.digits, left, right, extra == null ? "" : extra, later);
+                }
+                // A valid main symbol without a required supplement must not hide
+                // a second label with its own supplement farther along this row.
+            }
+            if (!everyGuard) {
+                return null;
             }
             later = true;
             next = guard;
@@ -158,32 +145,23 @@ final class UpcEanDecoder {
         return null;
     }
 
-    private static Raw readAt(View guard, boolean later) {
+    private record Raw(Kind kind, String digits, View begin, View end) {
+    }
+
+    private static Raw readAt(View guard) {
         String text = ean13(guard);
         if (text != null) {
-            return gtin(text) ? new Raw(Kind.EAN_13, text, guard, guard.sub(56, START_END.length), later) : null;
+            return gtin(text) ? new Raw(Kind.EAN_13, text, guard, guard.sub(56, START_END.length)) : null;
         }
         text = ean8(guard);
         if (text != null) {
-            return gtin(text) ? new Raw(Kind.EAN_8, text, guard, guard.sub(40, START_END.length), later) : null;
+            return gtin(text) ? new Raw(Kind.EAN_8, text, guard, guard.sub(40, START_END.length)) : null;
         }
         text = upce(guard);
         if (text == null || !gtin("0" + expandUpce(text))) {
             return null;
         }
-        return new Raw(Kind.UPC_E, text, guard, guard.sub(27, UPCE_END.length), later);
-    }
-
-    /** Append a checksummed add-on. {@code begin} is the left guard and {@code end} is the right guard. */
-    private static String withAddOn(View begin, View end, String text, boolean addOn, boolean require) {
-        if (!addOn) {
-            return text;
-        }
-        String extra = readAddOn(begin, end);
-        if (extra == null) {
-            return require ? null : text;
-        }
-        return text + extra;
+        return new Raw(Kind.UPC_E, text, guard, guard.sub(27, UPCE_END.length));
     }
 
     /**
