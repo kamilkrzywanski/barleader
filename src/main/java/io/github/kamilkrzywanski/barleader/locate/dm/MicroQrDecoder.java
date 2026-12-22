@@ -184,8 +184,9 @@ final class MicroQrDecoder {
 
     /**
      * Data codewords, then error-correction codewords.
-     * M1 and M3 insert one 4-bit codeword in the low nibble. The bit source reads
-     * that byte from the high bit, so four zero bits precede those four data bits.
+     * In M1 and M3 only the high four bits of the last data word are printed.
+     * Restore the four trailing zeros before error correction. Otherwise even a clean
+     * M1 with a nonzero final nibble would need its only correction.
      */
     static int[] readCodewords(Bits matrix, int version, Format format, int total) {
         int dimension = matrix.height;
@@ -213,7 +214,7 @@ final class MicroQrDecoder {
                         if (count >= total) {
                             return null;
                         }
-                        result[count++] = current;
+                        result[count++] = bitsRead == 4 ? current << 4 : current;
                         current = 0;
                         bitsRead = 0;
                     }

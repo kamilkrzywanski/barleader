@@ -120,6 +120,59 @@ class MicroQrDetectorTest {
     }
 
     @Test
+    void m1KeepsItsCorrectionForADamagedDataWord() {
+        // M1-Numeric.png. The bottom-right module belongs to the first data word.
+        String[] rows = {
+                "XXXXXXX X X",
+                "X     X XX ",
+                "X XXX X X  ",
+                "X XXX X    ",
+                "X XXX X XXX",
+                "X     X  XX",
+                "XXXXXXX X  ",
+                "         XX",
+                "XX  XXX  XX",
+                " X X   XX  ",
+                "XXXX     XX"
+        };
+        Bits bits = grid(rows);
+        int[] words = MicroQrDecoder.readCodewords(bits, 1, MicroQrDecoder.readFormat(bits), 5);
+        assertNotNull(words);
+        assertEquals(0xD0, words[2]);
+        assertEquals("12345", MicroQrDecoder.decode(bits));
+        rows[10] = "XXXX     X ";
+        assertEquals("12345", MicroQrDecoder.decode(grid(rows)));
+    }
+
+    @Test
+    void m3RestoresTheShortWordBeforeCorrectingThreeOtherWords() {
+        // Segno 1.6.6, M3-L numeric, mask 0, no error-level boost.
+        String[] rows = {
+                "XXXXXXX X X X X",
+                "X     X     X X",
+                "X XXX X   X X X",
+                "X XXX X  X  X X",
+                "X XXX X X      ",
+                "X     X X X    ",
+                "XXXXXXX XX XX X",
+                "        XX XX  ",
+                "XXXX XX  X  XXX",
+                "     XXX X  XXX",
+                "X    XX XX   X ",
+                " X XX XXXXX XXX",
+                "XX  X   X  X   ",
+                " X XXX XX X   X",
+                "X  X X  XXX  XX",
+        };
+        assertMicroCodeword(rows, 10, 0x40);
+        // The last two columns carry the first three full words from bottom to top.
+        for (int y : new int[]{14, 10, 6}) {
+            rows[y] = rows[y].substring(0, 14) + (rows[y].charAt(14) == 'X' ? " " : "X");
+        }
+        assertEquals("86462731010983838082184", MicroQrDecoder.decode(grid(rows)));
+    }
+
+    @Test
     void decodesOfficialM3Low() {
         assertEquals("Wikipedia", MicroQrDecoder.decode(grid(M3L)));
     }
