@@ -195,6 +195,20 @@ class AztecDetectorTest {
         }
     }
 
+    @Test
+    void aBlackFrameOutsideAWhiteMarginDoesNotHideADamagedRune() {
+        String[] damaged = flipped(flipped(RUNE_25, 3, 0), 7, 10);
+        String[] framed = new String[15];
+        framed[0] = framed[14] = "X ".repeat(15);
+        framed[1] = framed[13] = "X " + "  ".repeat(13) + "X ";
+        for (int y = 0; y < damaged.length; y++) {
+            framed[y + 2] = "X   " + damaged[y] + "  X ";
+        }
+        for (int turn = 0; turn < 4; turn++) {
+            assertReads(render(turned(framed, turn)), "025");
+        }
+    }
+
     /**
      * Module grids from zxing-cpp {@code AZEncoderTest}. Compact layer 3 is the Wikipedia
      * sentence. Full layer 6 is the public-domain description. Rune 255 is the second

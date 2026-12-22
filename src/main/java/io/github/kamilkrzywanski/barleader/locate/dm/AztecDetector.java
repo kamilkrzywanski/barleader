@@ -688,32 +688,38 @@ public final class AztecDetector {
 
     /**
      * A Rune ends at radius five. A compact Aztec has at least two more rows of modules.
-     * Look for a mix of dark and light modules on three sides so a clipped image or a
-     * neighbour along one edge does not by itself rule out a damaged Rune.
+     * Require a mix of dark and light modules in each row separately. A white margin
+     * followed by a solid black frame has both colours only when pooled. Requiring
+     * three sides also keeps a neighbour along one edge from ruling out a Rune.
      */
     private static boolean surroundedByData(Bits image, Warp warp) {
         int sides = 0;
         for (int side = 0; side < 4; side++) {
-            int dark = 0;
-            int light = 0;
-            for (int radius = 6; radius <= 7; radius++) {
-                int offset = side < 2 ? radius : -radius;
-                for (int i = -5; i <= 5; i++) {
-                    P at = side % 2 == 0 ? warp.apply(i, offset) : warp.apply(offset, i);
-                    if (image.isIn(at)) {
-                        if (image.get(at)) {
-                            dark++;
-                        } else {
-                            light++;
-                        }
-                    }
-                }
-            }
-            if (dark >= 5 && light >= 5) {
+            if (mixedRow(image, warp, side, 6) && mixedRow(image, warp, side, 7)) {
                 sides++;
             }
         }
         return sides >= 3;
+    }
+
+    private static boolean mixedRow(Bits image, Warp warp, int side, int radius) {
+        int offset = side < 2 ? radius : -radius;
+        int dark = 0;
+        int light = 0;
+        for (int i = -5; i <= 5; i++) {
+            P at = side % 2 == 0 ? warp.apply(i, offset) : warp.apply(offset, i);
+            if (image.isIn(at)) {
+                if (image.get(at)) {
+                    dark++;
+                } else {
+                    light++;
+                }
+                if (dark >= 2 && light >= 2) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static int orientation(P a, P b) {
