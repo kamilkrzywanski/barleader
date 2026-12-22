@@ -148,11 +148,9 @@ public final class HitCollector {
      * threshold or the frame turned by 180 degrees, read a second text from the bars of a symbol
      * already read on 49 snapshot images, 38 of which the frame decides: an EAN-13 with the right half of the first and another
      * left half, or a UPC-E with other digits. Each text is drawn in its own layout along the scan
-     * line of each hit ({@link SourceCheck#fit(GrayU8, double[], String)}): negative when the frame follows the text of
-     * {@code existing} more closely on both lines by {@link #CLEARER}, positive when it follows
-     * that of {@code hit}. Zero when the lines are not of one symbol ({@link #sameBars}), the texts
-     * are one, or the frame does not say which; then both stay as before, as two symbols printed
-     * one under the other, on a Japanese book, are two texts.
+     * line of each hit ({@link SourceCheck#fit(GrayU8, double[], String)}). Negative keeps
+     * {@code existing}, positive keeps {@code hit}. A tie or a disagreement keeps both,
+     * as two symbols printed one under the other on a Japanese book are two texts.
      */
     private int clearer(BarcodeHit existing, BarcodeHit hit) {
         if (image == null || existing.corners().size() != 2 || hit.corners().size() != 2 || !retail(existing) || !retail(hit)
@@ -161,7 +159,57 @@ public final class HitCollector {
         }
         double onFirst = fit(hit, existing) - fit(existing, existing);
         double onSecond = fit(hit, hit) - fit(existing, hit);
-        return onFirst > CLEARER && onSecond > CLEARER ? 1 : onFirst < -CLEARER && onSecond < -CLEARER ? -1 : 0;
+        if (onFirst * onSecond <= 0) {
+            return 0;
+        }
+        int winner = onFirst > 0 ? 1 : -1;
+        if (Math.abs(onFirst) > CLEARER && Math.abs(onSecond) > CLEARER) {
+            return winner;
+        }
+        if (existing.symbology() != Symbology.EAN_13 || hit.symbology() != Symbology.EAN_13) {
+            return 0;
+        }
+        return confirmedBetween(existing, hit, winner, onFirst + onSecond) ? winner : 0;
+    }
+
+    /**
+     * On three blurred EAN-13 photos the correct text won on both lines, but by less
+     * than 0.05 on at least one. Require all five positions to agree and their summed
+     * advantage to exceed that margin. Avoid counting nearly coincident rows five times.
+     */
+    private boolean confirmedBetween(BarcodeHit existing, BarcodeHit hit, int winner, double margin) {
+        ImagePoint a = existing.corners().get(0);
+        ImagePoint b = existing.corners().get(1);
+        ImagePoint c = hit.corners().get(0);
+        ImagePoint d = hit.corners().get(1);
+        if ((b.x() - a.x()) * (d.x() - c.x()) + (b.y() - a.y()) * (d.y() - c.y()) < 0) {
+            ImagePoint tmp = c;
+            c = d;
+            d = tmp;
+        }
+        // Project the gap between the midpoints onto each normal. Four intervals
+        // need at least four pixels of separation in either scan direction.
+        if (normalGap(a, b, c, d) < 4 || normalGap(c, d, a, b) < 4) {
+            return false;
+        }
+        for (int i = 1; i < 4; i++) {
+            ImagePoint start = between(a, c, i / 4.0);
+            ImagePoint end = between(b, d, i / 4.0);
+            double diff = fit(hit, start, end) - fit(existing, start, end);
+            if (diff * winner <= 0) {
+                return false;
+            }
+            margin += diff;
+        }
+        return Math.abs(margin) > CLEARER;
+    }
+
+    private static double normalGap(ImagePoint a, ImagePoint b, ImagePoint c, ImagePoint d) {
+        return Math.abs(side(a, b, c) + side(a, b, d)) / (2 * Math.hypot(b.x() - a.x(), b.y() - a.y()));
+    }
+
+    private static ImagePoint between(ImagePoint a, ImagePoint b, double t) {
+        return new ImagePoint(a.x() + t * (b.x() - a.x()), a.y() + t * (b.y() - a.y()));
     }
 
     private static boolean retail(BarcodeHit hit) {
@@ -176,8 +224,10 @@ public final class HitCollector {
 
     /** How closely the frame follows the text of {@code hit} along the scan line of {@code line}. */
     private double fit(BarcodeHit hit, BarcodeHit line) {
-        ImagePoint a = line.corners().get(0);
-        ImagePoint b = line.corners().get(1);
+        return fit(hit, line.corners().get(0), line.corners().get(1));
+    }
+
+    private double fit(BarcodeHit hit, ImagePoint a, ImagePoint b) {
         double length = Math.hypot(b.x() - a.x(), b.y() - a.y());
         if (length < 8) {
             return -1;

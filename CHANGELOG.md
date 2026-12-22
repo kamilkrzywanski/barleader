@@ -18,6 +18,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - Once a read has what it needs, its time is up or its thread is interrupted, pieces of it that still wait for their turn on an executor no longer start. A read that is interrupted or fails first waits for the threads that still write to its buffers, so it can return a little later (#87).
 - On photos of at least 6 megapixels, aggressive mode can read a single symbol from a reduced copy before trying the full frame. This can change the first symbol, attempt and corners returned. Reads with `findAll` or fewer than 100 attempts in aggressive mode still start at full resolution (#91).
 - A single read can now recover the full EAN-13 when a slanted row through its left half looks like a UPC-E. Checking an ambiguous UPC-E may take one extra attempt.
+- With `findAll`, when the same bars yield two different EAN-13 numbers, the reader can now use three more lines between the original scans to resolve the conflict.
 - The Aztec reader checks for surrounding data before accepting a heavily corrected Rune. This avoids returning a short number from the centre of a damaged compact Aztec Code.
 
 ### Writing barcodes
