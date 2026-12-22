@@ -39,6 +39,24 @@ aggressive findAll, with parallelism across frames only. For a held-out
 comparison reserve a separate seed interval before tuning. For adjacent
 matrix and linear labels also run the BesideFrame cases in Snapshot.
 
+## Checking whether a single-label read is reliable
+
+After test compilation, run the same first seed, count and mask through
+`io.github.kamilkrzywanski.barleader.eval.ReadEvidence` instead of LabelReplay.
+For example, try `900510 1 7`. The output is TSV with seed, mask and outcome
+(empty, right, other). A row per hit then includes format, attempt, the
+reader's confidence, source fit, agreement after a half turn, and agreement
+after a horizontal half-pixel shift. The shift averages adjacent pixels,
+so it can also blur the label. Agreement checks format and text with UPC-A
+normalized to EAN-13. The fit measures variance explained by a retail
+template on three lines. NaN means unavailable, -1 means no contrast.
+Only the outcome column uses the expected label.
+
+The two extra reads are expensive and correlated with the first. Even a
+stable hit can be wrong. Treat these as measurements for offline comparisons
+on single-label frames. None is a calibrated probability. Reserve a fresh
+seed interval to check any proposed cutoff, including losses on correct reads.
+
 ## Per image
 
 After ten warm-up reads, each TSV row records the pass, image, elapsed nanoseconds, CPU nanoseconds and bytes allocated on the calling thread, hit count and attempt names in result order. The reader runs sequentially with the normal attempt limit and no time limit. The counters cover `BarcodeReader.read(BufferedImage, ReadOptions)`, including conversion to gray. Loading the file and printing results happen outside the counters. The summary on stderr gives elapsed time percentiles and mean CPU time and allocation. A miss means an empty result. Evaluate correctness separately with [Snapshot](../README.md#measuring).
