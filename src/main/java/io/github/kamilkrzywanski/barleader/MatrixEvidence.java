@@ -19,22 +19,25 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /** Finder signs for gating variants and deciding whether a frame has been covered. */
-final class MatrixEvidence {
-    /** Whether {@link #collect} ran, and what it found. */
-    boolean collected;
-    boolean qrEvidence;
-    boolean aztecEvidence;
-    /** The PDF417 start and stop patterns of the frame, as x and y. */
-    List<int[]> pdf417Guards = List.of();
-    /** The hybrid matrix of the frame the patterns were looked for on. */
-    BlackMatrix frameBlack;
-    /**
-     * The QR finder rings and the Aztec bullseyes {@link #collect} saw that look like one
-     * ({@link #squaresOrPairs}, {@link #squares}), as x, y and size in the frame's pixels. What gates the
-     * variants, {@link #qrEvidence} and {@link #aztecEvidence}, counts all it saw.
-     */
-    List<double[]> qrRings = List.of();
-    List<double[]> aztecRings = List.of();
+record MatrixEvidence(boolean collected, boolean qrEvidence, boolean aztecEvidence,
+                      List<Ring> qrRings, List<Ring> aztecRings, List<Guard> pdf417Guards) {
+    static final MatrixEvidence UNCOLLECTED = new MatrixEvidence(false, false, false, List.of(), List.of(), List.of());
+
+    MatrixEvidence {
+        qrRings = List.copyOf(qrRings);
+        aztecRings = List.copyOf(aztecRings);
+        pdf417Guards = List.copyOf(pdf417Guards);
+    }
+
+    /** Only rings that pass the coverage filter. Variant gating counts every finder. */
+    record Ring(double x, double y, double size) {
+        Ring(double[] sign) {
+            this(sign[0], sign[1], sign[2]);
+        }
+    }
+
+    /** A PDF417 start or stop pattern in frame coordinates. */
+    record Guard(int x, int y) {}
 
     /**
      * Whether the frame shows what the QR and Micro QR detectors, or the Aztec detector, start
@@ -44,24 +47,26 @@ final class MatrixEvidence {
      * a variant read shows a centre; of 300 KAIST photos without a barcode 21 show a ring and 52 a
      * centre. A variant reads those symbologies only when the frame shows them.
      */
-    void collect(GrayU8 gray, ReadOptions options, Set<Symbology> symbologies, Fanout fanout,
-                 Supplier<TraceMatrix> trace, Supplier<Transformed> halfFrame) {
+    static MatrixEvidence collect(GrayU8 gray, ReadOptions options, Set<Symbology> symbologies, Fanout fanout,
+                                  Supplier<TraceMatrix> trace, Supplier<Transformed> halfFrame,
+                                  Once<BlackMatrix> whole) {
         boolean qr = symbologies.contains(Symbology.QR_CODE) || symbologies.contains(Symbology.MICRO_QR)
                 || symbologies.contains(Symbology.RMQR);
         boolean aztec = symbologies.contains(Symbology.AZTEC);
         boolean pdf417 = symbologies.contains(Symbology.PDF_417);
-        collected = true;
-        if (!qr && !aztec && !pdf417) {
-            return;
+        // Each job fills its own fields. Publish the result only after runAll joins all three.
+        class Findings {
+            boolean qrEvidence;
+            boolean aztecEvidence;
+            List<Ring> qrRings = List.of();
+            List<Ring> aztecRings = List.of();
+            List<Guard> guards = List.of();
         }
+        Findings found = new Findings();
         // Cheapest first: the traces read their matrix anyway, a quarter frame is small, and the
         // hybrid matrix of the frame and of the halved frame are built only when still needed.
         // The signs of QR, Aztec and PDF417 are found side by side; each is built once.
         Once<TraceMatrix> frameTrace = new Once<>(trace);
-        Once<BlackMatrix> whole = new Once<>(() -> {
-            BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(gray));
-            return (fanout.parallel() ? bitmap.sideBySide(fanout::runAll) : bitmap).getBlackMatrix();
-        });
         List<Runnable> signs = new ArrayList<>(3);
         if (qr) {
             signs.add(() -> {
@@ -77,39 +82,45 @@ final class MatrixEvidence {
                     Transformed half = halfFrame.get();
                     at = scaled(TraceMatrix.qrFinders(BinaryBitmap.hybrid(new GrayLuminanceSource(half.image())).getBlackMatrix()), 2);
                 }
-                qrRings = squaresOrPairs(at);
-                qrEvidence = !at.isEmpty();
+                found.qrRings = squaresOrPairs(at);
+                found.qrEvidence = !at.isEmpty();
             });
         }
         if (aztec) {
             signs.add(() -> {
                 List<double[]> at = frameTrace.get().aztecCentres();
-                List<double[]> square = squares(at);
+                List<Ring> square = squares(at);
                 // Fast mode that stops at its first hit asks only whether there is a centre at all.
                 if (square.isEmpty() && (at.isEmpty() || options.findAll() || options.mode() == DecodeMode.AGGRESSIVE)) {
                     List<double[]> hybrid = TraceMatrix.aztecCentres(whole.get());
                     at = at.isEmpty() ? hybrid : at;
                     square = squares(hybrid);
                 }
-                aztecRings = square;
-                aztecEvidence = !at.isEmpty();
+                found.aztecRings = square;
+                found.aztecEvidence = !at.isEmpty();
             });
         }
         if (pdf417) {
             signs.add(() -> {
-                frameBlack = whole.get();
-                pdf417Guards = BitmapDecoder.pdf417Guards(frameBlack);
+                List<int[]> points = BitmapDecoder.pdf417Guards(whole.get());
+                List<Guard> guards = new ArrayList<>(points.size());
+                for (int[] point : points) {
+                    guards.add(new Guard(point[0], point[1]));
+                }
+                found.guards = guards;
             });
         }
         fanout.runAll(signs);
+        return new MatrixEvidence(true, found.qrEvidence, found.aztecEvidence,
+                found.qrRings, found.aztecRings, found.guards);
     }
 
     /** The rings or bullseyes of {@code signs} a square fits. */
-    private static List<double[]> squares(List<double[]> signs) {
-        List<double[]> out = new ArrayList<>();
+    private static List<Ring> squares(List<double[]> signs) {
+        List<Ring> out = new ArrayList<>();
         for (double[] sign : signs) {
             if (sign[3] == 1) {
-                out.add(sign);
+                out.add(new Ring(sign));
             }
         }
         return out;
@@ -121,8 +132,8 @@ final class MatrixEvidence {
      * round the rings of a whole symbol. Of 1,282 images of our sets with a ring under no read 448 keep one,
      * and 27 of 2,592 QR codes read have none left.
      */
-    private static List<double[]> squaresOrPairs(List<double[]> rings) {
-        List<double[]> out = new ArrayList<>();
+    private static List<Ring> squaresOrPairs(List<double[]> rings) {
+        List<Ring> out = new ArrayList<>();
         for (double[] ring : rings) {
             boolean kept = ring[3] == 1;
             for (int i = 0; i < rings.size() && !kept; i++) {
@@ -131,7 +142,7 @@ final class MatrixEvidence {
                 kept = other[2] > 0.6 * ring[2] && other[2] < 1.6 * ring[2] && apart > 1.2 && apart < 25;
             }
             if (kept) {
-                out.add(ring);
+                out.add(new Ring(ring));
             }
         }
         return out;
