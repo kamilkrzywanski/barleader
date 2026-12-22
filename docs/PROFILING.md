@@ -25,3 +25,13 @@ mvn -q -Ppeak-heap test-compile exec:java -Dexec.args="--least FAST_ALL_SEQUENTI
 Give `--jfr` a new file name. The profiler keeps the recording and prints a table on stderr. Each stack containing the reader call counts once, under the innermost recognised stage or `other`. The CPU column is a share of execution samples taken every 5 ms. The allocation column is a share of the weights of sampled allocations. These estimates can vary on short runs, and truncated stacks may omit the reader. A missing stage may simply have received no samples. Inspect the recording in JDK Mission Control for individual methods. Keep the stage names in `ProfileReads.stage` in sync when renaming reader methods.
 
 The profiler is a standalone script. The library collects no samples or counters.
+
+## Replaying defocused retail photos
+
+Run this subset before and after a change to the aggressive EAN search. The two ZXing folders hold 37 small photos, many of the same products. Compare the full digits with the labels. Multiple rows can agree on the same wrong number even when the checksum passes.
+
+```sh
+mvn -q -Psnapshot test-compile exec:java -Dexec.args="target/defocus.tsv --external ~/.cache/barleader/datasets --folder external/zxing-blackbox/ean13-5 --folder external/zxing-blackbox/upca-6"
+```
+
+Each `--folder` uses the path printed in a snapshot, including its set name. The selection includes descendants, keeps snapshot order and fails if any requested folder has no images. Omit the option for the complete comparison.

@@ -6,9 +6,24 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SnapshotReportTest {
+    @Test
+    void selectsWholeFoldersOnceInSnapshotOrder() {
+        var first = new Snapshot.Source(Path.of("a"), "external/zxing-blackbox/ean13-5/01.png");
+        var second = new Snapshot.Source(Path.of("b"), "external/zxing-blackbox/upca-6/01.png");
+        var extra = new Snapshot.Source(Path.of("c"), "external/zxing-blackbox/upca-60/01.png");
+        var all = List.of(first, second, extra);
+        String root = "external/zxing-blackbox/";
+        assertEquals(all, Snapshot.select(all, List.of()));
+        assertEquals(List.of(first, second), Snapshot.select(all,
+                List.of(root + "upca-6", root + "ean13-5/", root + "upca-6")));
+        assertThrows(IllegalArgumentException.class, () -> Snapshot.select(all, List.of(root, "missing")));
+    }
+
     @Test
     void comparesMatchesOnTheSameImageAndSkipsUnpairedReads() {
         var hit = new Labels.Read("EAN_13", "4000492512476", "scan-line", 0, 1, List.of());

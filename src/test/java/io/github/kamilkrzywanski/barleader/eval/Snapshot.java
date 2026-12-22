@@ -94,6 +94,7 @@ public final class Snapshot {
     public static void main(String[] args) throws Exception {
         Path out = null;
         Path external = null;
+        List<String> folders = new ArrayList<>();
         boolean rescore = false;
         int threads = Runtime.getRuntime().availableProcessors();
         for (int i = 0; i < args.length; i++) {
@@ -102,6 +103,11 @@ public final class Snapshot {
             } else if (args[i].equals("--external") && i + 1 < args.length) {
                 // quoted, or the backslashes of a Windows home are read as escapes and dropped
                 external = Path.of(args[++i].replaceFirst("^~", Matcher.quoteReplacement(System.getProperty("user.home"))));
+            } else if (args[i].equals("--folder")) {
+                if (++i >= args.length || args[i].isBlank()) {
+                    throw new IllegalArgumentException("--folder needs a snapshot folder name");
+                }
+                folders.add(args[i]);
             } else if (args[i].equals("--threads") && i + 1 < args.length) {
                 threads = Integer.parseInt(args[++i]);
             } else if (out == null) {
@@ -111,7 +117,7 @@ public final class Snapshot {
             }
         }
         if (out == null) {
-            System.err.println("Usage: Snapshot [--rescore] <out.tsv> [--external <datasets dir>] [--threads n]");
+            System.err.println("Usage: Snapshot [--rescore] <out.tsv> [--external <datasets dir>] [--threads n] [--folder path]...");
             System.exit(2);
         }
         if (external != null && !Files.isDirectory(external)) {
@@ -120,13 +126,16 @@ public final class Snapshot {
             System.exit(2);
         }
         if (rescore) {
+            if (!folders.isEmpty()) {
+                throw new IllegalArgumentException("--folder selects images for a new snapshot only");
+            }
             List<Outcome> outcomes = parse(out, external);
             String report = SnapshotReport.render(outcomes);
             Files.writeString(out.resolveSibling(out.getFileName() + ".summary.md"), report, StandardCharsets.UTF_8);
             System.out.print(report);
             return;
         }
-        List<Source> sources = sources(external);
+        List<Source> sources = select(sources(external), folders);
         long start = System.nanoTime();
         List<Outcome> outcomes = new ArrayList<>();
         ExecutorService callers = Executors.newFixedThreadPool(threads);
@@ -155,6 +164,22 @@ public final class Snapshot {
         System.out.print(report);
         System.err.printf(Locale.ROOT, "%d images in %d s -> %s, %s%n",
                 sources.size(), (System.nanoTime() - start) / 1_000_000_000L, out, summary);
+    }
+
+    /** Select complete path components, retaining snapshot order even for overlapping folders. */
+    static List<Source> select(List<Source> sources, List<String> folders) {
+        if (folders.isEmpty()) {
+            return sources;
+        }
+        List<String> prefixes = new ArrayList<>();
+        for (String folder : folders) {
+            String prefix = folder.endsWith("/") ? folder : folder + "/";
+            if (sources.stream().noneMatch(source -> source.name().startsWith(prefix))) {
+                throw new IllegalArgumentException("No snapshot images in " + folder);
+            }
+            prefixes.add(prefix);
+        }
+        return sources.stream().filter(source -> prefixes.stream().anyMatch(source.name()::startsWith)).toList();
     }
 
     private static List<Source> sources(Path external) throws IOException {
