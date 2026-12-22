@@ -137,6 +137,16 @@ final class Scan {
     }
 
     List<BarcodeHit> run(BufferedImage image) {
+        int[] box = ScanFrame.pageBox(image);
+        if (box != null) {
+            BufferedImage part = image.getSubimage(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+            var planes = GrayImages.convert(part, true, fanout::runAll);
+            luma = planes.zxing();
+            // The input was large even if the remaining area is tiny. Keep the
+            // same concurrency limit and map the results back exactly once.
+            var frame = new ScanFrame(planes.gray(), null, true, true);
+            return ScanFrame.moved(runFrame(planes.gray(), frame), PixelMap.IDENTITY, box[0], box[1]);
+        }
         if (image.getWidth() < 2 || image.getHeight() < 2) {
             return List.of();
         }
@@ -164,6 +174,10 @@ final class Scan {
             return List.of();
         }
         ScanFrame frame = ScanFrame.prepare(gray);
+        return runFrame(gray, frame);
+    }
+
+    private List<BarcodeHit> runFrame(GrayU8 gray, ScanFrame frame) {
         fanout = frame.limit(fanout);
         if (frame.large()) {
             colour = null;

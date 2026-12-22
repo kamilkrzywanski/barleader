@@ -123,6 +123,41 @@ final class DirectGray {
         return grayLuma != null;
     }
 
+    /** The same ladder samples as convertRows, without retaining a full plane.
+     * Skip identical rows within a block via the JDK's bulk array comparison. */
+    boolean sampleRow(int width, int y, int step, boolean compare, byte[] row) {
+        int base = offset + y * scanline;
+        if (ints != null) {
+            if (compare && java.util.Arrays.equals(ints, base, base + width,
+                    ints, base - step * scanline, base - step * scanline + width)) {
+                return false;
+            }
+            for (int x = 0; x < width; x += step) {
+                int p = ints[base + x];
+                row[x] = (byte) luma(p >>> 16 & 255, p >>> 8 & 255, p & 255);
+            }
+        } else {
+            // End at the first component of the last pixel. For a multichannel
+            // raster compare through its last colour component as well.
+            int end = base + (width - 1) * pixelStride + Math.max(red, Math.max(green, blue)) + 1;
+            if (compare && java.util.Arrays.equals(bytes, base, end,
+                    bytes, base - step * scanline, end - step * scanline)) {
+                return false;
+            }
+            if (grayLuma != null) {
+                for (int x = 0; x < width; x += step) {
+                    row[x] = grayLuma[bytes[base + x * pixelStride] & 255];
+                }
+            } else {
+                for (int x = 0; x < width; x += step) {
+                    int i = base + x * pixelStride;
+                    row[x] = (byte) luma(bytes[i + red] & 255, bytes[i + green] & 255, bytes[i + blue] & 255);
+                }
+            }
+        }
+        return true;
+    }
+
     /** Rows {@code from} to {@code to} into {@code out} and, unless null, {@code zout}: the bytes of {@link GrayImages#convert}. */
     void convertRows(int width, int from, int to, byte[] out, byte[] zout) {
         if (grayLuma != null) {
