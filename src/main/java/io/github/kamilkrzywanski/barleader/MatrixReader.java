@@ -46,21 +46,8 @@ final class MatrixReader {
 
     /** Sharpen the finder edges in both directions. Smooth first on the contrast-stretched retry. */
     static List<BarcodeHit> fitPatch(GrayU8 crop, Set<Symbology> formats, boolean smooth, BooleanSupplier expired) {
-        GrayU8 input = crop;
-        if (smooth) {
-            input = new GrayU8(crop.width, crop.height);
-            BoxMean.mean(crop, input, 1);
-        }
-        GrayU8 sharp = new GrayU8(input.width, input.height);
-        BoxMean.mean(input, sharp, 3);
-        int amount = smooth ? 2 : 3;
-        for (int y = 0; y < input.height; y++) {
-            for (int x = 0; x < input.width; x++) {
-                int value = input.get(x, y);
-                int edge = value - sharp.get(x, y);
-                sharp.set(x, y, Math.max(0, Math.min(255, value + amount * edge)));
-            }
-        }
+        GrayU8 input = smooth ? smooth(crop) : crop;
+        GrayU8 sharp = sharpen(input, 3, smooth ? 2 : 3);
         TraceMatrix matrix = TraceMatrix.of(sharp);
         if (formats.contains(Symbology.QR_CODE) && !expired.getAsBoolean()) {
             List<BarcodeHit> qr = qrFit(sharp, matrix, List.of(), true);
@@ -72,6 +59,25 @@ final class MatrixReader {
                 ? aztecFit(sharp, matrix, List.of(), true) : List.of();
     }
 
+    static GrayU8 smooth(GrayU8 gray) {
+        GrayU8 smooth = new GrayU8(gray.width, gray.height);
+        BoxMean.mean(gray, smooth, 1);
+        return smooth;
+    }
+
+    static GrayU8 sharpen(GrayU8 input, int radius, int amount) {
+        GrayU8 sharp = new GrayU8(input.width, input.height);
+        BoxMean.mean(input, sharp, radius);
+        for (int y = 0; y < input.height; y++) {
+            for (int x = 0; x < input.width; x++) {
+                int value = input.get(x, y);
+                int edge = value - sharp.get(x, y);
+                sharp.set(x, y, Math.max(0, Math.min(255, value + amount * edge)));
+            }
+        }
+        return sharp;
+    }
+
     static List<BarcodeHit> dmFit(GrayU8 gray, List<BarcodeHit> before, boolean findAll) {
         List<BarcodeHit> read = new ArrayList<>();
         for (DataMatrixDetector.Found hit : DmFit.read(gray, outlines(before), findAll)) {
@@ -81,9 +87,13 @@ final class MatrixReader {
     }
 
     static List<BarcodeHit> aztecFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before, boolean findAll) {
+        return aztecFit(gray, matrix, before, findAll, "aztec-fit");
+    }
+
+    static List<BarcodeHit> aztecFit(GrayU8 gray, TraceMatrix matrix, List<BarcodeHit> before, boolean findAll, String attempt) {
         List<BarcodeHit> read = new ArrayList<>();
         for (AztecDetector.Found hit : AztecFit.read(gray, matrix, outlines(before), findAll)) {
-            read.add(new BarcodeHit(hit.text(), Symbology.AZTEC, hit.corners(), hit.orientationDegrees(), 0.83, "aztec-fit", hit.bytes(), "", hit.details()));
+            read.add(new BarcodeHit(hit.text(), Symbology.AZTEC, hit.corners(), hit.orientationDegrees(), 0.83, attempt, hit.bytes(), "", hit.details()));
         }
         return read;
     }

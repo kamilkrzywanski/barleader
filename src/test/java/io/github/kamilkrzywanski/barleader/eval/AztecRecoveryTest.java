@@ -1,0 +1,31 @@
+/*
+ * Copyright 2026 Kamil Krzywański
+ */
+// SPDX-License-Identifier: Apache-2.0
+package io.github.kamilkrzywanski.barleader.eval;
+
+import io.github.kamilkrzywanski.barleader.BarcodeHit;
+import io.github.kamilkrzywanski.barleader.BarcodeReader;
+import io.github.kamilkrzywanski.barleader.BarcodeType;
+import io.github.kamilkrzywanski.barleader.ReadOptions;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class AztecRecoveryTest {
+    @Test
+    void recoversNarrowAndWideBlurOnGrayImages() {
+        ReadOptions options = ReadOptions.aggressive().timeBudgetMillis(Long.MAX_VALUE);
+        // 68 needs the narrow filter, 180 the wide one. The gray image converts
+        // differently from the same pixels supplied directly as luminance.
+        for (int seed : List.of(68, 180)) {
+            DegradedSymbol symbol = new DegradedSymbol(BarcodeType.AZTEC, seed);
+            var image = symbol.image();
+            var hits = BarcodeReader.sequential().read(image, options);
+            assertEquals(List.of(symbol.text()), hits.stream().map(BarcodeHit::text).toList());
+            assertEquals(hits, BarcodeReader.parallel().read(image, options));
+        }
+    }
+}
