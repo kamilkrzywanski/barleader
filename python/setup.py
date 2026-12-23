@@ -35,4 +35,4 @@ if not (Path("src/barleader") / library).is_file():
     raise RuntimeError("Run python/build-native.sh from the repository root first")
 version = ElementTree.parse("../pom.xml").findtext("{*}version").replace("-SNAPSHOT", ".dev0")
 setup(distclass=BinaryDistribution, version=os.environ.get("BARLEADER_VERSION", version),
-      package_data={"barleader": [library]}, cmdclass={"bdist_wheel": PlatformWheel})
+      package_data={"barleader": [library, "blengine." + ext]}, cmdclass={"bdist_wheel": PlatformWheel})

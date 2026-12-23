@@ -12,7 +12,7 @@ Barleader reads QR Code, Micro QR, Data Matrix, Aztec, PDF417, Code 128, Code 39
 
 ## Getting started
 
-An optional [Python reader and standalone CLI](python/README.md) is available as a preview. See the [build instructions](python/RELEASE.md).
+The optional [native C SDK](native/USAGE.md) and [Python package](python/README.md) read and generate barcodes without a JVM. See the [build instructions](python/RELEASE.md).
 
 ```xml
 <dependency>

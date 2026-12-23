@@ -9,7 +9,7 @@ requires-python = ">=3.10"
 description = "Read linear and matrix barcodes with Barleader, without a JVM"
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE"]
+license-files = ["LICENSE", "NOTICE", "LICENSE_NATIVEIMAGE.txt"]
 
 [project.optional-dependencies]
 images = ["Pillow>=10"]

@@ -25,9 +25,11 @@ executable, license, notice and usage notes.
 
 ## Release
 
-1. Run the Python and native CLI workflow on the candidate branch with
+1. Run the Native SDK, Python and CLI workflow on the candidate branch with
    both publication switches off. Check the five artifacts. Each runner
-   installs its own wheel, runs reader tests and checks the executable on a QR.
+   tests the extracted C SDK, installs its wheel, runs reader and writer tests
+   and checks the executable on a QR. Each artifact includes a wheel, a CLI ZIP
+   and a native SDK ZIP with the public header and shared libraries.
    The targets are Linux and macOS on x86-64 and ARM64, and Windows x64.
 2. Keep the existing Java tag and release procedure. Wait until the GitHub
    release is published. This workflow must already be on the tagged commit.

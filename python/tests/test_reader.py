@@ -56,3 +56,19 @@ class ReaderTest(unittest.TestCase):
                        dict(formats=["QR_CODE\0ITF"]), dict(formats=["UNKNOWN"])]:
             with self.assertRaises(ValueError):
                 barleader.read(b"abcd", 2, 2, **kwargs)
+
+    def test_write_and_read(self):
+        for name, text in [("QR_CODE", "Zażółć 🍋"), ("EAN_13", "5901234123457"),
+                           ("DATA_MATRIX", "hello"), ("CODE_128", "AB123")]:
+            with self.subTest(format=name):
+                image = barleader.write(name, text)
+                self.assertEqual(len(image.pixels), image.width * image.height)
+                hit, = barleader.read(image, formats=name)
+                self.assertEqual((hit.format, hit.text), (name, text))
+
+    def test_invalid_write(self):
+        for name, text in [("UNKNOWN", "123"), ("EAN_13", "xyz"), ("QR_CODE\0", "hi")]:
+            with self.assertRaises(ValueError):
+                barleader.write(name, text)
+        with self.assertRaises(OverflowError):
+            barleader.write("QR_CODE", "big", scale=512)

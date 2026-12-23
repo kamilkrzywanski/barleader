@@ -30,6 +30,7 @@ with zipfile.ZipFile(Path("target/dist") / name, "w") as archive:
     archive.write(dest / exe, exe)
     for path in ["LICENSE", "NOTICE", "python/README.md"]:
         archive.write(path, Path(path).name)
+    archive.write("python/LICENSE_NATIVEIMAGE.txt", "licenses/LICENSE_NATIVEIMAGE.txt")
     license_file = Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"
     if license_file.exists():
         archive.write(license_file, "licenses/Python.txt")
