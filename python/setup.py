@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import os
+import platform
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
@@ -20,7 +21,12 @@ class PlatformWheel(bdist_wheel):
         self.root_is_pure = False
 
     def get_tag(self):
-        return "py3", "none", super().get_tag()[2]
+        tag = super().get_tag()[2]
+        if sys.platform == "darwin" and tag.endswith("_universal2"):
+            # A universal2 Python can load a thin dylib for its current architecture.
+            # Native Image compiles only that slice, so the wheel must be thin too.
+            tag = tag.removesuffix("_universal2") + "_" + platform.machine()
+        return "py3", "none", tag
 
 
 ext = {"linux": "so", "darwin": "dylib", "win32": "dll"}[sys.platform]
