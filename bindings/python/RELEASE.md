@@ -31,6 +31,8 @@ executable, license, notice and usage notes.
    and checks the executable on a QR. Each artifact includes a wheel, a CLI ZIP
    and a native SDK ZIP with the public header and shared libraries.
    The targets are Linux and macOS on x86-64 and ARM64, and Windows x64.
+   Both macOS targets require macOS 15 or later for the SDK, wheel and CLI.
+   Check the minimum OS versions in the build log before lowering this floor.
 2. Keep the existing Java tag and release procedure. Wait until the GitHub
    release is published. This workflow must already be on the tagged commit.
 3. For PyPI, configure a trusted publisher for project `barleader`, repository

@@ -91,6 +91,19 @@ jobs:
           python -m pip install --no-deps target/dist/*.whl
           python -m unittest discover -s bindings/python/tests -v
           bash bindings/python/package-cli.sh
+      - name: Check macOS minimum versions for the SDK and CLI
+        if: runner.os == 'macOS'
+        run: |
+          for file in target/test-sdk/*.dylib target/python/cli/barleader; do
+            minimum=$(otool -l "$file" | awk '
+              $1 == "cmd" { cmd = $2 }
+              cmd == "LC_BUILD_VERSION" && $1 == "minos" { print $2 }
+              cmd == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2 }
+            ')
+            echo "$file requires macOS $minimum"
+            [[ -n "$minimum" ]]
+            awk -F. '$1 > 15 || ($1 == 15 && ($2 > 0 || $3 > 0)) { exit 1 }' <<< "$minimum"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.runner }}
@@ -120,8 +133,8 @@ jobs:
           platforms = {
               "manylinux*_x86_64": "linux-x86_64",
               "manylinux*_aarch64": "linux-arm64",
-              "macosx*_x86_64": "darwin-x86_64",
-              "macosx*_arm64": "darwin-arm64",
+              "macosx_15_0_x86_64": "darwin-x86_64",
+              "macosx_15_0_arm64": "darwin-arm64",
               "win_amd64": "windows-x86_64",
           }
           version = os.environ["VERSION"] or "*"
