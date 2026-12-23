@@ -20,7 +20,7 @@ def main():
     try:
         with Image.open(args.image) as image:
             hits = read(image, mode=args.mode, find_all=args.all, formats=args.formats)
-    except (OSError, ValueError, RuntimeError, OverflowError) as error:
+    except (Image.DecompressionBombError, OSError, ValueError, RuntimeError, OverflowError) as error:
         parser.error(str(error))
     print(json.dumps([dict(format=h.format, text=h.text, corners=h.corners,
                            orientation=h.orientation, confidence=h.confidence,
