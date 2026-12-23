@@ -470,7 +470,7 @@ public final class BinaryBitmap {
         if (runAll != null) {
             return hybridMatrixInBands(local, subWidth, subHeight, width, height);
         }
-        int[][] blackPoints = calculateBlackPoints(local, subWidth, subHeight, width, height);
+        short[][] blackPoints = calculateBlackPoints(local, subWidth, subHeight, width, height);
         BlackMatrix out = new BlackMatrix(width, height);
         calculateThresholdForBlock(local, subWidth, subHeight, width, height, blackPoints, out);
         return out;
@@ -489,7 +489,7 @@ public final class BinaryBitmap {
             edges[band] = Math.min(subHeight - 2, (int) ((long) subHeight * band / bands));
         }
         edges[bands] = subHeight;
-        int[][] blackPoints = new int[subHeight][subWidth];
+        short[][] blackPoints = new short[subHeight][subWidth];
         java.util.List<Runnable> measured = new java.util.ArrayList<>(bands);
         for (int band = 0; band < bands; band++) {
             int from = edges[band];
@@ -516,8 +516,9 @@ public final class BinaryBitmap {
     /**
      * The first pass of {@link #calculateBlackPoints} on block rows {@code from} to {@code to}: the
      * average of a block with contrast, or {@code -1 - min} of a flat one, which {@link #settleFlatBlocks} settles.
+     * Both states fit in a signed short (-256 to 255). Sums and neighbour averages stay in ints.
      */
-    private static void blockAverages(byte[] luminances, int subWidth, int width, int height, int from, int to, int[][] blackPoints) {
+    private static void blockAverages(byte[] luminances, int subWidth, int width, int height, int from, int to, short[][] blackPoints) {
         int maxYOffset = height - BLOCK_SIZE;
         int maxXOffset = width - BLOCK_SIZE;
         for (int y = from; y < to; y++) {
@@ -552,13 +553,13 @@ public final class BinaryBitmap {
                         }
                     }
                 }
-                blackPoints[y][x] = max - min <= MIN_DYNAMIC_RANGE ? -1 - min : sum >> (BLOCK_SIZE_POWER * 2);
+                blackPoints[y][x] = (short) (max - min <= MIN_DYNAMIC_RANGE ? -1 - min : sum >> (BLOCK_SIZE_POWER * 2));
             }
         }
     }
 
     /** The second pass of {@link #calculateBlackPoints}: each flat block, in its order, from its settled neighbours. */
-    private static void settleFlatBlocks(int[][] blackPoints, int subWidth, int subHeight) {
+    private static void settleFlatBlocks(short[][] blackPoints, int subWidth, int subHeight) {
         for (int y = 0; y < subHeight; y++) {
             for (int x = 0; x < subWidth; x++) {
                 int value = blackPoints[y][x];
@@ -574,14 +575,14 @@ public final class BinaryBitmap {
                         average = averageNeighborBlackPoint;
                     }
                 }
-                blackPoints[y][x] = average;
+                blackPoints[y][x] = (short) average;
             }
         }
     }
 
     /** {@link #calculateThresholdForBlock} on block rows {@code from} to {@code to}. */
     private static void thresholdBlocks(byte[] luminances, int subWidth, int subHeight, int width, int height,
-                                        int[][] blackPoints, BlackMatrix out, int from, int to) {
+                                        short[][] blackPoints, BlackMatrix out, int from, int to) {
         int maxYOffset = height - BLOCK_SIZE;
         int maxXOffset = width - BLOCK_SIZE;
         for (int y = from; y < to; y++) {
@@ -598,7 +599,7 @@ public final class BinaryBitmap {
                 int left = cap(x, subWidth - 3);
                 int sum = 0;
                 for (int z = -2; z <= 2; z++) {
-                    int[] blackRow = blackPoints[top + z];
+                    short[] blackRow = blackPoints[top + z];
                     sum += blackRow[left - 2] + blackRow[left - 1] + blackRow[left] + blackRow[left + 1] + blackRow[left + 2];
                 }
                 thresholdBlock(luminances, xoffset, yoffset, sum / 25, width, out);
@@ -608,7 +609,7 @@ public final class BinaryBitmap {
 
     /** The threshold of each 8 by 8 block is the average black point of the 5 by 5 blocks around it. */
     private static void calculateThresholdForBlock(byte[] luminances, int subWidth, int subHeight, int width, int height,
-                                                   int[][] blackPoints, BlackMatrix out) {
+                                                   short[][] blackPoints, BlackMatrix out) {
         int maxYOffset = height - BLOCK_SIZE;
         int maxXOffset = width - BLOCK_SIZE;
         for (int y = 0; y < subHeight; y++) {
@@ -625,7 +626,7 @@ public final class BinaryBitmap {
                 int left = cap(x, subWidth - 3);
                 int sum = 0;
                 for (int z = -2; z <= 2; z++) {
-                    int[] blackRow = blackPoints[top + z];
+                    short[] blackRow = blackPoints[top + z];
                     sum += blackRow[left - 2] + blackRow[left - 1] + blackRow[left] + blackRow[left + 1] + blackRow[left + 2];
                 }
                 thresholdBlock(luminances, xoffset, yoffset, sum / 25, width, out);
@@ -654,10 +655,10 @@ public final class BinaryBitmap {
      * One black point a block: its average, or half its minimum when the block is flat, raised to
      * its neighbours' when they are darker. The loop over rows is ZXing's, quirks included.
      */
-    private static int[][] calculateBlackPoints(byte[] luminances, int subWidth, int subHeight, int width, int height) {
+    private static short[][] calculateBlackPoints(byte[] luminances, int subWidth, int subHeight, int width, int height) {
         int maxYOffset = height - BLOCK_SIZE;
         int maxXOffset = width - BLOCK_SIZE;
-        int[][] blackPoints = new int[subHeight][subWidth];
+        short[][] blackPoints = new short[subHeight][subWidth];
         for (int y = 0; y < subHeight; y++) {
             int yoffset = y << BLOCK_SIZE_POWER;
             if (yoffset > maxYOffset) {
@@ -702,7 +703,7 @@ public final class BinaryBitmap {
                         }
                     }
                 }
-                blackPoints[y][x] = average;
+                blackPoints[y][x] = (short) average;
             }
         }
         return blackPoints;

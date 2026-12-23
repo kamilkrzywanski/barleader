@@ -137,10 +137,23 @@ final class Scan {
     }
 
     List<BarcodeHit> run(BufferedImage image) {
+        int[] box = ScanFrame.pageBox(image);
+        if (box != null) {
+            BufferedImage part = image.getSubimage(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+            var planes = GrayImages.convert(part, true, fanout::runAll);
+            luma = planes.zxing();
+            // The input was large even if the remaining area is tiny. Keep the
+            // same concurrency limit and map the results back exactly once.
+            var frame = new ScanFrame(planes.gray(), null, true, true);
+            return ScanFrame.moved(runFrame(planes.gray(), frame), PixelMap.IDENTITY, box[0], box[1]);
+        }
         if (image.getWidth() < 2 || image.getHeight() < 2) {
             return List.of();
         }
-        GrayImages.Converted converted = GrayImages.convert(image, true, fanout::runAll);
+        // The reduced read uses only the first plane. On large photos defer
+        // the second one until we know whether the original is needed.
+        boolean defer = !options.findAll() && ScanFrame.deferLuminance(image.getWidth(), image.getHeight());
+        GrayImages.Converted converted = GrayImages.convert(image, !defer, fanout::runAll);
         colour = image;
         GrayU8 gray = converted.gray();
         luma = converted.zxing();
@@ -163,18 +176,37 @@ final class Scan {
         if (gray.width < 2 || gray.height < 2) {
             return List.of();
         }
+        // A flat gray plane alone is insufficient. The raw samples may differ
+        // after gamma conversion, and equal luma can hide coloured bars.
+        if (luma != null && constant(gray) && (gray == luma || constant(luma))
+                && (colour == null || GrayImages.singleColour(colour))) {
+            return List.of();
+        }
         ScanFrame frame = ScanFrame.prepare(gray);
+        return runFrame(gray, frame);
+    }
+
+    private List<BarcodeHit> runFrame(GrayU8 gray, ScanFrame frame) {
         fanout = frame.limit(fanout);
+        BufferedImage deferred = luma == null ? colour : null;
         if (frame.large()) {
             colour = null;
         }
-        luma = frame.luminance(gray, luma);
+        if (deferred == null) {
+            luma = frame.luminance(gray, luma);
+        }
         GrayU8 work = frame.image();
         List<BarcodeHit> found = readReduced(work);
+        boolean checkRetail = !found.isEmpty() && options.mode() == DecodeMode.AGGRESSIVE
+                && found.get(0).symbology() == Symbology.QR_CODE && symbologies.stream().anyMatch(Symbology::linear);
+        if (deferred != null && (found.isEmpty() || checkRetail)) {
+            int[] box = frame.box();
+            luma = GrayImages.original(box == null ? deferred
+                    : deferred.getSubimage(box[0], box[1], work.width, work.height));
+        }
         if (found.isEmpty()) {
             found = runWhole(work, null);
-        } else if (options.mode() == DecodeMode.AGGRESSIVE && found.get(0).symbology() == Symbology.QR_CODE
-                && symbologies.stream().anyMatch(Symbology::linear)) {
+        } else if (checkRetail) {
             // A small EAN beside a QR can disappear when halved. Give the original, including
             // its turned retail rows, the first say before accepting a QR from the copy.
             hits = new HitCollector(work);
@@ -188,6 +220,16 @@ final class Scan {
             found = List.of(found.get(0));
         }
         return frame.toSource(found);
+    }
+
+    private static boolean constant(GrayU8 image) {
+        byte first = image.data[0];
+        for (byte sample : image.data) {
+            if (sample != first) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<BarcodeHit> readReduced(GrayU8 work) {
@@ -461,7 +503,19 @@ final class Scan {
         if (finishFast(gray, candidates)) {
             return hits.list();
         }
+        Set<Symbology> requested = symbologies;
         readAggressive(gray, built);
+        // Blur can hide the bars from both locators. Only after every other read
+        // misses, give the sharpened rows one chance without the locator boxes.
+        // Keep the expensive band and angle searches gated by shown().
+        if (hits.isEmpty() && ScanFrame.pixels(gray) <= SMALL_FRAME && !stop()
+                && options.eanAddOn() != EanAddOn.REQUIRE
+                && wantsEan13OrUpca(requested) && !wantsEan13OrUpca(symbologies)) {
+            int angle = retailAngle(gray);
+            if (angle >= 0) {
+                readSharpRows(gray, angle, false);
+            }
+        }
         return hits.list();
     }
 
@@ -763,9 +817,11 @@ final class Scan {
         // The band crops often spend the last attempt. Fit the sharpened rows before them,
         // like the halves without an extra attempt slot, so the last scale still runs.
         if (hits.isEmpty() && !stop() && options.eanAddOn() != EanAddOn.REQUIRE
-                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
-                && ScanFrame.pixels(gray) <= 2_000_000) {
-            retryRetail(gray);
+                && wantsEan13OrUpca(symbologies) && ScanFrame.pixels(gray) <= 2_000_000) {
+            readSharpRows(gray, 0, true);
+            if (hits.isEmpty() && !stop()) {
+                readSharpRows(gray, 90, true);
+            }
         }
         wholeTail = true;
         if (fanout.parallel()) {
@@ -787,51 +843,137 @@ final class Scan {
         }
     }
 
+    private static boolean wantsEan13OrUpca(Set<Symbology> formats) {
+        return formats.contains(Symbology.EAN_13) || formats.contains(Symbology.UPC_A);
+    }
+
+    /**
+     * A soft barcode can lose its individual edges but still vary more across the
+     * bars than along them. Sampling every third pixel can alias narrow bars
+     * or overcount the horizontal edges of a short label. Require
+     * a quarter more contrast on one axis to avoid sharpening most empty frames.
+     */
+    private static int retailAngle(GrayU8 gray) {
+        int across = 0;
+        int down = 0;
+        for (int y = 1; y < gray.height - 1; y++) {
+            for (int x = 1; x < gray.width - 1; x++) {
+                across += Math.abs(gray.get(x - 1, y) - gray.get(x + 1, y));
+                down += Math.abs(gray.get(x, y - 1) - gray.get(x, y + 1));
+            }
+        }
+        if (across > 1.25 * down) {
+            return 0;
+        }
+        return down > 1.25 * across ? 90 : -1;
+    }
+
     /**
      * Sharpen only across the bars. The narrow filter recovers small labels, the
      * wider one recovers more defocused bars, and the strongest one is last
      * because it also amplifies noise. Never combine votes from different filters.
      */
-    private void retryRetail(GrayU8 gray) {
-        for (int angle : new int[]{0, 90}) {
+    private void readSharpRows(GrayU8 gray, int angle, boolean restrict) {
+        Transformed source = Geometry.rotateOrthogonal(gray, angle);
+        GrayU8 image = source.image();
+        boolean[] rows = restrict ? linearRows(image.width, image.height, source.toSource()) : null;
+        for (int radius : new int[]{2, 4, 1}) {
             if (stop()) {
                 return;
             }
-            Transformed source = Geometry.rotateOrthogonal(gray, angle);
-            GrayU8 image = source.image();
-            boolean[] rows = linearRows(image.width, image.height, source.toSource());
-            for (int radius : new int[]{2, 4, 1}) {
-                if (stop()) {
-                    return;
-                }
-                int amount = switch (radius) {
-                    case 2 -> 3;
-                    case 4 -> 1;
-                    default -> 5;
-                };
-                GrayU8 sharp = GrayImages.unsharpHorizontal(image, radius, amount);
-                if (budget.outOfTime()) {
-                    return;
-                }
-                BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
-                BarcodeHit hit = rowHit(source, EanHalves.repeated(bitmap), "ean-sharp");
-                if (hit != null && !budget.outOfTime() && hits.add(hit)) {
-                    return;
-                }
+            int amount = switch (radius) {
+                case 2 -> 3;
+                case 4 -> 1;
+                default -> 5;
+            };
+            GrayU8 sharp = GrayImages.unsharpHorizontal(image, radius, amount);
+            if (budget.outOfTime()) {
+                return;
+            }
+            BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
+            EanHalves.Found found = EanHalves.repeated(bitmap);
+            if (found != null && found.right() - found.left() + 1 < 2 * 95 && !budget.outOfTime()) {
+                found = checkNarrowBars(image, rows, found);
+            }
+            BarcodeHit hit = rowHit(source, found, "ean-sharp");
+            if (hit != null && !budget.outOfTime() && hits.add(hit)) {
+                return;
             }
         }
     }
 
     /**
+     * Below two pixels per module several sharpened rows can share the same misplaced
+     * edges. Try a gentler one-pixel mask. Each candidate must pass the three-row
+     * rule independently. Change the text only if the two reads cover the same span
+     * and the unmodified bars clearly favour the alternative on the first scan line.
+     */
+    private EanHalves.Found checkNarrowBars(GrayU8 image, boolean[] rows, EanHalves.Found first) {
+        GrayU8 sharp = GrayImages.unsharpHorizontal(image, 1, 3);
+        if (budget.outOfTime()) {
+            return first;
+        }
+        var bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
+        var other = EanHalves.repeated(bitmap);
+        if (budget.outOfTime() || other != null && other.text().equals(first.text())) {
+            return first;
+        }
+        double left = first.left();
+        double right = first.right();
+        int y = first.row();
+        double[] box = {left, y - 2, right, y - 2, right, y + 2, left, y + 2};
+        double fit = SourceCheck.fit(image, box, first.text());
+        // A low score alone also occurs on valid photos with uneven illumination.
+        // Use it to request more evidence, never as a veto.
+        if (other == null && fit < 0.85 && !budget.outOfTime()) {
+            other = interpolatedRows(image, first);
+        }
+        if (other == null || other.text().equals(first.text())
+                || Math.abs(left - other.left()) > 2 || Math.abs(right - other.right()) > 2
+                || budget.outOfTime()) {
+            return first;
+        }
+        return SourceCheck.fit(image, box, other.text()) > fit + 0.05 ? other : first;
+    }
+
+    /** Put a sample halfway between adjacent pixels before sharpening. Keep original
+     * rows distinct and bound this retry to the candidate plus its quiet zones. */
+    private static EanHalves.Found interpolatedRows(GrayU8 image, EanHalves.Found first) {
+        int left = Math.max(0, (int) first.left() - 24);
+        int right = Math.min(image.width, (int) Math.ceil(first.right()) + 25);
+        int reach = (int) Math.ceil((first.right() - first.left() + 1) / 4);
+        int top = Math.max(0, first.row() - reach);
+        int bottom = Math.min(image.height, first.row() + reach + 1);
+        GrayU8 strip = new GrayU8(2 * (right - left) - 1, bottom - top);
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
+                int value = image.get(x, y);
+                strip.set(2 * (x - left), y - top, value);
+                if (x + 1 < right) {
+                    strip.set(2 * (x - left) + 1, y - top, (value + image.get(x + 1, y) + 1) / 2);
+                }
+            }
+        }
+        GrayU8 sharp = GrayImages.unsharpHorizontal(strip, 3, 5);
+        var hit = EanHalves.repeated(BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)));
+        return hit == null ? null : new EanHalves.Found(hit.text(), left + hit.left() / 2,
+                left + hit.right() / 2, top + hit.row(), hit.upsideDown());
+    }
+
+    /**
      * Blur can hide the bullseye itself. On a small frame try the gray fit again even
      * without a ring. Smooth the noise once, then emphasize narrow and broad edges in
-     * turn. Run last so the two attempts never displace a read of another format.
+     * turn. Run last so the attempts never displace a read of another format.
      */
     private void retryAztec(GrayU8 gray) {
         GrayU8 smooth = MatrixReader.smooth(gray);
-        for (int pass = 0; pass < 2 && hits.isEmpty() && !stop(); pass++) {
+        for (int pass = 0; pass < 3 && hits.isEmpty() && !stop(); pass++) {
             budget.count();
-            GrayU8 sharp = pass == 0 ? MatrixReader.sharpen(smooth, 1, 6) : MatrixReader.sharpen(smooth, 4, 1);
+            GrayU8 sharp = switch (pass) {
+                case 0 -> MatrixReader.sharpen(smooth, 1, 6);
+                case 1 -> MatrixReader.sharpen(smooth, 4, 1);
+                default -> MatrixReader.sharpen(smooth, 2, 6);
+            };
             if (!budget.outOfTime()) {
                 accept(MatrixReader.aztecFit(sharp, TraceMatrix.of(sharp), List.of(), options.findAll(), "aztec-fit-sharp"));
             }
@@ -1508,12 +1650,14 @@ final class Scan {
         if (found == null) {
             return null;
         }
+        // A late fit can read a format that shown() removed from the other searches.
+        Set<Symbology> formats = options.symbologies();
         Symbology symbology = Symbology.EAN_13;
         String text = found.text();
-        if (text.charAt(0) == '0' && symbologies.contains(Symbology.UPC_A)) {
+        if (text.charAt(0) == '0' && formats.contains(Symbology.UPC_A)) {
             symbology = Symbology.UPC_A;
             text = text.substring(1);
-        } else if (!symbologies.contains(Symbology.EAN_13)) {
+        } else if (!formats.contains(Symbology.EAN_13)) {
             return null;
         }
         PixelMap map = source.toSource();

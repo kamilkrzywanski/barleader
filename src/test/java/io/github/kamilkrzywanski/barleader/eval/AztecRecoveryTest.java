@@ -29,11 +29,11 @@ class AztecRecoveryTest {
     }
 
     @Test
-    void recoversNarrowAndWideBlurOnGrayImages() {
+    void recoversDifferentBlurWidthsOnGrayImages() {
         ReadOptions options = ReadOptions.aggressive().timeBudgetMillis(Long.MAX_VALUE);
-        // 68 needs the narrow filter, 180 the wide one. The gray image converts
+        // 68 needs the narrow filter, 180 the wide one and 391 the intermediate one. The gray image converts
         // differently from the same pixels supplied directly as luminance.
-        for (int seed : List.of(68, 180)) {
+        for (int seed : List.of(68, 180, 391)) {
             DegradedSymbol symbol = new DegradedSymbol(BarcodeType.AZTEC, seed);
             var image = symbol.image();
             var hits = BarcodeReader.sequential().read(image, options);

@@ -40,11 +40,22 @@ record ScanFrame(GrayU8 image, int[] box, boolean large, boolean limitParallelis
      */
     private static final long REDUCED_PIXELS = 4_000_000L;
 
+    static int[] pageBox(java.awt.image.BufferedImage image) {
+        if (image.getWidth() < 2 || image.getHeight() < 2 || (long) image.getWidth() * image.getHeight() < CROP_PIXELS) {
+            return null;
+        }
+        return ContentBounds.beforeConversion(image);
+    }
+
     static ScanFrame prepare(GrayU8 gray) {
         // On a very large canvas, avoid thresholding blank margins on every variant.
         boolean large = pixels(gray) >= CROP_PIXELS;
         int[] box = large ? ContentBounds.find(gray) : null;
         return new ScanFrame(box == null ? gray : ContentBounds.crop(gray, box), box, large, !keepVariants(gray));
+    }
+
+    static boolean deferLuminance(int width, int height) {
+        return (long) width * height >= SIDE_BY_SIDE_PIXELS;
     }
 
     static boolean keepVariants(GrayU8 gray) {
