@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - 'native/**'
-      - 'python/**'
+      - 'bindings/python/**'
       - '.github/workflows/native.yml'
   workflow_dispatch:
     inputs:
@@ -71,14 +71,14 @@ jobs:
           python native/package-sdk.py
           bash native/test-sdk.sh target/test-sdk
       - name: Use the same libraries for Python
-        run: bash python/stage-native.sh
+        run: bash bindings/python/stage-native.sh
       - name: Build a platform wheel
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           if [[ -n "$VERSION" ]]; then export BARLEADER_VERSION="$VERSION"; fi
           python -m pip install pillow pyinstaller
-          python -m pip wheel --no-deps ./python -w target/wheels
+          python -m pip wheel --no-deps ./bindings/python -w target/wheels
           mkdir -p target/dist
           if [[ "$RUNNER_OS" == Linux ]]; then
             python -m pip install auditwheel patchelf
@@ -89,8 +89,8 @@ jobs:
       - name: Test the installed wheel and standalone CLI
         run: |
           python -m pip install --no-deps target/dist/*.whl
-          python -m unittest discover -s python/tests -v
-          bash python/package-cli.sh
+          python -m unittest discover -s bindings/python/tests -v
+          bash bindings/python/package-cli.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.runner }}

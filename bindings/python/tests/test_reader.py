@@ -8,7 +8,7 @@ from PIL import Image
 import barleader
 
 
-QR = Path(__file__).resolve().parents[2] / "src/test/resources/official/qrcode-1/13.png"
+QR = Path(__file__).resolve().parents[3] / "src/test/resources/official/qrcode-1/13.png"
 TEXT = QR.with_suffix(".txt").read_text().strip()
 
 
