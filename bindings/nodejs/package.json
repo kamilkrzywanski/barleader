@@ -1,0 +1,19 @@
+{
+  "name": "barleader",
+  "version": "0.6.1",
+  "description": "Asynchronous barcode reader and generator for Node.js using Barleader native ABI 1",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamilkrzywanski/barleader.git",
+    "directory": "bindings/nodejs"
+  },
+  "engines": { "node": ">=22" },
+  "os": ["linux", "darwin", "win32"],
+  "cpu": ["x64", "arm64"],
+  "gypfile": false,
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "files": ["index.js", "index.d.ts", "worker.js", "runtimes", "LICENSE", "NOTICE"],
+  "devDependencies": { "node-addon-api": "8.5.0", "node-gyp": "13.2.0" }
+}

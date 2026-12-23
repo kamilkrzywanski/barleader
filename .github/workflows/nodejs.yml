@@ -1,0 +1,131 @@
+name: Node.js package
+
+on:
+  pull_request:
+    paths:
+      - 'bindings/nodejs/**'
+      - 'bindings/fetch-sdk.py'
+      - '.github/workflows/nodejs.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested tarball to npm via trusted publishing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  addon:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, rid: linux-x64 }
+          - { runner: ubuntu-22.04-arm, rid: linux-arm64 }
+          - { runner: macos-15, rid: osx-arm64 }
+          - { runner: macos-15-intel, rid: osx-x64 }
+          - { runner: windows-2022, rid: win-x64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Link Node-API addon to the published SDK
+        working-directory: bindings/nodejs
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          python ../fetch-sdk.py runtimes --target "$RID"
+          npm ci --ignore-scripts --no-audit
+          node node_modules/node-gyp/bin/node-gyp.js rebuild -- -Drid="$RID"
+          cp build/Release/barleader.node "runtimes/$RID/native/"
+          rm "runtimes/$RID/native/barleader.h"
+          if [[ "$RID" == win-x64 ]]; then rm "runtimes/$RID/native/barleader.lib"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: addon-${{ matrix.rid }}
+          path: bindings/nodejs/runtimes/
+          if-no-files-found: error
+
+  pack:
+    needs: addon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: addon-*
+          merge-multiple: true
+          path: bindings/nodejs/runtimes
+      - working-directory: bindings/nodejs
+        run: |
+          cp ../../LICENSE ../../NOTICE .
+          npm pack --ignore-scripts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: barleader-npm
+          path: bindings/nodejs/barleader-0.6.1.tgz
+          if-no-files-found: error
+
+  consumer:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: barleader-npm
+          path: target
+      - name: Install outside the source tree and test JS and TypeScript
+        shell: bash
+        run: |
+          cp bindings/nodejs/tests/* target/
+          cd target
+          npm init -y
+          npm install --ignore-scripts --no-audit ./barleader-0.6.1.tgz typescript@5.9.3
+          node consumer.mjs
+          npx --no-install tsc --strict --noEmit --target es2022 --module nodenext consumer.ts
+
+  publish:
+    needs: consumer
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master'
+    environment: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: barleader-npm
+      - run: npm publish ./barleader-0.6.1.tgz --access public --ignore-scripts
