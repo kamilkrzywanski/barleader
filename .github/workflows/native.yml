@@ -1,0 +1,128 @@
+name: Python and native CLI
+
+on:
+  pull_request:
+    paths:
+      - 'python/**'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+    inputs:
+      github_release:
+        description: Attach wheels and CLI archives to an existing vX.Y.Z release
+        type: boolean
+        default: false
+      pypi:
+        description: Publish wheels to PyPI from an existing vX.Y.Z release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.github_release || inputs.pypi }}
+        run: |
+          if [[ "$GITHUB_REF" =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            if [[ "$PUBLISH" == true ]]; then
+              gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' | grep -x false
+            fi
+          elif [[ "$PUBLISH" == true ]]; then
+            echo 'Select a release tag to publish.' >&2
+            exit 1
+          fi
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+        with:
+          java-version: '21'
+          distribution: graalvm-community
+          github-token: ${{ github.token }}
+          native-image-job-reports: 'false'
+      - name: Compile the shared reader
+        run: bash python/build-native.sh
+      - name: Build a platform wheel
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [[ -n "$VERSION" ]]; then export BARLEADER_VERSION="$VERSION"; fi
+          python -m pip install pillow pyinstaller
+          python -m pip wheel --no-deps ./python -w target/wheels
+          mkdir -p target/dist
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python -m pip install auditwheel patchelf
+            auditwheel repair --plat "manylinux_2_35_$(uname -m)" -w target/dist target/wheels/*.whl
+          else
+            cp target/wheels/*.whl target/dist/
+          fi
+      - name: Test the installed wheel and standalone CLI
+        run: |
+          python -m pip install --no-deps target/dist/*.whl
+          python -m unittest discover -s python/tests -v
+          bash python/package-cli.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.runner }}
+          path: target/dist/
+          if-no-files-found: error
+
+  github:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.github_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: dist
+      - name: Add files without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum *.whl *.zip > SHA256SUMS-native.txt
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" *.whl *.zip SHA256SUMS-native.txt
+
+  pypi:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.pypi
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: packages
+      - run: mkdir dist && cp packages/*.whl dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

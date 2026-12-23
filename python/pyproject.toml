@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "barleader"
+dynamic = ["version"]
+requires-python = ">=3.10"
+description = "Read linear and matrix barcodes with Barleader, without a JVM"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+
+[project.optional-dependencies]
+images = ["Pillow>=10"]
+
+[project.scripts]
+barleader = "barleader.cli:main"
+
+[project.urls]
+Source = "https://github.com/kamilkrzywanski/barleader"

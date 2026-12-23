@@ -1,0 +1,28 @@
+# Barleader for Python
+
+Python 3.10+ and a wheel for your platform. The native reader is included.
+Install the wheel with pip. For image files install Pillow as well.
+
+```python
+import barleader
+from PIL import Image
+
+with Image.open("sheet.png") as image:
+    for code in barleader.read(image, find_all=True, formats=["QR_CODE", "EAN_13"]):
+        print(code.format, code.text, code.corners)
+```
+
+The base package has no Python dependencies. Pass a two-dimensional uint8
+buffer (including a NumPy grayscale array), or call
+`barleader.read(pixels, width, height, stride=bytes_per_row)` with a flat
+8-bit grayscale buffer. Black is 0. For RGB arrays first convert to grayscale.
+Pillow images are converted to L. Decode modes are quick, fast (default)
+and aggressive. Optional timeout_ms sets a positive soft deadline. Format
+names follow the Java Symbology enum. The result is a list, empty on a miss.
+Each Barcode includes format, text, raw bytes, orientation in degrees,
+confidence and (x, y) corners. The CLI uses `barleader --all image.png`
+and emits JSON. Exit codes are 0 on a hit, 1 on a miss and 2 for input errors.
+
+This preview serializes calls within one process. Use spawn for multiprocessing.
+Input is copied. The native heap limit is 512 MiB, input is limited to 32 MP
+and the combined encoded results to 1 MiB. Crop large images when possible.
