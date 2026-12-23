@@ -1,0 +1,9 @@
+dist/
+*.egg-info/
+__pycache__/
+*.so
+*.dylib
+*.dll
+*.spec
+/LICENSE
+/NOTICE
