@@ -1,87 +1,46 @@
-name: .NET package
+name: Publish to nuget
 
 on:
-  pull_request:
-    paths:
-      - 'bindings/dotnet/**'
-      - 'bindings/fetch-sdk.py'
-      - 'bindings/sdk-version'
-      - '.github/workflows/dotnet.yml'
   workflow_dispatch:
     inputs:
-      publish:
-        description: Publish the tested package to nuget.org
-        type: boolean
-        default: false
-      nuget_user:
-        description: NuGet profile name (only needed to publish)
-        default: kamilkrzywanski
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
         type: string
-        required: false
+      digest:
+        description: SHA-256 of SHA256SUMS.txt from the release job
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency: nuget-${{ inputs.tag }}
+
 jobs:
-  pack:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '8.0.x'
-      - run: python3 bindings/fetch-sdk.py bindings/dotnet/runtimes
-      - working-directory: bindings/dotnet
-        run: dotnet pack src -c Release -o ../../target/nuget
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Barleader-NuGet
-          path: target/nuget/*.nupkg
-          if-no-files-found: error
-
-  consumer:
-    needs: pack
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2022]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '8.0.x'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: Barleader-NuGet
-          path: target/nuget
-      - working-directory: bindings/dotnet
-        run: dotnet restore tests --source ../../target/nuget
-      - working-directory: bindings/dotnet
-        run: dotnet run --project tests --no-restore
-
   publish:
-    needs: consumer
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master'
     environment: nuget
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
-      id-token: write
       contents: read
+      id-token: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: Barleader-NuGet
-          path: packages
+          persist-credentials: false
+      - name: Download and verify the tested nuget artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DIGEST: ${{ inputs.digest }}
+        run: bash scripts/release-download.sh nuget
       - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
         id: login
         with:
-          user: ${{ inputs.nuget_user }}
+          user: kamilkrzywanski
       - name: Push the single tested package
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push packages/Barleader.*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+        run: dotnet nuget push dist/Barleader.*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
