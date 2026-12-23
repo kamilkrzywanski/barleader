@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../sdk-version').Trim())</Version>
+  </PropertyGroup>
+</Project>
