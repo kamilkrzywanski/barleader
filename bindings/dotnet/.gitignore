@@ -1,0 +1,4 @@
+bin/
+obj/
+runtimes/
+*.nupkg

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.6.1</Version>
+    <Authors>Kamil Krzywański</Authors>
+    <Description>Read and generate barcodes from grayscale pixels using Barleader native ABI 1. No JVM required.</Description>
+    <RepositoryUrl>https://github.com/kamilkrzywanski/barleader</RepositoryUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>barcode;qrcode;datamatrix;aztec;ean;upc</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../README.md;../../../LICENSE;../../../NOTICE" Pack="true" PackagePath="/" />
+    <None Include="../runtimes/**/*" Pack="true" PackagePath="runtimes/%(RecursiveDir)" />
+  </ItemGroup>
+  <Target Name="CheckNativeFiles" BeforeTargets="Pack;GenerateNuspec">
+    <ItemGroup>
+      <Libraries Include="../runtimes/*/native/libbarleader.*;../runtimes/*/native/blengine.*" />
+    </ItemGroup>
+    <Error Condition="'@(Libraries->Count())' != '10'" Text="Run bindings/fetch-sdk.py before packing." />
+  </Target>
+</Project>
