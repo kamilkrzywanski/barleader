@@ -37,5 +37,14 @@ dotnet restore bindings/dotnet/tests --source target/nuget
 dotnet run --project bindings/dotnet/tests --no-restore
 ```
 
-The CI artifact is a single package covering all five targets. Upload the
-tested .nupkg to nuget.org only after review. Building does not publish.
+## Publish from GitHub Actions
+
+Create a Trusted Publishing policy on nuget.org for repository owner
+`kamilkrzywanski`, repository `barleader`, workflow `dotnet.yml`, environment
+`nuget`. Limit the scope to `Barleader`, including new packages for the first
+release. Restrict the GitHub environment to master.
+
+After merging, run the .NET package workflow on master. Enable publish and
+enter the NuGet profile name (not email) in nuget_user. The job obtains a
+short-lived key through OIDC and pushes the very same .nupkg tested on five
+runners. PRs and ordinary manual runs only build and test. No new tag is needed.

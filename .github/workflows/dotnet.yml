@@ -7,6 +7,15 @@ on:
       - 'bindings/fetch-sdk.py'
       - '.github/workflows/dotnet.yml'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested package to nuget.org
+        type: boolean
+        default: false
+      nuget_user:
+        description: NuGet profile name (only needed to publish)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -52,3 +61,25 @@ jobs:
         run: dotnet restore tests --source ../../target/nuget
       - working-directory: bindings/dotnet
         run: dotnet run --project tests --no-restore
+
+  publish:
+    needs: consumer
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master'
+    environment: nuget
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Barleader-NuGet
+          path: packages
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        id: login
+        with:
+          user: ${{ inputs.nuget_user }}
+      - name: Push the single tested package
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push packages/Barleader.0.6.1.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
