@@ -12,6 +12,7 @@ The release workflow takes the section of the tagged version as the notes of its
 
 - The .NET 8+ package reads and generates barcodes with the native SDK and includes binaries for all five platforms (#124).
 - The C SDK (ABI 1) and Python package can read and generate barcodes without a JVM. The standalone command reads image files and prints JSON. Builds cover Linux and macOS on x86-64 and ARM64, and Windows x64. Intel and Apple Silicon Macs require macOS 15 or later (#122).
+- The Node.js package provides asynchronous reading and generation with TypeScript declarations and prebuilt binaries for all five platforms (#125).
 
 Install the Python package with `python -m pip install barleader==0.6.1` or `python -m pip install "barleader[images]==0.6.1"` for image files. For the C SDK, download the matching `barleader-native-*.zip` and keep both libraries together.
 

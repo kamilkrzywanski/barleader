@@ -12,6 +12,8 @@ Barleader reads QR Code, Micro QR, Data Matrix, Aztec, PDF417, Code 128, Code 39
 
 ## Getting started
 
+The [Node.js package](bindings/nodejs/README.md) includes TypeScript declarations and an example using sharp.
+
 The optional [native C SDK](native/USAGE.md) and [Python package](bindings/python/README.md) read and generate barcodes without a JVM. The macOS binaries require macOS 15 or later. Install with `python -m pip install "barleader[images]==0.6.1"`. See the [build instructions](bindings/python/RELEASE.md).
 
 See the [.NET 8+ package](bindings/dotnet/README.md) for C# examples, including file input with ImageSharp.
