@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Stage the pinned public C ABI 1 libraries for a package, without rebuilding GraalVM."""
+import argparse
 import hashlib
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import zipfile
 
@@ -20,9 +20,11 @@ ARCHIVES = {
 }
 
 
-def stage(destination):
+def stage(destination, target):
     with tempfile.TemporaryDirectory() as tmp:
         for rid, (platform, ext, digest) in ARCHIVES.items():
+            if target and rid != target:
+                continue
             name = f"barleader-native-{platform}.zip"
             path = Path(tmp) / name
             subprocess.run(["curl", "-fsSL", "--retry", "4", "--proto", "=https",
@@ -32,11 +34,20 @@ def stage(destination):
             folder = destination / rid / "native"
             folder.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(path) as archive:
-                for file in (f"libbarleader.{ext}", f"blengine.{ext}", "LICENSE_NATIVEIMAGE.txt"):
+                files = [f"libbarleader.{ext}", f"blengine.{ext}", "LICENSE_NATIVEIMAGE.txt"]
+                if target:
+                    files.append("barleader.h")
+                    if ext == "dll":
+                        files.append("barleader.lib")
+                for file in files:
                     with archive.open(file) as src, (folder / file).open("wb") as dst:
                         shutil.copyfileobj(src, dst)
             print(f"Verified {rid} from v{VERSION}")
 
 
 if __name__ == "__main__":
-    stage(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--target", choices=ARCHIVES, help="Stage one SDK including its development files")
+    args = parser.parse_args()
+    stage(args.destination, args.target)
