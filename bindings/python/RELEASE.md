@@ -25,23 +25,8 @@ executable, license, notice and usage notes.
 
 ## Release
 
-1. Run the Native SDK, Python and CLI workflow on the candidate branch with
-   both publication switches off. Check the five artifacts. Each runner
-   tests the extracted C SDK, installs its wheel, runs reader and writer tests
-   and checks the executable on a QR. Each artifact includes a wheel, a CLI ZIP
-   and a native SDK ZIP with the public header and shared libraries.
-   The targets are Linux and macOS on x86-64 and ARM64, and Windows x64.
-   Both macOS targets require macOS 15 or later for the SDK, wheel and CLI.
-   Check the minimum OS versions in the build log before lowering this floor.
-2. Keep the existing Java tag and release procedure. Wait until the GitHub
-   release is published. This workflow must already be on the tagged commit.
-3. For PyPI, configure a trusted publisher for project `barleader`, repository
-   `kamilkrzywanski/barleader`, workflow `native.yml`, environment `pypi`.
-   Restrict that environment to release tags and configure required reviewers.
-4. Trigger from the release tag. The two switches are independent. For example,
-   after v0.6.1 exists, to upload GitHub assets only, use
-   `gh workflow run native.yml --ref v0.6.1 -f github_release=true`.
-   To publish wheels as well, add `-f pypi=true`. No PyPI token is needed.
-   For a PyPI-only run, omit the GitHub switch. Each invocation rebuilds
-   from the tag. Existing assets and published PyPI versions cannot be
-   replaced by this workflow. Check for partial uploads before retrying.
+Follow the [shared release procedure](../../RELEASE.md). The native matrix
+tests the extracted C SDK, installs its wheel, runs reader and writer tests
+and checks the executable on a QR. The targets are Linux and macOS on x86-64
+and ARM64, and Windows x64. Both macOS targets require macOS 15 or later.
+The PyPI publisher downloads the five tested wheels from GitHub Release.
