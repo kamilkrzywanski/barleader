@@ -45,6 +45,6 @@ Create a Trusted Publishing policy on nuget.org for repository owner
 release. Restrict the GitHub environment to master.
 
 After merging, run the .NET package workflow on master. Enable publish and
-enter the NuGet profile name (not email) in nuget_user. The job obtains a
+confirm the NuGet profile name (default `kamilkrzywanski`) in nuget_user. The job obtains a
 short-lived key through OIDC and pushes the very same .nupkg tested on five
 runners. PRs and ordinary manual runs only build and test. No new tag is needed.

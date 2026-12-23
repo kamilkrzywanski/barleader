@@ -14,6 +14,7 @@ on:
         default: false
       nuget_user:
         description: NuGet profile name (only needed to publish)
+        default: kamilkrzywanski
         type: string
         required: false
 
