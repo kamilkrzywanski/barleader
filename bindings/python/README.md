@@ -1,6 +1,10 @@
 # Barleader for Python
 
 Python 3.10+ and a wheel for your platform. The native reader is included.
+On Intel and Apple Silicon, the release wheels and standalone CLI require
+**macOS 15 or later**. The bundled native libraries determine the minimum
+even when the CLI launcher reports an earlier version.
+
 Install the wheel with pip. For image files install Pillow as well.
 
 ```python
@@ -16,12 +20,14 @@ The base package has no Python dependencies. Pass a two-dimensional uint8
 buffer (including a NumPy grayscale array), or call
 `barleader.read(pixels, width, height, stride=bytes_per_row)` with a flat
 8-bit grayscale buffer. Black is 0. For RGB arrays first convert to grayscale.
-Pillow images are converted to L. Decode modes are quick, fast (default)
+Transparent pixels are composited over white when converting Pillow images
+to grayscale. Decode modes are quick, fast (default)
 and aggressive. Optional timeout_ms sets a positive soft deadline. Format
 names follow the Java Symbology enum. The result is a list, empty on a miss.
 Each Barcode includes format, text, raw bytes, orientation in degrees,
 confidence and (x, y) corners. The CLI uses `barleader --all image.png`
-and emits JSON. Exit codes are 0 on a hit, 1 on a miss and 2 for input errors.
+and emits JSON. Exit codes are 0 on a hit, 1 on a miss and 2 for input errors,
+including images rejected by Pillow or the 32 MP limit.
 
 This preview serializes calls within one process. Use spawn for multiprocessing.
 Input is copied. The native heap limit is 512 MiB, input is limited to 32 MP
