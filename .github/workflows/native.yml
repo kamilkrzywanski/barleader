@@ -1,14 +1,15 @@
-name: Python and native CLI
+name: Native SDK, Python and CLI
 
 on:
   pull_request:
     paths:
+      - 'native/**'
       - 'python/**'
       - '.github/workflows/native.yml'
   workflow_dispatch:
     inputs:
       github_release:
-        description: Attach wheels and CLI archives to an existing vX.Y.Z release
+        description: Attach SDKs, wheels and CLI archives to an existing vX.Y.Z release
         type: boolean
         default: false
       pypi:
@@ -64,8 +65,13 @@ jobs:
           distribution: graalvm-community
           github-token: ${{ github.token }}
           native-image-job-reports: 'false'
-      - name: Compile the shared reader
-        run: bash python/build-native.sh
+      - name: Build and test the C SDK from the extracted archive
+        run: |
+          bash native/build-library.sh
+          python native/package-sdk.py
+          bash native/test-sdk.sh target/test-sdk
+      - name: Use the same libraries for Python
+        run: bash python/stage-native.sh
       - name: Build a platform wheel
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -119,10 +125,11 @@ jobs:
               "win_amd64": "windows-x86_64",
           }
           version = os.environ["VERSION"] or "*"
-          assert len(files) == 2 * len(platforms)
+          assert len(files) == 3 * len(platforms)
           for tag, name in platforms.items():
               assert len(list(dist.glob(f"barleader-{version}-py3-none-{tag}.whl"))) == 1, tag
               assert f"barleader-{name}.zip" in files, name
+              assert f"barleader-native-{name}.zip" in files, name
 
   github:
     needs: check-packages

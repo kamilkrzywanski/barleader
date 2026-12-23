@@ -7,3 +7,4 @@ __pycache__/
 *.spec
 /LICENSE
 /NOTICE
+/LICENSE_NATIVEIMAGE.txt

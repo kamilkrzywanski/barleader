@@ -25,4 +25,19 @@ and emits JSON. Exit codes are 0 on a hit, 1 on a miss and 2 for input errors.
 
 This preview serializes calls within one process. Use spawn for multiprocessing.
 Input is copied. The native heap limit is 512 MiB, input is limited to 32 MP
-and the combined encoded results to 1 MiB. Crop large images when possible.
+for reads and writes. Crop large images when possible.
+
+## Generate a barcode
+
+```python
+import barleader
+from PIL import Image
+
+qr = barleader.write("QR_CODE", "Hello 🍋", scale=5)
+assert barleader.read(qr)[0].text == "Hello 🍋"
+Image.frombytes("L", (qr.width, qr.height), qr.pixels).save("qr.png")
+```
+
+The writer accepts a BarcodeType name and a string of up to 8192 UTF-8 bytes.
+Individual formats can have lower limits. GrayImage includes quiet zones.
+Pillow is optional for generating and decoding pixels in memory.

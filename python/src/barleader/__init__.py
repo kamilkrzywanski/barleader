@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Read one or more barcodes from an 8-bit grayscale image."""
+"""Read and write barcodes using 8-bit grayscale images."""
 from __future__ import annotations
 
 import atexit
 import ctypes as c
 import os
-import struct
 import sys
 import threading
 from collections.abc import Iterable
@@ -13,7 +12,7 @@ from dataclasses import dataclass
 from operator import index
 from pathlib import Path
 
-__all__ = ["Barcode", "read"]
+__all__ = ["Barcode", "GrayImage", "read", "write"]
 
 
 @dataclass(frozen=True)
@@ -26,89 +25,96 @@ class Barcode:
     corners: tuple[tuple[float, float], ...]
 
 
+@dataclass(frozen=True)
+class GrayImage:
+    pixels: bytes
+    width: int
+    height: int
+
+
+_ptr = c.c_void_p
+_int = c.c_int32
+_hit = c.CFUNCTYPE(None, _ptr, c.c_char_p, _ptr, _int, _ptr, _int,
+                   _int, c.c_double, c.POINTER(c.c_double), _int)
+_image = c.CFUNCTYPE(None, _ptr, _ptr, _int, _int)
+
+
 def _load():
     extension = {"darwin": "dylib", "linux": "so", "win32": "dll"}[sys.platform]
     lib = c.CDLL(str(Path(__file__).with_name("libbarleader." + extension)))
-    ptr = c.c_void_p
-    ref = c.POINTER(ptr)
-    lib.graal_create_isolate.argtypes = [ptr, ref, ref]
-    lib.graal_attach_thread.argtypes = [ptr, ref]
-    lib.graal_detach_thread.argtypes = [ptr]
-    lib.graal_tear_down_isolate.argtypes = [ptr]
-    lib.bl_decode.argtypes = [ptr, c.c_char_p, *([c.c_int] * 7), c.c_char_p, ptr, c.c_int]
+    lib.bl_abi_version.argtypes = []
+    if lib.bl_abi_version() != 1:
+        raise ImportError("Barleader requires native ABI 1")
+    lib.bl_v1_create.argtypes = [c.POINTER(_ptr)]
+    lib.bl_v1_destroy.argtypes = [_ptr]
+    lib.bl_v1_read.argtypes = [_ptr, c.c_char_p, *([_int] * 7), c.c_char_p, _hit, _ptr]
+    lib.bl_v1_write.argtypes = [_ptr, c.c_char_p, c.c_char_p, _int, _int, _image, _ptr]
     return lib
 
 
 _lib = _load()
 _lock = threading.Lock()
-_isolate = c.c_void_p()
+_context = _ptr()
 _pid = os.getpid()
-
-
-def _check(status):
-    if status:
-        raise RuntimeError(f"GraalVM isolate error {status}")
 
 
 @atexit.register
 def _close():
-    if os.getpid() == _pid and _isolate and _lock.acquire(blocking=False):
+    if os.getpid() == _pid and _context and _lock.acquire(blocking=False):
         try:
-            thread = c.c_void_p()
-            _check(_lib.graal_attach_thread(_isolate, c.byref(thread)))
-            _check(_lib.graal_tear_down_isolate(thread))
-            _isolate.value = None
+            _lib.bl_v1_destroy(_context)
+            _context.value = None
         finally:
             _lock.release()
 
 
-def _decode(*args):
-    # A Graal isolate thread belongs to one OS thread. Never cache it across calls.
+def _call(function, callback_type, convert, *args):
     if os.getpid() != _pid:
         raise RuntimeError("Use multiprocessing with spawn, or import barleader after fork")
-    with _lock:
-        thread = c.c_void_p()
-        if not _isolate:
-            _check(_lib.graal_create_isolate(None, c.byref(_isolate), c.byref(thread)))
-        else:
-            _check(_lib.graal_attach_thread(_isolate, c.byref(thread)))
+    results = []
+    errors = []
+
+    @callback_type
+    def accept(user, *fields):
+        # ctypes would otherwise discard exceptions raised in the callback.
         try:
-            result = c.create_string_buffer(1024 * 1024)
-            size = _lib.bl_decode(thread, *args, result, len(result))
-        finally:
-            _check(_lib.graal_detach_thread(thread))
-    if size == -1:
-        raise ValueError("Invalid image, format name or read option")
-    if size == -2:
-        raise OverflowError("Combined barcode results exceed 1 MiB")
-    if size < 0:
-        raise RuntimeError("Native barcode reader failed")
-    return result[:size]
+            results.append(convert(*fields))
+        except BaseException as exc:
+            errors.append(exc)
+
+    with _lock:
+        if not _context and _lib.bl_v1_create(c.byref(_context)):
+            raise RuntimeError("Could not initialize Barleader")
+        status = function(_context, *args, accept, None)
+    if errors:
+        raise errors[0]
+    if status == -1:
+        raise ValueError("Invalid input, format name or options")
+    if status == -2:
+        raise OverflowError("Rendered image exceeds 32 megapixels")
+    if status < 0:
+        raise RuntimeError("Native barcode operation failed")
+    return results
 
 
-def _unpack(data):
-    pos = 0
+def _barcode(name, text, n, raw, size, angle, score, xy, count):
+    points = tuple((xy[i], xy[i + 1]) for i in range(0, 2 * count, 2))
+    return Barcode(name.decode("ascii"), c.string_at(text, n).decode(), c.string_at(raw, size),
+                   angle, score, points)
 
-    def take(fmt):
-        nonlocal pos
-        values = struct.unpack_from(fmt, data, pos)
-        pos += struct.calcsize(fmt)
-        return values
 
-    def field():
-        nonlocal pos
-        length, = take(">I")
-        pos += length
-        return data[pos - length:pos]
+def write(format: str, text: str, *, scale: int = 4) -> GrayImage:
+    """Render a BarcodeType as grayscale bytes, including the default quiet zones."""
+    scale = index(scale)
+    data = text.encode("utf-8")
+    if not format.isascii() or not format.isidentifier() or not 1 <= scale <= 512 or len(data) > 8192:
+        raise ValueError("Invalid format, scale or text length")
 
-    hits = []
-    count, = take(">I")
-    for _ in range(count):
-        name, text, raw = field().decode(), field().decode(), field()
-        angle, score, n = take(">idI")
-        points = tuple(take(">dd") for _ in range(n))
-        hits.append(Barcode(name, text, raw, angle, score, points))
-    return hits
+    def copy(pixels, width, height):
+        return GrayImage(c.string_at(pixels, width * height), width, height)
+
+    image, = _call(_lib.bl_v1_write, _image, copy, format.encode("ascii"), data, len(data), scale)
+    return image
 
 
 def read(image, width: int | None = None, height: int | None = None, *,
@@ -119,6 +125,10 @@ def read(image, width: int | None = None, height: int | None = None, *,
     For a flat buffer, stride is the row length in bytes, including any padding.
     Mode is quick, fast or aggressive. The timeout is a soft budget in milliseconds.
     """
+    if isinstance(image, GrayImage):
+        if any(v is not None for v in (width, height, stride)):
+            raise ValueError("GrayImage already has dimensions")
+        width, height, image = image.width, image.height, image.pixels
     if hasattr(image, "convert") and hasattr(image, "tobytes"):
         if any(v is not None for v in (width, height, stride)):
             raise ValueError("Pillow images already have dimensions")
@@ -151,5 +161,5 @@ def read(image, width: int | None = None, height: int | None = None, *,
         names = ",".join(items).encode("ascii")
     code = ("fast", "quick", "aggressive").index(mode)
     pixels = image if isinstance(image, bytes) else view.tobytes()
-    return _unpack(_decode(pixels, len(pixels), width, height, stride, code,
-                           int(bool(find_all)), timeout, names))
+    return _call(_lib.bl_v1_read, _hit, _barcode, pixels, len(pixels), width, height,
+                 stride, code, int(bool(find_all)), timeout, names)
