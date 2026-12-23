@@ -3,7 +3,6 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.6.1</Version>
     <Authors>Kamil Krzywański</Authors>
     <Description>Read and generate barcodes from grayscale pixels using Barleader native ABI 1. No JVM required.</Description>
     <RepositoryUrl>https://github.com/kamilkrzywanski/barleader</RepositoryUrl>

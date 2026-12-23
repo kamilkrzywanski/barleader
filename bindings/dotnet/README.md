@@ -5,7 +5,7 @@ The package includes the native SDK for Linux (glibc 2.34+), macOS 15+
 on x64 and ARM64, and Windows x64. Alpine/musl is unsupported.
 
 ```sh
-dotnet add package Barleader --version 0.6.1
+dotnet add package Barleader
 ```
 
 ```csharp
@@ -28,23 +28,25 @@ format limits, and scale 1..512. The returned grayscale image includes
 quiet zones. Read and write are limited to 32 MP. Calls on one reader are
 serialized. Reuse it and dispose it after the last operation.
 
-## Build and test from the repository root
+## Read an image file
 
-```sh
-python3 bindings/fetch-sdk.py bindings/dotnet/runtimes
-dotnet pack bindings/dotnet/src -c Release -o target/nuget
-dotnet restore bindings/dotnet/tests --source target/nuget
-dotnet run --project bindings/dotnet/tests --no-restore
+Install the optional decoder with `dotnet add package SixLabors.ImageSharp`.
+This example composites transparent pixels onto white before converting to
+one byte per pixel.
+
+```csharp
+using Barleader;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
+
+using var image = Image.Load<Rgba32>("label.png");
+image.Mutate(x => x.AutoOrient().BackgroundColor(Color.White));
+using var gray = image.CloneAs<L8>();
+var pixels = new byte[checked(gray.Width * gray.Height)];
+gray.CopyPixelDataTo(pixels);
+
+using var reader = new BarcodeReader();
+foreach (var code in reader.Read(pixels, gray.Width, gray.Height))
+    Console.WriteLine($"{code.Format} {code.Text}");
 ```
-
-## Publish from GitHub Actions
-
-Create a Trusted Publishing policy on nuget.org for repository owner
-`kamilkrzywanski`, repository `barleader`, workflow `dotnet.yml`, environment
-`nuget`. Limit the scope to `Barleader`, including new packages for the first
-release. Restrict the GitHub environment to master.
-
-After merging, run the .NET package workflow on master. Enable publish and
-confirm the NuGet profile name (default `kamilkrzywanski`) in nuget_user. The job obtains a
-short-lived key through OIDC and pushes the very same .nupkg tested on five
-runners. PRs and ordinary manual runs only build and test. No new tag is needed.

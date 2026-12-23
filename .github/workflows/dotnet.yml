@@ -5,6 +5,7 @@ on:
     paths:
       - 'bindings/dotnet/**'
       - 'bindings/fetch-sdk.py'
+      - 'bindings/sdk-version'
       - '.github/workflows/dotnet.yml'
   workflow_dispatch:
     inputs:
@@ -83,4 +84,4 @@ jobs:
       - name: Push the single tested package
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push packages/Barleader.0.6.1.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+        run: dotnet nuget push packages/Barleader.*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
