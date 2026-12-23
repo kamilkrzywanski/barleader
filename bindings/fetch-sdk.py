@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Stage the pinned public C ABI 1 libraries for a package, without rebuilding GraalVM."""
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+VERSION = "0.6.1"
+BASE = f"https://github.com/kamilkrzywanski/barleader/releases/download/v{VERSION}"
+# Pin the published bytes, including when a release asset is later replaced.
+ARCHIVES = {
+    "osx-arm64": ("darwin-arm64", "dylib", "f2a67a679af9f3c9f1cb6af78cd0b94c6dbb5f7561869739596614339c165b8e"),
+    "osx-x64": ("darwin-x86_64", "dylib", "ec7d168f0cbbfd2cc3b7be45737859fcfa1c10051534a748577f57fc87162ae3"),
+    "linux-arm64": ("linux-arm64", "so", "64e7b972712fc0599f18bde449b0edae70911f3fe2df39905dc535a319586e9c"),
+    "linux-x64": ("linux-x86_64", "so", "108b4d48d088bd88ef8b2e430da63c8eb8ca1e06153de0192da9d6ad59bfdf74"),
+    "win-x64": ("windows-x86_64", "dll", "0c64b20b86579674a2a98c410a09d86e818f0ef63688a8e283d5c9d3383d143f"),
+}
+
+
+def stage(destination):
+    with tempfile.TemporaryDirectory() as tmp:
+        for rid, (platform, ext, digest) in ARCHIVES.items():
+            name = f"barleader-native-{platform}.zip"
+            path = Path(tmp) / name
+            subprocess.run(["curl", "-fsSL", "--retry", "4", "--proto", "=https",
+                            "-o", str(path), f"{BASE}/{name}"], check=True)
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise ValueError(f"SHA-256 mismatch for {name}")
+            folder = destination / rid / "native"
+            folder.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(path) as archive:
+                for file in (f"libbarleader.{ext}", f"blengine.{ext}", "LICENSE_NATIVEIMAGE.txt"):
+                    with archive.open(file) as src, (folder / file).open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+            print(f"Verified {rid} from v{VERSION}")
+
+
+if __name__ == "__main__":
+    stage(Path(sys.argv[1]))
