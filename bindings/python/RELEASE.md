@@ -12,11 +12,11 @@ with Native Image and its C toolchain. From the repository root in Bash
 (Git Bash on Windows), set GRAALVM_HOME, then run
 
 ```sh
-bash python/build-native.sh
-python -m pip wheel --no-deps ./python -w target/wheels
+bash bindings/python/build-native.sh
+python -m pip wheel --no-deps ./bindings/python -w target/wheels
 python -m pip install target/wheels/*.whl pillow pyinstaller
-python -m unittest discover -s python/tests -v
-bash python/package-cli.sh
+python -m unittest discover -s bindings/python/tests -v
+bash bindings/python/package-cli.sh
 ```
 
 Rebuild the library after changing Java. A snapshot such as 0.6.1-SNAPSHOT
