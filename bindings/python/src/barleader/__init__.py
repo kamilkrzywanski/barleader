@@ -117,6 +117,11 @@ def write(format: str, text: str, *, scale: int = 4) -> GrayImage:
     return image
 
 
+def _check_size(width, height):
+    if width * height > 32_000_000:
+        raise ValueError("Images above 32 megapixels exceed the supported input size")
+
+
 def read(image, width: int | None = None, height: int | None = None, *,
          stride: int | None = None, mode: str = "fast", find_all: bool = False,
          formats: Iterable[str] | None = None, timeout_ms: int | None = None) -> list[Barcode]:
@@ -133,7 +138,17 @@ def read(image, width: int | None = None, height: int | None = None, *,
         if any(v is not None for v in (width, height, stride)):
             raise ValueError("Pillow images already have dimensions")
         width, height = image.size
-        image = image.convert("L").tobytes()
+        _check_size(width, height)  # Reject large lazy images before allocating conversion buffers.
+        if "A" in image.getbands() or "transparency" in image.info:
+            from PIL import Image
+
+            # PNG can store alpha in a separate band or in a transparency chunk.
+            rgba = image.convert("RGBA")
+            gray = Image.new("L", image.size, 255)
+            gray.paste(rgba.convert("L"), mask=rgba.getchannel("A"))
+            image = gray.tobytes()
+        else:
+            image = image.convert("L").tobytes()
     view = memoryview(image)
     if view.format != "B" or view.ndim not in (1, 2):
         raise ValueError("Expected grayscale uint8 data")
@@ -148,8 +163,7 @@ def read(image, width: int | None = None, height: int | None = None, *,
     if not (0 < width <= stride <= 2147483647 and height > 0
             and (height - 1) * stride + width <= view.nbytes <= 2147483647):
         raise ValueError("Invalid dimensions, stride or buffer length")
-    if width * height > 32_000_000:
-        raise ValueError("Images above 32 megapixels exceed the supported input size")
+    _check_size(width, height)
     timeout = 0 if timeout_ms is None else index(timeout_ms)
     if timeout_ms is not None and not 0 < timeout <= 2147483647:
         raise ValueError("timeout_ms must be a positive 32-bit integer")

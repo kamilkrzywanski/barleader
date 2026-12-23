@@ -10,6 +10,7 @@ python -m PyInstaller --clean --noconfirm --onefile --name barleader \
 exe=barleader
 if [[ -f "$dest/barleader.exe" ]]; then exe=barleader.exe; fi
 "$dest/$exe" src/test/resources/official/qrcode-1/13.png > "$dest/smoke.json"
+python bindings/python/tests/test_images.py "$dest/$exe"
 python - <<'PY'
 import json
 from importlib.metadata import distribution
