@@ -2,17 +2,23 @@
 
 The release workflow takes the section of the tagged version as the notes of its GitHub release.
 
-## Unreleased
+## 0.6.0
 
 ### In short
 
-- `findAll` reads more small, faint or blurred Data Matrix, QR and Aztec codes on printed sheets and beside a linear barcode, for some more reading time (#94, #95).
-- On photos of at least 6 megapixels, aggressive mode without `findAll` may return another symbol first than 0.5.1 did (#91).
+- Over 16,802 snapshot images, 15,602 photos and samples and 1,200 synthetic frames, every mode reads at least as many labelled codes as 0.5.1 and returns fewer reads that match no label. On the photos aggressive mode reads 12,208 labelled codes where 0.5.1 read 12,184, and 13,509 where it read 13,495 with `findAll`; fast mode reads 3 more, and as many as before with `findAll`. On the synthetic frames, blurred or small symbols and labels beside other symbols, fast mode with `findAll` reads 1,573 of 1,822 codes where it read 1,450, and aggressive mode with `findAll` 1,596 where it read 1,453. On one photo aggressive mode now returns the EAN-13 instead of the QR Code beside it.
+- Micro QR M1 and M3 no longer return wrong digits at the end of the text, an M1 that needs correction is rejected, and narrow blurred EAN-13 and UPC-A labels are checked against the original bars (#100, #102, #113).
+- On photos of at least 6 megapixels aggressive mode without `findAll` takes about half the CPU time (#91), and quick and fast mode 9 to 10% less. Over a random sample of 397 photos that is 11% less in aggressive mode; the other modes take about as much as in 0.5.1. On that sample a read allocates 27 MB on average in fast mode instead of 33, 89 with `findAll` instead of 107, 41 in aggressive mode instead of 50 and 126 with `findAll` instead of 142.
+- A large `BufferedImage` read without `findAll` needs less heap when the reduced copy settles the read: with the image itself, a page of 5440×3648 pixels with a QR code needs 85 MB in colour instead of 105 and 47 in gray instead of 67, in fast mode on one thread. A page of 12 megapixels that reads nothing needs 87 MB in aggressive mode instead of 116, and 87 as before in fast mode (#91, #108, #119).
+- The public API does not change. Three things behave differently:
+  - The Aztec writer throws `IllegalArgumentException` where the chosen character set would have changed the text (#84), and the QR Code, Data Matrix and PDF417 writers do for unpaired surrogates (#86).
+  - On photos of at least 6 megapixels aggressive mode without `findAll` tries a reduced copy first, so another symbol, `attempt()` or corners may come back than in 0.5.1 (#91).
+  - A damaged Micro QR M1 that 0.5.1 returned a number for may now stay unread (#102).
 
 ### Reading barcodes
 
-- Hybrid binarization uses half as much memory for its grid of local thresholds, saving about 375 KB on a 12 megapixel image. (#104).
-- With `EanAddOn.REQUIRE`, a row search can now find a later EAN or UPC label with a supplement when an earlier label has none. (#106).
+- Hybrid binarization uses half as much memory for its grid of local thresholds, saving about 375 KB on a 12 megapixel image (#104).
+- With `EanAddOn.REQUIRE`, a row search can now find a later EAN or UPC label with a supplement when an earlier label has none (#106).
 - Aggressive mode can recover more blurred Aztec codes on small images. When the usual steps find nothing it may spend up to three extra attempts sharpening the image (#99, #110).
 - Fast and aggressive reads with `findAll` can recover more blurred or noisy QR and Aztec codes beside a linear barcode by sharpening one isolated crop. The extra search can increase reading time, most where a QR code shows its finder patterns but is too damaged to read (#95).
 - Fast and aggressive reads with `findAll` recover more small, faint Data Matrix symbols on printed sheets and beside linear barcodes. The extra local search can increase reading time (#94).
