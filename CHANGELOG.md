@@ -7,6 +7,11 @@ The release workflow takes the section of the tagged version as the notes of its
 ### Reading barcodes
 
 - In aggressive mode with supplements disabled, the reader can recover scratched EAN-13 and UPC-A labels on images up to 512 pixels on each side by combining brightness samples across rows. The extra search can take more time on misses (#115).
+
+### Native SDK, Python and CLI
+
+- The C SDK (ABI 1) and Python package can read and generate barcodes without a JVM. The standalone command reads image files and prints JSON. Builds cover Linux and macOS on x86-64 and ARM64, and Windows x64. Intel and Apple Silicon Macs require macOS 15 or later (#122).
+
 ## 0.6.0
 
 ### In short

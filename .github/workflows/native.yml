@@ -3,6 +3,8 @@ name: Native SDK, Python and CLI
 on:
   pull_request:
     paths:
+      - 'src/main/**'
+      - 'pom.xml'
       - 'native/**'
       - 'bindings/python/**'
       - '.github/workflows/native.yml'
