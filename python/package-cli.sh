@@ -12,9 +12,11 @@ if [[ -f "$dest/barleader.exe" ]]; then exe=barleader.exe; fi
 "$dest/$exe" src/test/resources/official/qrcode-1/13.png > "$dest/smoke.json"
 python - <<'PY'
 import json
+from importlib.metadata import distribution
 import platform
 from pathlib import Path
 import sys
+import sysconfig
 import zipfile
 
 dest = Path("target/python/cli")
@@ -28,4 +30,11 @@ with zipfile.ZipFile(Path("target/dist") / name, "w") as archive:
     archive.write(dest / exe, exe)
     for path in ["LICENSE", "NOTICE", "python/README.md"]:
         archive.write(path, Path(path).name)
+    license_file = Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"
+    if license_file.exists():
+        archive.write(license_file, "licenses/Python.txt")
+    for package in ("Pillow", "PyInstaller"):
+        for file in distribution(package).files or ():
+            if "licenses" in file.parts or file.name.upper().startswith("LICENSE"):
+                archive.write(file.locate(), f"licenses/{package}/{file.name}")
 PY
