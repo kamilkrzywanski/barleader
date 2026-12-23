@@ -20,17 +20,21 @@ ARCHIVES = {
 }
 
 
-def stage(destination, target):
+def stage(destination, target, source):
     with tempfile.TemporaryDirectory() as tmp:
         for rid, (platform, ext, digest) in ARCHIVES.items():
             if target and rid != target:
                 continue
             name = f"barleader-native-{platform}.zip"
-            path = Path(tmp) / name
-            subprocess.run(["curl", "-fsSL", "--retry", "4", "--proto", "=https",
-                            "-o", str(path), f"{BASE}/{name}"], check=True)
-            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                raise ValueError(f"SHA-256 mismatch for {name}")
+            # Release builds consume this run's tested SDKs, never the previous release.
+            if source:
+                path = source / name
+            else:
+                path = Path(tmp) / name
+                subprocess.run(["curl", "-fsSL", "--retry", "4", "--proto", "=https",
+                                "-o", str(path), f"{BASE}/{name}"], check=True)
+                if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                    raise ValueError(f"SHA-256 mismatch for {name}")
             folder = destination / rid / "native"
             folder.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(path) as archive:
@@ -42,12 +46,13 @@ def stage(destination, target):
                 for file in files:
                     with archive.open(file) as src, (folder / file).open("wb") as dst:
                         shutil.copyfileobj(src, dst)
-            print(f"Verified {rid} from v{VERSION}")
+            print(f"Staged {rid} from {source or BASE}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("destination", type=Path)
     parser.add_argument("--target", choices=ARCHIVES, help="Stage one SDK including its development files")
+    parser.add_argument("--source", type=Path, help="Directory of SDK archives from the current CI run")
     args = parser.parse_args()
-    stage(args.destination, args.target)
+    stage(args.destination, args.target, args.source)

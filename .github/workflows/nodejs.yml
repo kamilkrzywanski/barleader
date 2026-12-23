@@ -1,159 +1,43 @@
-name: Node.js package
+name: Publish to npm
 
 on:
-  pull_request:
-    paths:
-      - 'bindings/nodejs/**'
-      - 'bindings/fetch-sdk.py'
-      - 'bindings/sdk-version'
-      - '.github/workflows/nodejs.yml'
   workflow_dispatch:
     inputs:
-      delivery:
-        description: Build only, stage for manual 2FA approval, or publish using OIDC
-        type: choice
-        options: [test, stage, publish]
-        default: test
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+      digest:
+        description: SHA-256 of SHA256SUMS.txt from the release job
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency: npm-${{ inputs.tag }}
+
 jobs:
-  addon:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-22.04, rid: linux-x64 }
-          - { runner: ubuntu-22.04-arm, rid: linux-arm64 }
-          - { runner: macos-15, rid: osx-arm64 }
-          - { runner: macos-15-intel, rid: osx-x64 }
-          - { runner: windows-2022, rid: win-x64 }
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Link Node-API addon to the published SDK
-        working-directory: bindings/nodejs
-        shell: bash
-        env:
-          RID: ${{ matrix.rid }}
-        run: |
-          python ../fetch-sdk.py runtimes --target "$RID"
-          npm ci --ignore-scripts --no-audit
-          node node_modules/node-gyp/bin/node-gyp.js rebuild -- -Drid="$RID"
-          cp build/Release/barleader.node "runtimes/$RID/native/"
-          rm "runtimes/$RID/native/barleader.h"
-          if [[ "$RID" == win-x64 ]]; then rm "runtimes/$RID/native/barleader.lib"; fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: addon-${{ matrix.rid }}
-          path: bindings/nodejs/runtimes/
-          if-no-files-found: error
-
-  pack:
-    needs: addon
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: addon-*
-          merge-multiple: true
-          path: bindings/nodejs/runtimes
-      - working-directory: bindings/nodejs
-        run: |
-          cp ../../LICENSE ../../NOTICE .
-          npm version "$(cat ../sdk-version)" --no-git-tag-version --ignore-scripts
-          npm pack --ignore-scripts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: barleader-npm
-          path: bindings/nodejs/barleader-*.tgz
-          if-no-files-found: error
-
-  consumer:
-    needs: pack
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2022]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: barleader-npm
-          path: target
-      - name: Install outside the source tree and test JS and TypeScript
-        shell: bash
-        run: |
-          cp bindings/nodejs/tests/* target/
-          cd target
-          npm init -y
-          npm install --ignore-scripts --no-audit ./barleader-*.tgz typescript@5.9.3
-          node runtime.mjs
-          node consumer.mjs
-          npx --no-install tsc --strict --noEmit --target es2022 --module nodenext consumer.ts
-
   publish:
-    needs: consumer
-    if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'publish' && github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master'
     environment: npm
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: barleader-npm
-      - run: npm publish ./barleader-*.tgz --access public --ignore-scripts
-
-  stage:
-    needs: consumer
-    if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'stage' && github.ref == 'refs/heads/master'
-    environment: npm
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-          registry-url: https://registry.npmjs.org
-      - run: npm install --global npm@11.21.3 --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: barleader-npm
-      - name: Stage for approval on npmjs.com
+          persist-credentials: false
+      - name: Download and verify the tested npm artifacts
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
-        run: |
-          test -n "$NODE_AUTH_TOKEN" || { echo "Missing NPM_STAGE_TOKEN" >&2; exit 1; }
-          npm stage publish ./barleader-*.tgz --access public --ignore-scripts
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DIGEST: ${{ inputs.digest }}
+        run: bash scripts/release-download.sh npm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm publish ./dist/barleader-*.tgz --access public --ignore-scripts
