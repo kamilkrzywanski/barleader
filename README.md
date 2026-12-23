@@ -12,13 +12,13 @@ Barleader reads QR Code, Micro QR, Data Matrix, Aztec, PDF417, Code 128, Code 39
 
 ## Getting started
 
-The optional [native C SDK](native/USAGE.md) and [Python package](bindings/python/README.md) read and generate barcodes without a JVM. The macOS binaries require macOS 15 or later. See the [build instructions](bindings/python/RELEASE.md).
+The optional [native C SDK](native/USAGE.md) and [Python package](bindings/python/README.md) read and generate barcodes without a JVM. The macOS binaries require macOS 15 or later. Install with `python -m pip install "barleader[images]==0.6.1"`. See the [build instructions](bindings/python/RELEASE.md).
 
 ```xml
 <dependency>
     <groupId>io.github.kamilkrzywanski</groupId>
     <artifactId>barleader</artifactId>
-    <version>0.6.0</version>
+    <version>0.6.1</version>
 </dependency>
 ```
 

@@ -2,7 +2,7 @@
 
 The release workflow takes the section of the tagged version as the notes of its GitHub release.
 
-## Unreleased
+## 0.6.1
 
 ### Reading barcodes
 
@@ -11,6 +11,8 @@ The release workflow takes the section of the tagged version as the notes of its
 ### Native SDK, Python and CLI
 
 - The C SDK (ABI 1) and Python package can read and generate barcodes without a JVM. The standalone command reads image files and prints JSON. Builds cover Linux and macOS on x86-64 and ARM64, and Windows x64. Intel and Apple Silicon Macs require macOS 15 or later (#122).
+
+Install the Python package with `python -m pip install barleader==0.6.1` or `python -m pip install "barleader[images]==0.6.1"` for image files. For the C SDK, download the matching `barleader-native-*.zip` and keep both libraries together.
 
 ## 0.6.0
 
