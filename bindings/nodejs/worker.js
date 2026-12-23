@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 const { parentPort } = require('node:worker_threads');
-const os = { linux: 'linux', win32: 'win', darwin: 'osx' }[process.platform];
-const addon = require('./runtimes/' + os + '-' + process.arch + '/native/barleader.node');
+const runtime = require('./runtime');
+const rid = runtime(process.platform, process.arch);
+const addon = require('./runtimes/' + rid + '/native/barleader.node');
 
 parentPort.on('message', job => {
   if (job.op === 'close') {

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import zipfile
 
-VERSION = "0.6.1"
+VERSION = Path(__file__).with_name("sdk-version").read_text(encoding="ascii").strip()
 BASE = f"https://github.com/kamilkrzywanski/barleader/releases/download/v{VERSION}"
 # Pin the published bytes, including when a release asset is later replaced.
 ARCHIVES = {

@@ -4,7 +4,7 @@ Node.js 22+ on Linux (glibc 2.34+) or macOS 15+ on x64 and ARM64, and
 Windows x64. No JVM, build tools or runtime npm dependencies are needed.
 
 ```sh
-npm install barleader@0.6.1
+npm install barleader
 ```
 
 ```js
@@ -31,3 +31,35 @@ Calls run in order on a worker thread. Input is copied before dispatch.
 Await calls or bound concurrency when processing many large images.
 Use close() to drain requests and release the worker, which is recreated
 on demand. An idle worker does not keep your program running.
+
+An active native read can delay shutdown even if you call `process.exit()`.
+For time-sensitive programs set `timeoutMs` on each read and await `close()`
+before exiting. The budget is approximate and excludes time in the queue.
+
+## Read an image file
+
+Install the optional image decoder with `npm install sharp`. Flattening
+onto white keeps dark bars visible on transparent PNGs.
+
+```js
+import sharp from 'sharp';
+import { read, close } from 'barleader';
+
+try {
+  const { data, info } = await sharp('label.png')
+    .rotate()
+    .flatten({ background: '#fff' })
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const image = { pixels: data, width: info.width, height: info.height };
+  for (const hit of await read(image, { timeoutMs: 1000 }))
+    console.log(hit.format, hit.text);
+} finally {
+  await close();
+}
+```
+
+The single package includes binaries for all five targets. Installation
+can succeed on Alpine Linux (musl) and Windows ARM64, but native calls
+require glibc 2.34+ on Linux or an x64 Node.js process on Windows.
