@@ -461,7 +461,19 @@ final class Scan {
         if (finishFast(gray, candidates)) {
             return hits.list();
         }
+        Set<Symbology> requested = symbologies;
         readAggressive(gray, built);
+        // Blur can hide the bars from both locators. Only after every other read
+        // misses, give the sharpened rows one chance without the locator boxes.
+        // Keep the expensive band and angle searches gated by shown().
+        if (hits.isEmpty() && ScanFrame.pixels(gray) <= SMALL_FRAME && !stop()
+                && options.eanAddOn() != EanAddOn.REQUIRE
+                && wantsEan13OrUpca(requested) && !wantsEan13OrUpca(symbologies)) {
+            int angle = retailAngle(gray);
+            if (angle >= 0) {
+                readSharpRows(gray, angle, false);
+            }
+        }
         return hits.list();
     }
 
@@ -763,9 +775,11 @@ final class Scan {
         // The band crops often spend the last attempt. Fit the sharpened rows before them,
         // like the halves without an extra attempt slot, so the last scale still runs.
         if (hits.isEmpty() && !stop() && options.eanAddOn() != EanAddOn.REQUIRE
-                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
-                && ScanFrame.pixels(gray) <= 2_000_000) {
-            retryRetail(gray);
+                && wantsEan13OrUpca(symbologies) && ScanFrame.pixels(gray) <= 2_000_000) {
+            readSharpRows(gray, 0, true);
+            if (hits.isEmpty() && !stop()) {
+                readSharpRows(gray, 90, true);
+            }
         }
         wholeTail = true;
         if (fanout.parallel()) {
@@ -787,37 +801,57 @@ final class Scan {
         }
     }
 
+    private static boolean wantsEan13OrUpca(Set<Symbology> formats) {
+        return formats.contains(Symbology.EAN_13) || formats.contains(Symbology.UPC_A);
+    }
+
+    /**
+     * A soft barcode can lose its individual edges but still vary more across the
+     * bars than along them. Sampling every third pixel can alias narrow bars
+     * or overcount the horizontal edges of a short label. Require
+     * a quarter more contrast on one axis to avoid sharpening most empty frames.
+     */
+    private static int retailAngle(GrayU8 gray) {
+        int across = 0;
+        int down = 0;
+        for (int y = 1; y < gray.height - 1; y++) {
+            for (int x = 1; x < gray.width - 1; x++) {
+                across += Math.abs(gray.get(x - 1, y) - gray.get(x + 1, y));
+                down += Math.abs(gray.get(x, y - 1) - gray.get(x, y + 1));
+            }
+        }
+        if (across > 1.25 * down) {
+            return 0;
+        }
+        return down > 1.25 * across ? 90 : -1;
+    }
+
     /**
      * Sharpen only across the bars. The narrow filter recovers small labels, the
      * wider one recovers more defocused bars, and the strongest one is last
      * because it also amplifies noise. Never combine votes from different filters.
      */
-    private void retryRetail(GrayU8 gray) {
-        for (int angle : new int[]{0, 90}) {
+    private void readSharpRows(GrayU8 gray, int angle, boolean restrict) {
+        Transformed source = Geometry.rotateOrthogonal(gray, angle);
+        GrayU8 image = source.image();
+        boolean[] rows = restrict ? linearRows(image.width, image.height, source.toSource()) : null;
+        for (int radius : new int[]{2, 4, 1}) {
             if (stop()) {
                 return;
             }
-            Transformed source = Geometry.rotateOrthogonal(gray, angle);
-            GrayU8 image = source.image();
-            boolean[] rows = linearRows(image.width, image.height, source.toSource());
-            for (int radius : new int[]{2, 4, 1}) {
-                if (stop()) {
-                    return;
-                }
-                int amount = switch (radius) {
-                    case 2 -> 3;
-                    case 4 -> 1;
-                    default -> 5;
-                };
-                GrayU8 sharp = GrayImages.unsharpHorizontal(image, radius, amount);
-                if (budget.outOfTime()) {
-                    return;
-                }
-                BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
-                BarcodeHit hit = rowHit(source, EanHalves.repeated(bitmap), "ean-sharp");
-                if (hit != null && !budget.outOfTime() && hits.add(hit)) {
-                    return;
-                }
+            int amount = switch (radius) {
+                case 2 -> 3;
+                case 4 -> 1;
+                default -> 5;
+            };
+            GrayU8 sharp = GrayImages.unsharpHorizontal(image, radius, amount);
+            if (budget.outOfTime()) {
+                return;
+            }
+            BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(sharp)).restrictRows(rows);
+            BarcodeHit hit = rowHit(source, EanHalves.repeated(bitmap), "ean-sharp");
+            if (hit != null && !budget.outOfTime() && hits.add(hit)) {
+                return;
             }
         }
     }
@@ -1508,12 +1542,14 @@ final class Scan {
         if (found == null) {
             return null;
         }
+        // A late fit can read a format that shown() removed from the other searches.
+        Set<Symbology> formats = options.symbologies();
         Symbology symbology = Symbology.EAN_13;
         String text = found.text();
-        if (text.charAt(0) == '0' && symbologies.contains(Symbology.UPC_A)) {
+        if (text.charAt(0) == '0' && formats.contains(Symbology.UPC_A)) {
             symbology = Symbology.UPC_A;
             text = text.substring(1);
-        } else if (!symbologies.contains(Symbology.EAN_13)) {
+        } else if (!formats.contains(Symbology.EAN_13)) {
             return null;
         }
         PixelMap map = source.toSource();
