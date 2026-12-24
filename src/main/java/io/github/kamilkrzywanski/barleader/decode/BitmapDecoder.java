@@ -39,6 +39,7 @@ import java.util.function.Supplier;
  */
 public final class BitmapDecoder {
 
+    static final String COVERAGE = "original-coverage";
     static final String INK_GRID = "original-ink-grid";
 
     private static final double MIN_LINEAR_SPAN_SQ = 30.0 * 30.0;
@@ -461,13 +462,13 @@ public final class BitmapDecoder {
                 corners,
                 linearOrientation(found.upsideDown(), rotationDegrees),
                 confidence,
-                grid != null && grid.expanded() ? INK_GRID : attempt,
+                grid != null && grid.attempt() != null ? grid.attempt() : attempt,
                 null,
                 found.addOn()
         ));
     }
 
-    private record GridRead(UpcEanScanner.Found found, boolean expanded) {
+    private record GridRead(UpcEanScanner.Found found, String attempt) {
     }
 
     // A hard sampled grid is meaningful only on unfiltered, nearly binary
@@ -477,6 +478,10 @@ public final class BitmapDecoder {
         int y = image.getHeight() / 2;
         if (width < 81 || width > 512 || y < 8) {
             return null;
+        }
+        var coverage = RetailCoverage.read(source, width, image.getHeight(), formats);
+        if (coverage != null) {
+            return new GridRead(coverage, COVERAGE);
         }
         int[] center = image.runs(y, false);
         if (center == null || center.length != 45 && center.length != 61) {
@@ -522,7 +527,7 @@ public final class BitmapDecoder {
         }
         var found = new UpcEanScanner.Found(type, text, center[0],
                 width - center[center.length - 1] - 1, y, sampled.upsideDown(), "", 1, false);
-        return new GridRead(found, sampled.expanded());
+        return new GridRead(found, sampled.expanded() ? INK_GRID : null);
     }
 
     /**

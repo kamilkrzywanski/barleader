@@ -52,6 +52,21 @@ final class UpcEanDecoder {
             0x07, 0x0B, 0x0D, 0x0E, 0x13, 0x19, 0x1C, 0x15, 0x16, 0x1A
     };
 
+    /** Seven modules of an L digit, starting with white. Built once for the coverage templates. */
+    static String oddDigit(int digit) {
+        StringBuilder bits = new StringBuilder(7);
+        boolean dark = false;
+        for (int run : L[digit]) {
+            bits.append((dark ? "1" : "0").repeat(run));
+            dark = !dark;
+        }
+        return bits.toString();
+    }
+
+    static int leadingDigit(int parity) {
+        return indexOf(FIRST_DIGIT, parity);
+    }
+
     private UpcEanDecoder() {
     }
 
@@ -266,7 +281,7 @@ final class UpcEanDecoder {
         if (next == null) {
             return null;
         }
-        int first = indexOf(FIRST_DIGIT, parity[0]);
+        int first = leadingDigit(parity[0]);
         if (first < 0) {
             return null;
         }
@@ -526,7 +541,7 @@ final class UpcEanDecoder {
     }
 
     /** {@code GTIN::IsCheckDigitValid}. */
-    private static boolean gtin(String digits) {
+    static boolean gtin(String digits) {
         if (digits.length() < 2) {
             return false;
         }
