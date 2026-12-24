@@ -45,7 +45,6 @@ jobs:
       - name: Choose builds for this revision
         id: plan
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           READER_ONLY: ${{ inputs.reader_only }}
           GH_TOKEN: ${{ github.event_name == 'schedule' && github.token || '' }}
         run: python3 scripts/ci_plan.py | tee -a "$GITHUB_OUTPUT"

@@ -25,12 +25,12 @@ class BuildSelection(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(pull_request(paths), expected)
 
-    @patch.dict(os.environ, BASE_SHA="base")
+    @patch.dict(os.environ, clear=True)
     @patch("ci_plan.subprocess.check_output")
-    def test_move_across_packages(self, git):
+    def test_move_diff_uses_merge_first_parent(self, git):
         git.return_value = b"bindings/dotnet/a file\0bindings/nodejs/a file\0"
         self.assertEqual(plan("pull_request"), {"native", "nodejs", "dotnet"})
-        git.assert_called_once_with(["git", "diff", "--no-renames", "--name-only", "-z", "base", "HEAD", "--"])
+        git.assert_called_once_with(["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD", "--"])
 
     @patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo", GITHUB_SHA="revision", READER_ONLY="false")
     @patch("ci_plan.subprocess.check_output")
