@@ -136,6 +136,10 @@ public final class SourceCheck {
      * {@code recovered_ean_source_agreement}.
      */
     public static boolean agrees(GrayU8 frame, double[] polygon, String text) {
+        return agrees(frame, polygon, text, 0.65);
+    }
+
+    static boolean agrees(GrayU8 frame, double[] polygon, String text, double minimum) {
         double[][] rows = new double[3][256];
         double[] norms = lines(frame, polygon, rows);
         double height = (Math.hypot(polygon[6] - polygon[0], polygon[7] - polygon[1]) + Math.hypot(polygon[4] - polygon[2], polygon[5] - polygon[3])) / 2;
@@ -153,7 +157,12 @@ public final class SourceCheck {
             for (int i = 0; i < 3; i++) {
                 for (int j = i + 1; j < 3; j++) {
                     if (best[i] < 0 && best[i] * best[i] >= 0.65 && best[j] < 0 && best[j] * best[j] >= 0.65 && (j - i) * 0.3 * height >= 2) {
-                        return true;
+                        // Require two usable lines. A strong pair survives damage to the
+                        // third, while the mean can support one slightly weaker line.
+                        if (best[i] * best[i] >= minimum && best[j] * best[j] >= minimum
+                                || meanFit(best, norms) >= minimum) {
+                            return true;
+                        }
                     }
                 }
             }
@@ -232,7 +241,10 @@ public final class SourceCheck {
     private static double fit(GrayU8 frame, double[] polygon, float[] bits) {
         double[][] rows = new double[3][256];
         double[] norms = lines(frame, polygon, rows);
-        double[] best = follow(rows, norms, bits, null);
+        return meanFit(follow(rows, norms, bits, null), norms);
+    }
+
+    private static double meanFit(double[] best, double[] norms) {
         double sum = 0;
         int count = 0;
         for (int j = 0; j < 3; j++) {

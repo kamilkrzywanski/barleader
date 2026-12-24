@@ -14,6 +14,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - Aztec detection and the region checks in `findAll` allocate fewer temporary arrays. In a local JVM test on 115 photos with `fast` and `findAll`, the reader allocated about 10% fewer bytes. (#144).
 - In aggressive mode, the reader checks two independent sets of rows before accepting a single result from a small, scratched EAN-13 or UPC-A label. Both sets must match the full bar pattern (#133).
 - When `findAll` would return no results in fast or aggressive mode, the reader rechecks a two-line EAN-13 or UPC-A candidate against the original image. This applies when supplements are ignored (#134).
+- In fast and aggressive modes, `findAll` can recover more EAN-13 and UPC-A labels on sheets after finding three distinct numbers along the same axis. This applies when supplements are ignored (#152).
 - Aggressive mode can recover some small, isolated Data Matrix prints with separated dots, thin gaps or excess ink (#135).
 - On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
 - The reader fits a common module grid across very narrow, sharply sampled EAN-8, EAN-13 and UPC-A labels. The improvement was limited to point-sampled images in testing (#137).

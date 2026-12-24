@@ -17,6 +17,7 @@ import io.github.kamilkrzywanski.barleader.decode.HitCollector;
 import io.github.kamilkrzywanski.barleader.decode.MaxiLocator;
 import io.github.kamilkrzywanski.barleader.decode.Pdf417Fit;
 import io.github.kamilkrzywanski.barleader.decode.ProfileLines;
+import io.github.kamilkrzywanski.barleader.decode.SheetRows;
 import io.github.kamilkrzywanski.barleader.decode.SourceCheck;
 import io.github.kamilkrzywanski.barleader.decode.StripBands;
 import io.github.kamilkrzywanski.barleader.image.BinaryBitmap;
@@ -58,6 +59,9 @@ final class Scan {
      * of aggressive mode after the ±15/±30 angles look for the matrix formats and PDF417 alone.
      */
     private Set<Symbology> symbologies;
+    /** Collect separately so extra reads cannot short-circuit the ordinary ladder. */
+    private List<BarcodeHit> sheetResults;
+    private boolean allowSheet;
     /** Set by {@link #run(GrayU8, GrayU8)}, which knows the image the corners are in. */
     private HitCollector hits = new HitCollector();
     private final RegionLocalizer localizer = new RegionLocalizer();
@@ -199,6 +203,11 @@ final class Scan {
         if (deferred == null) {
             luma = frame.luminance(gray, luma);
         }
+        // Only the top-level frame appends the extra results. A crop or a
+        // colour projection runs runWhole directly and must not spend an
+        // attempt collecting labels that its caller would discard.
+        allowSheet = options.findAll() && options.mode() != DecodeMode.QUICK
+                && options.eanAddOn() == EanAddOn.IGNORE && wantsEan13OrUpca(options.symbologies());
         GrayU8 work = frame.image();
         List<BarcodeHit> found = readReduced(work);
         boolean checkRetail = !found.isEmpty() && options.mode() == DecodeMode.AGGRESSIVE
@@ -230,6 +239,12 @@ final class Scan {
         if (!options.findAll() && found.size() > 1) {
             found = List.of(found.get(0));
         }
+        if (allowSheet) {
+            readSheet(work, found);
+        }
+        if (sheetResults != null && !sheetResults.isEmpty()) {
+            found = SheetRows.append(work, found, sheetResults);
+        }
         return frame.toSource(found);
     }
 
@@ -241,6 +256,18 @@ final class Scan {
             }
         }
         return true;
+    }
+
+    private void readSheet(GrayU8 gray, List<BarcodeHit> found) {
+        if (sheetResults != null || found.size() < 3 || stop()) {
+            return;
+        }
+        int direction = SheetRows.axis(found);
+        if (direction < 0) {
+            return;
+        }
+        budget.count();
+        sheetResults = SheetRows.read(gray, direction == 1, found, options.symbologies(), budget::outOfTime);
     }
 
     private List<BarcodeHit> readReduced(GrayU8 work) {
@@ -2404,6 +2431,9 @@ final class Scan {
                     }
                 }
                 acceptBand(lines);
+                if (allowSheet && !hits.isEmpty()) {
+                    readSheet(gray, hits.list());
+                }
             } else if (!lines.isEmpty()) {
                 // Without findAll a read returns one symbol: the first of the strongest box. One
                 // that the frame does not confirm waits for the crops, and counts when they read nothing.

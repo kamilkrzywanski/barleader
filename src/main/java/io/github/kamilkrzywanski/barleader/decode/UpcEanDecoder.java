@@ -129,7 +129,10 @@ final class UpcEanDecoder {
      * first guard of the row, as a thresholded image is read.
      */
     static Span decodeSpan(int[] runs, boolean addOn, boolean require, boolean everyGuard) {
-        View next = OneDRow.View.of(runs);
+        return decodeSpan(OneDRow.View.of(runs), addOn, require, everyGuard);
+    }
+
+    static Span decodeSpan(View next, boolean addOn, boolean require, boolean everyGuard) {
         boolean later = false;
         // ODReader's DoDecode with tryHarder: a failed try goes on from the bar after its guard, so
         // two strokes of a letter in front of the symbol, a guard to look at, do not cost the row.
