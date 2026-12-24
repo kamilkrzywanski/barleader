@@ -48,7 +48,10 @@ async function decode(blob) {
     checkSize(width, height);
     const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
     context.drawImage(bitmap, 0, 0);
-    return context.getImageData(0, 0, width, height);
+    // The canvas gives us a private buffer. Unlike caller-provided ImageData,
+    // it can be flattened in place and used directly by the reader.
+    const { data } = context.getImageData(0, 0, width, height);
+    return { width, height, input: flatten(data) };
   } finally {
     bitmap.close();
   }
@@ -106,7 +109,7 @@ export function createReader(wasm, chosen = () => {}) {
     const filter = formats === undefined ? '' : Array.from(formats, formatName).join(',');
     if (image === null || typeof image !== 'object') throw new TypeError('Expected an image');
     // The caller may reuse the pixels as soon as this function first waits, so copy them before.
-    const source = typeof Blob === 'function' && image instanceof Blob ? decode(image).then(copy) : copy(image);
+    const source = typeof Blob === 'function' && image instanceof Blob ? decode(image) : copy(image);
 
     // A failed download may succeed the next time.
     engine ??= load(wasm, chosen).catch(error => {
