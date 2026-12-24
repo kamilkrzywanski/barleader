@@ -39,6 +39,11 @@ public final class HitCollector {
         this.image = image;
     }
 
+    /** The sheet reader already confirmed these exact digits across several rows. */
+    boolean keepsText(BarcodeHit hit) {
+        return hit.equals(crossChecked(hit, true));
+    }
+
     public boolean add(BarcodeHit hit) {
         if (hit.text().isBlank()) {
             return false;
