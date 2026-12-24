@@ -254,6 +254,18 @@ final class Scan {
             luma = original;
         }
         hits = new HitCollector(gray);
+        // On 1,200 scratched EANs, waiting for the tail let 66 wrong reads
+        // win, versus 9 here. With findAll keep the late search so other
+        // symbols still get all the ordinary candidate and variant passes.
+        if (options.mode() == DecodeMode.AGGRESSIVE && !options.findAll() && !stop()
+                && options.eanAddOn() == EanAddOn.IGNORE && wantsEan13OrUpca(symbologies)
+                && interruptedBars(gray)) {
+            medianTried = true;
+            readMedian(gray, true);
+        }
+        if (stop()) {
+            return hits.list();
+        }
         tryOriginals(gray);
         List<BarcodeHit> read = ladder(gray);
         if (!options.findAll() || !whole || wholeTail || read.isEmpty() || options.mode() == DecodeMode.QUICK) {
@@ -265,6 +277,7 @@ final class Scan {
 
     /** Whether the steps of aggressive mode after its angles ran on the whole frame, which {@link #readTextureBoxes} then leaves out. */
     private boolean wholeTail;
+    private boolean medianTried;
     /** The most boxes {@link #readTextureBoxes} reads, the heaviest first. */
     private static final int TEXTURE_BOXES = 4;
     /** How far around a patch its box reaches, in its width and height. */
@@ -480,6 +493,53 @@ final class Scan {
             accept(found);
             if (hits.isEmpty()) {
                 hits = before;
+            }
+        }
+    }
+
+    // Dark pixels along a bar see mostly transverse edges. Require enough
+    // edges along the bars as well to suggest scratches, in either orientation.
+    private static boolean interruptedBars(GrayU8 gray) {
+        if (Math.min(gray.width, gray.height) < 48 || Math.max(gray.width, gray.height) > 512) {
+            return false;
+        }
+        int strongX = 0, strongY = 0, ink = 0;
+        for (int y = 8; y < gray.height - 8; y += 3) {
+            for (int x = 8; x < gray.width - 8; x += 3) {
+                int p = gray.get(x, y);
+                if (p > 110) {
+                    continue;
+                }
+                ink++;
+                if (gray.get(x + 2, y) - p > 80 || gray.get(x - 2, y) - p > 80) {
+                    strongX++;
+                }
+                if (gray.get(x, y + 2) - p > 80 || gray.get(x, y - 2) - p > 80) {
+                    strongY++;
+                }
+            }
+        }
+        int major = Math.max(strongX, strongY);
+        int minor = Math.min(strongX, strongY);
+        return ink >= 80 && major * 3 >= ink && major > minor * 2 && minor * 40 >= ink;
+    }
+
+    private void readMedian(GrayU8 gray, boolean early) {
+        // A scratch can move from digit to digit along the bars. Combine two
+        // independent sets of rows before accepting a damaged row's checksum.
+        if (hits.isEmpty() && !stop() && options.eanAddOn() == EanAddOn.IGNORE
+                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
+                && Math.max(gray.width, gray.height) <= 512) {
+            for (int angle : new int[]{0, 90}) {
+                if (stop()) {
+                    return;
+                }
+                Transformed source = Geometry.rotateOrthogonal(gray, angle);
+                BarcodeHit hit = rowHit(source, StackedRows.read(source.image()), "ean-median");
+                if (hit != null && !budget.outOfTime() && (early ? hits.addEarlyMedian(hit) : hits.add(hit))) {
+                    // Stop rotating this label, but let findAll search the remaining regions.
+                    break;
+                }
             }
         }
     }
@@ -857,22 +917,8 @@ final class Scan {
                 readSharpRows(gray, 90, true);
             }
         }
-        // A scratch can move from digit to digit along the bars. Try the median
-        // profile only after the individual rows and sharpening missed.
-        if (hits.isEmpty() && !stop() && options.eanAddOn() == EanAddOn.IGNORE
-                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
-                && Math.max(gray.width, gray.height) <= 512) {
-            for (int angle : new int[]{0, 90}) {
-                if (stop()) {
-                    return;
-                }
-                Transformed source = Geometry.rotateOrthogonal(gray, angle);
-                BarcodeHit hit = rowHit(source, StackedRows.read(source.image()), "ean-median");
-                if (hit != null && !budget.outOfTime() && hits.add(hit)) {
-                    // Stop rotating this label, but let findAll search the remaining regions.
-                    break;
-                }
-            }
+        if (!medianTried) {
+            readMedian(gray, false);
         }
         wholeTail = true;
         if (fanout.parallel()) {
