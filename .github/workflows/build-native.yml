@@ -6,6 +6,9 @@ on:
       version:
         type: string
         required: true
+      linux_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +18,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2022]
+        runner: >-
+          ${{ fromJSON(inputs.linux_only
+            && '["ubuntu-22.04"]'
+            || '["ubuntu-22.04","ubuntu-22.04-arm","macos-15-intel","macos-15","windows-2022"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     defaults:
@@ -74,12 +80,14 @@ jobs:
             awk -F. '$1 > 15 || ($1 == 15 && ($2 > 0 || $3 > 0)) { exit 1 }' <<< "$minimum"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.linux_only }}
         with:
           name: native-${{ matrix.runner }}
           path: target/dist/
           if-no-files-found: error
 
   check-packages:
+    if: ${{ !inputs.linux_only }}
     needs: build
     runs-on: ubuntu-latest
     steps:
