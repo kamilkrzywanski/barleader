@@ -1,0 +1,73 @@
+name: Browser package
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src/main/**'
+      - 'bindings/wasm/**'
+      - 'bindings/python/tests/test_eci.py'
+      - '.github/workflows/wasm.yml'
+  pull_request:
+    paths:
+      - 'src/main/**'
+      - 'bindings/wasm/**'
+      - 'bindings/python/tests/test_eci.py'
+      - '.github/workflows/wasm.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: bindings/wasm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-wasm-${{ hashFiles('bindings/wasm/pom.xml') }}
+      - run: ./build.sh
+      - name: Read the corpus on the JVM
+        run: java -cp target/classes tests/Corpus.java target/corpus
+      - name: Interface and JavaScript build in Node.js
+        run: |
+          node tests/api.mjs
+          node tests/parity.mjs js
+      - name: Same results in Chrome
+        run: node tests/browser.mjs google-chrome
+      - name: Same results in Firefox
+        run: node tests/browser.mjs firefox
+      - run: npm pack --ignore-scripts
+      - name: Install outside the source tree, check the types and bundle for a browser
+        run: |
+          mkdir "$RUNNER_TEMP/consumer"
+          cp tests/consumer.ts "$RUNNER_TEMP/consumer"
+          tarball=$PWD/$(ls barleader-wasm-*.tgz)
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y
+          npm pkg set type=module
+          npm install --ignore-scripts --no-audit "$tarball" typescript@5.9.3 vite@7.1.3
+          npx --no-install tsc --strict --noEmit --target es2022 --module nodenext --lib es2022,dom consumer.ts
+          echo '<script type="module" src="consumer.ts"></script>' > index.html
+          npx --no-install vite build --logLevel warn
+          ls dist/assets/*.wasm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: barleader-wasm
+          path: bindings/wasm/barleader-wasm-*.tgz
+          if-no-files-found: error
