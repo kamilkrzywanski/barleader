@@ -253,7 +253,7 @@ public final class EanRuns {
     }
 
     /** The GTIN check of thirteen digits. */
-    static boolean checksum(int[] digits) {
+    public static boolean checksum(int[] digits) {
         int sum = 0;
         for (int i = 0; i < 13; i++) {
             sum += digits[i] * (i % 2 == 0 ? 1 : 3);

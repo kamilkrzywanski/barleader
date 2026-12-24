@@ -32,6 +32,26 @@ public final class SourceCheck {
      * first two along the symbol, read as another text than {@code text}, thirteen digits.
      */
     public static boolean contradicted(GrayU8 frame, double[] polygon, String text) {
+        return alternative(frame, polygon, text) != null;
+    }
+
+    /**
+     * A reader can turn a bad check digit into a valid GTIN by misreading a different digit.
+     * Reject it only when two lines agree on the same invalid sequence and its bars explain
+     * the original pixels better. A damaged valid label can also give two bad lines, so require
+     * both a good fit and a margin over the proposed text. Never return the invalid digits.
+     */
+    static boolean invalidPrint(GrayU8 frame, double[] polygon, String text) {
+        int[] digits = alternative(frame, polygon, text);
+        if (digits == null || EanRuns.checksum(digits)) {
+            return false;
+        }
+        double rival = fit(frame, polygon, EanRuns.modules(digits));
+        return rival >= 0.65 && rival > fit(frame, polygon, text) + 0.02;
+    }
+
+    /** The first different sequence repeated on two distinct lines, regardless of checksum. */
+    private static int[] alternative(GrayU8 frame, double[] polygon, String text) {
         int[] expected = new int[13];
         for (int i = 0; i < 13; i++) {
             expected[i] = text.charAt(i) - '0';
@@ -97,11 +117,11 @@ public final class SourceCheck {
                     conflicts.add(digits);
                     counts.add(new int[]{1});
                 } else if (++counts.get(at)[0] >= 2) {
-                    return true;
+                    return digits;
                 }
             }
         }
-        return false;
+        return null;
     }
 
     /**
