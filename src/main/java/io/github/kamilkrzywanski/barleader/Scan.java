@@ -573,6 +573,16 @@ final class Scan {
         if (finishFast(gray, candidates)) {
             return hits.list();
         }
+        if (hits.isEmpty() && !stop() && symbologies.contains(Symbology.DATA_MATRIX)) {
+            GrayU8 repaired = PrintRepair.apply(gray);
+            if (repaired != null) {
+                tryGray(repaired, PixelMap.IDENTITY, "dm-print", 0, false,
+                        EnumSet.of(Symbology.DATA_MATRIX), 0.72, options.findAll());
+            }
+            if (stop()) {
+                return hits.list();
+            }
+        }
         Set<Symbology> requested = symbologies;
         readAggressive(gray, built);
         // Blur can hide the bars from both locators. Only after every other read
