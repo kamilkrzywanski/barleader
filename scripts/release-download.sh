@@ -6,6 +6,7 @@ set -euo pipefail
 version=${TAG#v}
 case "$1" in
   npm) pattern="barleader-$version.tgz"; count=1 ;;
+  npm-wasm) pattern="barleader-wasm-$version.tgz"; count=1 ;;
   nuget) pattern="Barleader.$version.nupkg"; count=1 ;;
   pypi) pattern="barleader-$version-py3-none-*.whl"; count=5 ;;
   *) exit 1 ;;

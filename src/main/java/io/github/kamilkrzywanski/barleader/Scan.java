@@ -844,7 +844,37 @@ final class Scan {
             return true;
         }
         budget.lendSince(before);
+        if (hits.isEmpty() && colour != null && !stop() && budget.attempts() < options.maxAttempts()) {
+            GrayU8 projected = Chroma.project(colour, gray, budget::outOfTime);
+            if (projected != null) {
+                readProjection(projected);
+                if (hits.isEmpty() && !stop() && budget.attempts() < options.maxAttempts()) {
+                    readProjection(GrayImages.invert(projected));
+                }
+            }
+        }
         return stop();
+    }
+
+    // A projected frame has its own contrast and format evidence. Use the
+    // normal fast checks, with at most five attempts per polarity charged
+    // to this scan. The child has no colour input and cannot recurse.
+    private void readProjection(GrayU8 image) {
+        int remaining = options.maxAttempts() - budget.attempts();
+        if (remaining <= 0 || stop()) {
+            return;
+        }
+        ReadOptions limited = options.mode(DecodeMode.FAST)
+                .maxAttempts(Math.min(5, remaining)).timeBudgetMillis(budget.remainingMillis());
+        Scan retry = new Scan(limited, fanout);
+        List<BarcodeHit> read = retry.runWhole(image, image);
+        budget.charge(retry.budget);
+        if (!budget.outOfTime()) {
+            for (BarcodeHit hit : read) {
+                hits.add(new BarcodeHit(hit.text(), hit.symbology(), hit.corners(), hit.orientationDegrees(),
+                        Math.min(hit.confidence(), 0.72), "chroma-" + hit.attempt(), hit.bytes(), hit.addOn(), hit.details()));
+            }
+        }
     }
 
     private void readAggressive(GrayU8 gray, AtomicReferenceArray<Object> built) {
