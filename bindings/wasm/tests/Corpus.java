@@ -13,9 +13,11 @@ import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -35,8 +37,26 @@ public class Corpus {
         samples("official", 2);
         samples("official-rows", 5);
         charsets();
+        replay();
         Files.writeString(out.resolve("cases.json"), "[\n" + String.join(",\n", cases) + "\n]\n");
         System.out.println(cases.size() + " cases");
+    }
+
+    /** A shared decoder bug can agree across builds. Check the printed labels first. */
+    private static void replay() throws IOException {
+        Path dir = SAMPLES.resolve("replay");
+        for (String line : Files.readAllLines(dir.resolve("manifest.tsv"))) {
+            String[] fields = line.split("\t");
+            BufferedImage image = ImageIO.read(dir.resolve(fields[0]).toFile());
+            List<BarcodeHit> hits = add("replay/" + fields[0], image, false, "fast", true, false);
+            boolean matches = fields[1].equals("-") ? hits.isEmpty() : hits.size() == 1
+                    && hits.get(0).symbology().name().equals(fields[1])
+                    && hits.get(0).text().equals(fields[2])
+                    && Arrays.equals(hits.get(0).bytes(), fields[2].getBytes(StandardCharsets.US_ASCII));
+            if (!matches) {
+                throw new AssertionError("Expected " + line + ", got " + hits);
+            }
+        }
     }
 
     /** Every nth sample image, in turn as luminance and in colour, with options that vary. */
@@ -99,7 +119,8 @@ public class Corpus {
         text.setLength(0);
     }
 
-    private static void add(String name, BufferedImage source, boolean colour, String mode, boolean all, boolean every)
+    private static List<BarcodeHit> add(String name, BufferedImage source, boolean colour, String mode,
+                                        boolean all, boolean every)
             throws IOException {
         int width = source.getWidth();
         int height = source.getHeight();
@@ -135,12 +156,16 @@ public class Corpus {
             options = options.symbologies(EnumSet.allOf(Symbology.class));
         }
         List<BarcodeHit> hits = colour ? READER.read(image, options) : READER.read(bytes, width, height, options);
+        if (name.startsWith("replay/") && !hits.equals(BarcodeReader.parallel().read(bytes, width, height, options))) {
+            throw new AssertionError("Parallel reader disagreed on " + name);
+        }
         Files.write(out.resolve(cases.size() + ".bin"), bytes);
         cases.add("{\"name\":" + json(name) + ",\"colour\":" + colour + ",\"width\":" + width + ",\"height\":" + height
                 + ",\"mode\":\"" + mode + "\",\"findAll\":" + all
                 + ",\"formats\":" + (every ? EnumSet.allOf(Symbology.class).stream().map(s -> json(s.name()))
                 .collect(Collectors.joining(",", "[", "]")) : "null")
                 + ",\"hits\":" + hits.stream().map(Corpus::json).collect(Collectors.joining(",", "[", "]")) + "}");
+        return hits;
     }
 
     private static String json(BarcodeHit hit) {
