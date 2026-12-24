@@ -438,8 +438,14 @@ public final class BitmapDecoder {
             return List.of();
         }
         // A thresholded image is read as every image was, without the late reads of the scan.
-        UpcEanScanner.Found found = UpcEanScanner.read(image, symbologies, addOn,
-                candidate -> eanCounts(source, image, toSource, attempt, symbologies, binary, candidate), !binary);
+        UpcEanScanner.Found found = null;
+        if (!binary && "original-hybrid".equals(attempt) && addOn == EanAddOn.IGNORE) {
+            found = sampledRetail(source, image, symbologies);
+        }
+        if (found == null) {
+            found = UpcEanScanner.read(image, symbologies, addOn,
+                    candidate -> eanCounts(source, image, toSource, attempt, symbologies, binary, candidate), !binary);
+        }
         if (found == null) {
             return List.of();
         }
@@ -456,6 +462,58 @@ public final class BitmapDecoder {
                 null,
                 found.addOn()
         ));
+    }
+
+    // A hard sampled grid is meaningful only on unfiltered, nearly binary
+    // pixels. Intermediate tones carry extra information for the subpixel reader.
+    private static UpcEanScanner.Found sampledRetail(GrayLuminanceSource source, BinaryBitmap image, Set<Symbology> formats) {
+        int width = image.getWidth();
+        int y = image.getHeight() / 2;
+        if (width < 81 || width > 512 || y < 8) {
+            return null;
+        }
+        int[] center = image.runs(y, false);
+        if (center == null || center.length != 45 && center.length != 61
+                || width - center[0] - center[center.length - 1] > 143) {
+            return null;
+        }
+        if (center.length == 45 ? !formats.contains(Symbology.EAN_8)
+                : !formats.contains(Symbology.EAN_13) && !formats.contains(Symbology.UPC_A)) {
+            return null;
+        }
+        byte[] row = new byte[width];
+        for (int line = y - 3; line <= y + 3; line += 3) {
+            if (!java.util.Arrays.equals(center, image.runs(line, false))) {
+                return null;
+            }
+            source.getRow(line, row);
+            int min = 255, max = 0;
+            for (byte sample : row) {
+                min = Math.min(min, sample & 255);
+                max = Math.max(max, sample & 255);
+            }
+            if (max - min < 80) {
+                return null;
+            }
+            for (byte sample : row) {
+                int value = sample & 255;
+                if (value > min + 20 && value < max - 20) {
+                    return null;
+                }
+            }
+        }
+        var sampled = UpcEanDecoder.sampled(center);
+        if (sampled == null) {
+            return null;
+        }
+        String text = sampled.text();
+        Symbology type = text.length() == 8 ? Symbology.EAN_8 : Symbology.EAN_13;
+        if (type == Symbology.EAN_13 && text.startsWith("0") && formats.contains(Symbology.UPC_A)) {
+            type = Symbology.UPC_A;
+            text = text.substring(1);
+        }
+        return formats.contains(type) ? new UpcEanScanner.Found(type, text, center[0],
+                width - center[center.length - 1] - 1, y, sampled.upsideDown(), "", 1, false) : null;
     }
 
     /**

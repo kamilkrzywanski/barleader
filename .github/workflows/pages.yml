@@ -1,0 +1,43 @@
+name: Browser demo
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'pom.xml'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'src/main/**'
+      - 'src/test/resources/**'
+      - 'bindings/wasm/**'
+      - 'bindings/python/tests/test_eci.py'
+      - '.github/workflows/build-wasm.yml'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    uses: ./.github/workflows/build-wasm.yml
+    with:
+      # The same package rehearsal as pull requests. The site uses the root POM version.
+      version: '0.0.0'
+
+  deploy:
+    needs: browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

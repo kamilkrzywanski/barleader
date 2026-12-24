@@ -66,6 +66,8 @@ final class Scan {
     private final ScanBudget budget;
     /** A read of the candidates first that waits for the variants of the whole frame ({@link #confirmedEarly}). */
     private HitCollector held;
+    /** The strongest box's two-line retail read, only for an otherwise empty findAll. */
+    private BarcodeHit spareLine;
     /** Crops from the band search, reused by the late unsharp that sits in the gaussian slot. */
     private List<LinearBand.Crop> bandCrops = List.of();
     /** The colour image read, whose brightest and darkest channels fast mode reads last ({@link #channelReads}). */
@@ -208,6 +210,13 @@ final class Scan {
         }
         if (found.isEmpty()) {
             found = runWhole(work, null);
+            // Never let a weak two-line candidate suppress a later, stronger read.
+            if (found.isEmpty() && options.findAll() && spareLine != null && !budget.outOfTime()) {
+                HitCollector last = new HitCollector(work);
+                if (last.add(spareLine) && symbologies.contains(last.list().get(0).symbology()) && !budget.outOfTime()) {
+                    found = last.list();
+                }
+            }
         } else if (checkRetail) {
             // A small EAN beside a QR can disappear when halved. Give the original, including
             // its turned retail rows, the first say before accepting a QR from the copy.
@@ -255,6 +264,18 @@ final class Scan {
             luma = original;
         }
         hits = new HitCollector(gray);
+        // On 1,200 scratched EANs, waiting for the tail let 66 wrong reads
+        // win, versus 9 here. With findAll keep the late search so other
+        // symbols still get all the ordinary candidate and variant passes.
+        if (options.mode() == DecodeMode.AGGRESSIVE && !options.findAll() && !stop()
+                && options.eanAddOn() == EanAddOn.IGNORE && wantsEan13OrUpca(symbologies)
+                && interruptedBars(gray)) {
+            medianTried = true;
+            readMedian(gray, true);
+        }
+        if (stop()) {
+            return hits.list();
+        }
         tryOriginals(gray);
         // The pure decoder uses the bounds of all the ink. With other
         // printing or several symbols, locate the rings before trying crops.
@@ -274,6 +295,7 @@ final class Scan {
 
     /** Whether the steps of aggressive mode after its angles ran on the whole frame, which {@link #readTextureBoxes} then leaves out. */
     private boolean wholeTail;
+    private boolean medianTried;
     /** The most boxes {@link #readTextureBoxes} reads, the heaviest first. */
     private static final int TEXTURE_BOXES = 4;
     /** How far around a patch its box reaches, in its width and height. */
@@ -493,6 +515,53 @@ final class Scan {
         }
     }
 
+    // Dark pixels along a bar see mostly transverse edges. Require enough
+    // edges along the bars as well to suggest scratches, in either orientation.
+    private static boolean interruptedBars(GrayU8 gray) {
+        if (Math.min(gray.width, gray.height) < 48 || Math.max(gray.width, gray.height) > 512) {
+            return false;
+        }
+        int strongX = 0, strongY = 0, ink = 0;
+        for (int y = 8; y < gray.height - 8; y += 3) {
+            for (int x = 8; x < gray.width - 8; x += 3) {
+                int p = gray.get(x, y);
+                if (p > 110) {
+                    continue;
+                }
+                ink++;
+                if (gray.get(x + 2, y) - p > 80 || gray.get(x - 2, y) - p > 80) {
+                    strongX++;
+                }
+                if (gray.get(x, y + 2) - p > 80 || gray.get(x, y - 2) - p > 80) {
+                    strongY++;
+                }
+            }
+        }
+        int major = Math.max(strongX, strongY);
+        int minor = Math.min(strongX, strongY);
+        return ink >= 80 && major * 3 >= ink && major > minor * 2 && minor * 40 >= ink;
+    }
+
+    private void readMedian(GrayU8 gray, boolean early) {
+        // A scratch can move from digit to digit along the bars. Combine two
+        // independent sets of rows before accepting a damaged row's checksum.
+        if (hits.isEmpty() && !stop() && options.eanAddOn() == EanAddOn.IGNORE
+                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
+                && Math.max(gray.width, gray.height) <= 512) {
+            for (int angle : new int[]{0, 90}) {
+                if (stop()) {
+                    return;
+                }
+                Transformed source = Geometry.rotateOrthogonal(gray, angle);
+                BarcodeHit hit = rowHit(source, StackedRows.read(source.image()), "ean-median");
+                if (hit != null && !budget.outOfTime() && (early ? hits.addEarlyMedian(hit) : hits.add(hit))) {
+                    // Stop rotating this label, but let findAll search the remaining regions.
+                    break;
+                }
+            }
+        }
+    }
+
     /** Run only the stages needed by this mode, preserving the first accepted result. */
     private List<BarcodeHit> ladder(GrayU8 gray) {
         Set<Symbology> variants = variantFormats();
@@ -512,6 +581,16 @@ final class Scan {
         }
         if (finishFast(gray, candidates)) {
             return hits.list();
+        }
+        if (hits.isEmpty() && !stop() && symbologies.contains(Symbology.DATA_MATRIX)) {
+            GrayU8 repaired = PrintRepair.apply(gray);
+            if (repaired != null) {
+                tryGray(repaired, PixelMap.IDENTITY, "dm-print", 0, false,
+                        EnumSet.of(Symbology.DATA_MATRIX), 0.72, options.findAll());
+            }
+            if (stop()) {
+                return hits.list();
+            }
         }
         Set<Symbology> requested = symbologies;
         readAggressive(gray, built);
@@ -793,7 +872,37 @@ final class Scan {
             return true;
         }
         budget.lendSince(before);
+        if (hits.isEmpty() && colour != null && !stop() && budget.attempts() < options.maxAttempts()) {
+            GrayU8 projected = Chroma.project(colour, gray, budget::outOfTime);
+            if (projected != null) {
+                readProjection(projected);
+                if (hits.isEmpty() && !stop() && budget.attempts() < options.maxAttempts()) {
+                    readProjection(GrayImages.invert(projected));
+                }
+            }
+        }
         return stop();
+    }
+
+    // A projected frame has its own contrast and format evidence. Use the
+    // normal fast checks, with at most five attempts per polarity charged
+    // to this scan. The child has no colour input and cannot recurse.
+    private void readProjection(GrayU8 image) {
+        int remaining = options.maxAttempts() - budget.attempts();
+        if (remaining <= 0 || stop()) {
+            return;
+        }
+        ReadOptions limited = options.mode(DecodeMode.FAST)
+                .maxAttempts(Math.min(5, remaining)).timeBudgetMillis(budget.remainingMillis());
+        Scan retry = new Scan(limited, fanout);
+        List<BarcodeHit> read = retry.runWhole(image, image);
+        budget.charge(retry.budget);
+        if (!budget.outOfTime()) {
+            for (BarcodeHit hit : read) {
+                hits.add(new BarcodeHit(hit.text(), hit.symbology(), hit.corners(), hit.orientationDegrees(),
+                        Math.min(hit.confidence(), 0.72), "chroma-" + hit.attempt(), hit.bytes(), hit.addOn(), hit.details()));
+            }
+        }
     }
 
     private void readAggressive(GrayU8 gray, AtomicReferenceArray<Object> built) {
@@ -836,22 +945,8 @@ final class Scan {
                 readSharpRows(gray, 90, true);
             }
         }
-        // A scratch can move from digit to digit along the bars. Try the median
-        // profile only after the individual rows and sharpening missed.
-        if (hits.isEmpty() && !stop() && options.eanAddOn() == EanAddOn.IGNORE
-                && (symbologies.contains(Symbology.EAN_13) || symbologies.contains(Symbology.UPC_A))
-                && Math.max(gray.width, gray.height) <= 512) {
-            for (int angle : new int[]{0, 90}) {
-                if (stop()) {
-                    return;
-                }
-                Transformed source = Geometry.rotateOrthogonal(gray, angle);
-                BarcodeHit hit = rowHit(source, StackedRows.read(source.image()), "ean-median");
-                if (hit != null && !budget.outOfTime() && hits.add(hit)) {
-                    // Stop rotating this label, but let findAll search the remaining regions.
-                    break;
-                }
-            }
+        if (!medianTried) {
+            readMedian(gray, false);
         }
         wholeTail = true;
         if (fanout.parallel()) {
@@ -2295,8 +2390,19 @@ final class Scan {
         if (lines != null) {
             budget.count();
             if (options.findAll()) {
-                // A read on two lines only counts with findAll when the frame confirms it.
-                lines.removeIf(hit -> !confirmedEarly(hit, gray));
+                // Keep the first candidate only, as in single-result mode. A
+                // two-line read must never be appended to a list of other labels.
+                for (int i = lines.size() - 1; i >= 0; i--) {
+                    BarcodeHit line = lines.get(i);
+                    if (!confirmedEarly(line, gray)) {
+                        lines.remove(i);
+                        if (i == 0 && options.mode() != DecodeMode.QUICK && spareLine == null
+                                && (line.attempt().equals(LineReader.PAIR) || line.attempt().equals(LineReader.ROW_PAIR))
+                                && (line.symbology() == Symbology.EAN_13 || line.symbology() == Symbology.UPC_A)) {
+                            spareLine = line;
+                        }
+                    }
+                }
                 acceptBand(lines);
             } else if (!lines.isEmpty()) {
                 // Without findAll a read returns one symbol: the first of the strongest box. One

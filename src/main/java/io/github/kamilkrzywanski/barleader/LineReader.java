@@ -22,7 +22,7 @@ final class LineReader {
     static final String PAIR = "scan-line-2";
     /** The attempts of a read of {@link RetailEngine}: on three rows or more, and on two. */
     static final String ROWS = "scan-rows";
-    private static final String ROW_PAIR = "scan-rows-2";
+    static final String ROW_PAIR = "scan-rows-2";
     /** The attempts of an EAN-8 read of {@link RetailEngine}: on three rows or more, and on two. */
     static final String SHORT_ROWS = "scan-rows-8";
     private static final String SHORT_ROW_PAIR = "scan-rows-8-2";
