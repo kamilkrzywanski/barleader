@@ -159,6 +159,9 @@ public final class AztecDetector {
         return false;
     }
 
+    // Tried for every candidate, in this order. The first direction recentres the cursor.
+    private static final int[][] DIRECTIONS = {{0, 1}, {1, 0}, {1, 1}, {1, -1}};
+
     private static Ring locate(Bits image, double cx, double cy, int spreadH) {
         int x = (int) cx;
         int y = (int) cy;
@@ -168,10 +171,9 @@ public final class AztecDetector {
         IntCursor cursor = new IntCursor(image, x, y, 0, 0);
         int minSpread = spreadH;
         int maxSpread = 0;
-        int[][] directions = {{0, 1}, {1, 0}, {1, 1}, {1, -1}};
-        for (int i = 0; i < directions.length; i++) {
-            cursor.dx = directions[i][0];
-            cursor.dy = directions[i][1];
+        for (int i = 0; i < DIRECTIONS.length; i++) {
+            cursor.dx = DIRECTIONS[i][0];
+            cursor.dy = DIRECTIONS[i][1];
             int spread = symmetric(cursor, spreadH, i == 0);
             if (spread == 0) {
                 return null;
