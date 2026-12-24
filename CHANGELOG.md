@@ -10,6 +10,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - Aggressive mode tries an extra scan on narrow Code 128 labels. On 841 ParcelBar photos it recovered 16 additional reads in single-result mode and 17 with `findAll`. All were 13-character Thailand Post tracking numbers. Gains on other labels are unknown (#131).
 - Code 128 fitting allocates less temporary memory. In a benchmark on 6,627 ParcelBar strips, the fitter allocated 48% fewer bytes (#127).
 - In aggressive mode, the reader checks two independent sets of rows before accepting a single result from a small, scratched EAN-13 or UPC-A label. Both sets must match the full bar pattern (#133).
+- When `findAll` would return no results in fast or aggressive mode, the reader rechecks a two-line EAN-13 or UPC-A candidate against the original image. This applies when supplements are ignored (#134).
 - On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
 
 ### Native SDK, language bindings and CLI
