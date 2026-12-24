@@ -16,6 +16,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - Aggressive mode can recover some small, isolated Data Matrix prints with separated dots, thin gaps or excess ink (#135).
 - On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
 - The reader fits a common module grid across very narrow, sharply sampled EAN-8, EAN-13 and UPC-A labels. The improvement was limited to point-sampled images in testing (#137).
+- The reader now handles additional rounding of ink edges on some EAN-8, EAN-13 and UPC-A labels rendered by PDFium. This fixes cases where it returned a different number with a valid check digit (#150).
 - The reader can recover isolated EAN-8, EAN-13 and UPC-A symbols from some PDF renderings that expand black bars to whole pixels. This also fixes two cases that previously returned the wrong digits. (#145).
 - When MaxiCode is explicitly requested, aggressive mode can locate rotated symbols among other printing and estimate their corners. This detector is experimental (#139).
 
