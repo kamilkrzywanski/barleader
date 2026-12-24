@@ -16,7 +16,11 @@ trap 'rm -rf "$classes"' EXIT
 find src/main/java -name '*.java' ! -name module-info.java > "$d/sources"
 "$j/javac" --release 17 -d "$classes" @"$d/sources"
 "$j/javac" -cp "$classes" -d "$classes" native/src/NativeBarcode.java
-"$native" --shared --no-fallback -march=compatibility -H:+AddAllCharsets \
+# Keep the application's ECI tables and their charsets in the image. Without
+# these tables, an ECI payload can be silently decoded as Latin-1.
+pkg=io.github.kamilkrzywanski.barleader
+tables="$pkg.decode.TextDecoder,$pkg.encode.Eci,$pkg.encode.EciEncoderSet,$pkg.qr.QrEncoder"
+"$native" --shared --no-fallback -march=compatibility --initialize-at-build-time="$tables" \
     --parallelism="${CPU_COUNT:-4}" -J-Xmx4g -R:MaxHeapSize=512m \
     -cp "$classes" -o "$d/blengine"
 
