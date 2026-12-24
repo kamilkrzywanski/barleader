@@ -349,6 +349,14 @@ class MaxiCodeDecoderTest {
         return MaxiCodeDecoder.message(data, mode);
     }
 
+    static boolean[][] wikipedia() {
+        return grid(WIKIPEDIA);
+    }
+
+    static boolean[][] sequence() {
+        return grid(SEQUENCE);
+    }
+
     private static boolean[][] grid(String[] rows) {
         boolean[][] bits = new boolean[rows.length][rows[0].length()];
         for (int y = 0; y < rows.length; y++) {

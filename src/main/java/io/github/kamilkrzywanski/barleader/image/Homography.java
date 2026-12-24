@@ -10,7 +10,7 @@ import io.github.kamilkrzywanski.barleader.ImagePoint;
  * Plane homography {@code x = H u}. {@code h22} is kept explicit so normalized
  * solves can be rescaled. Used to deskew a quadrilateral barcode into a square.
  */
-final class Homography {
+public final class Homography {
     private final double h00;
     private final double h01;
     private final double h02;
@@ -104,7 +104,8 @@ final class Homography {
         );
     }
 
-    private static double[] solve(double[][] a) {
+    /** Solve an 8 by 9 augmented system in place. Returns null for a degenerate fit. */
+    public static double[] solve(double[][] a) {
         int n = 8;
         for (int col = 0; col < n; col++) {
             int pivot = col;
