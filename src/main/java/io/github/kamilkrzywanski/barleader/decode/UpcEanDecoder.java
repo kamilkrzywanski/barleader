@@ -312,6 +312,7 @@ final class UpcEanDecoder {
         // black run gains one pixel at the expense of the next white run.
         // Restore the edge positions before checking the entire grid.
         boolean expanded = width >= 2 * modules && width <= 3.6 * modules;
+        boolean spread = expanded && widened(runs, 2) && widened(runs, runs.length - 3);
         if (expanded) {
             runs = runs.clone();
             for (int i = 1; i < runs.length - 1; i++) {
@@ -325,11 +326,25 @@ final class UpcEanDecoder {
             return null;
         }
         Grid grid = new Grid(runs, modules, expanded);
-        return grid.search(1, 1, (width + 1.0) / modules) ? grid.result : null;
+        if (!grid.search(1, 1, (width + 1.0) / modules, 1.0)) {
+            return null;
+        }
+        if (grid.result != null || !spread) {
+            return grid.result;
+        }
+        // PDFium can round the edges of separately filled rectangles differently.
+        // Retry only after a complete miss with ink spread at both end guards.
+        // Reuse the grid so both searches share the same trial limit.
+        return grid.search(1, 1, (width + 1.5) / modules, 1.5) ? grid.result : null;
+    }
+
+    /** The black bars of a 1:1:1 guard are wider on average than its white space. */
+    private static boolean widened(int[] runs, int space) {
+        return runs[space - 1] + runs[space + 1] > 2 * runs[space];
     }
 
     /**
-     * An observed edge x bounds the printed edge to (x-1, x]. Two edges m
+     * In the first search an observed edge x bounds the printed edge to (x-1, x]. Two edges m
      * modules apart bound the common pitch to ((dx-1)/m, (dx+1)/m). With a
      * pitch in all these intervals, all allowed grid origins intersect too.
      * Keep only digit patterns compatible with the guards and a common pitch.
@@ -371,7 +386,7 @@ final class UpcEanDecoder {
         }
 
         // Maximum depth is 59 and the trial limit bounds work on ambiguous rows.
-        boolean search(int i, double low, double high) {
+        boolean search(int i, double low, double high, double oppositeLimit) {
             if (++trials > 256) {
                 return false;
             }
@@ -406,15 +421,18 @@ final class UpcEanDecoder {
                     }
                     int dx = Math.abs(pixels[i] - pixels[edge]);
                     int span = Math.abs(m - modules[edge]);
-                    min = Math.max(min, (dx - 1.0) / span);
-                    max = Math.min(max, (dx + 1.0) / span);
+                    // Ink spread shifts opposite edges apart, but two starts or
+                    // two ends move together. Never loosen their relative spacing.
+                    double limit = ((i ^ edge) & 1) == 0 ? 1.0 : oppositeLimit;
+                    min = Math.max(min, (dx - limit) / span);
+                    max = Math.min(max, (dx + limit) / span);
                     if (min >= max) {
                         continue candidate;
                     }
                 }
                 modules[i] = m;
                 exact[i] = run;
-                if (!search(i + 1, min, max)) {
+                if (!search(i + 1, min, max, oppositeLimit)) {
                     return false;
                 }
             }
