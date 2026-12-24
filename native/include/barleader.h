@@ -50,6 +50,15 @@ BL_API int32_t bl_v1_read(bl_context *ctx, const uint8_t *pixels, int32_t size,
                           int32_t mode, int32_t find_all, int32_t timeout_ms,
                           const char *formats, bl_hit_fn hit, void *user);
 
+/* Same options, limits, callback and result as bl_v1_read. The input is
+ * straight (unpremultiplied) 8-bit R, G, B, A in that byte order. Composite
+ * alpha over white. stride is in bytes, at least 4 * width. Keep pixels valid
+ * and unchanged until the call returns. The last row needs no trailing padding. */
+BL_API int32_t bl_v1_read_rgba(bl_context *ctx, const uint8_t *pixels, int32_t size,
+                               int32_t width, int32_t height, int32_t stride,
+                               int32_t mode, int32_t find_all, int32_t timeout_ms,
+                               const char *formats, bl_hit_fn hit, void *user);
+
 typedef void (*bl_image_fn)(void *user, const uint8_t *pixels,
                             int32_t width, int32_t height);
 

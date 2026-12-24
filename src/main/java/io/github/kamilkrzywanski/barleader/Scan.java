@@ -76,6 +76,8 @@ final class Scan {
     private List<LinearBand.Crop> bandCrops = List.of();
     /** The colour image read, whose brightest and darkest channels fast mode reads last ({@link #channelReads}). */
     private BufferedImage colour;
+    /** Non-uniform native pixels, held only for the synchronous aggressive scan. */
+    private Chroma.Pixels rgba;
     /**
      * What the first two attempts read ({@link #tryOriginals}), which let it go: ZXing's own luminance of a
      * colour image is a second copy of the frame, 20 MB at 20 megapixels, and was held to the end of the read.
@@ -179,6 +181,11 @@ final class Scan {
         return runFrame(gray);
     }
 
+    List<BarcodeHit> readRgba(GrayU8 gray, Chroma.Pixels pixels) {
+        rgba = pixels;
+        return run(gray, gray);
+    }
+
     /** Reads {@code gray}, whose first two attempts read {@link #luma}. */
     private List<BarcodeHit> runFrame(GrayU8 gray) {
         if (gray.width < 2 || gray.height < 2) {
@@ -186,7 +193,7 @@ final class Scan {
         }
         // A flat gray plane alone is insufficient. The raw samples may differ
         // after gamma conversion, and equal luma can hide coloured bars.
-        if (luma != null && constant(gray) && (gray == luma || constant(luma))
+        if (rgba == null && luma != null && constant(gray) && (gray == luma || constant(luma))
                 && (colour == null || GrayImages.singleColour(colour))) {
             return List.of();
         }
@@ -899,8 +906,9 @@ final class Scan {
             return true;
         }
         budget.lendSince(before);
-        if (hits.isEmpty() && colour != null && !stop() && budget.attempts() < options.maxAttempts()) {
-            GrayU8 projected = Chroma.project(colour, gray, budget::outOfTime);
+        if (hits.isEmpty() && (colour != null || rgba != null) && !stop() && budget.attempts() < options.maxAttempts()) {
+            GrayU8 projected = rgba == null ? Chroma.project(colour, gray, budget::outOfTime)
+                    : Chroma.project(rgba, gray, budget::outOfTime);
             if (projected != null) {
                 readProjection(projected);
                 if (hits.isEmpty() && !stop() && budget.attempts() < options.maxAttempts()) {

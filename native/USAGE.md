@@ -28,9 +28,10 @@ a context. The ABI number is independent of the package version.
 
 1. Call bl_v1_create once. Reuse the opaque handle. Each context has a
    native runtime with a 512 MiB heap ceiling. Serialize use of each handle.
-2. Pass grayscale pixels to bl_v1_read. The callback receives the UTF-8
-   text and raw payload separately, with byte counts. A zero return means
-   no hits. The reader copies the input.
+2. Pass grayscale pixels to bl_v1_read or RGBA pixels to bl_v1_read_rgba.
+   The callback receives UTF-8 text and raw payload separately, with byte
+   counts. A zero return means no hits. Keep the pixels unchanged until
+   the call returns.
 3. Pass UTF-8 text to bl_v1_write. Its callback receives an 8-bit image
    with black modules on white, no caption, one byte per pixel and no row
    padding. Linear bars are 60 modules high. A scale of 4 is a good start.
@@ -47,6 +48,28 @@ For reading, pass an empty string for defaults or names such as
 `QR_CODE`, `AZTEC`, `PDF_417`, `DATA_MATRIX`, `EAN_13` or `CODE_128`.
 The reader and writer support different sets of formats. See Symbology.java
 and BarcodeType.java in the matching source release.
+
+## RGBA input
+
+The optional bl_v1_read_rgba entry point is available in SDK builds from
+0.6.2. When supporting earlier ABI 1 releases, check for the symbol or
+use bl_v1_read with grayscale input.
+
+Supply straight 8-bit red, green, blue and alpha bytes in that order.
+The reader composites pixels onto white. The stride is in bytes and must
+be at least `4 * width`. The accessible size must cover the last pixel
+of the last row. Any trailing padding on that row is optional.
+
+```c
+int count = bl_v1_read_rgba(ctx, rgba, size, width, height, stride,
+                            BL_AGGRESSIVE, 0, 0, "QR_CODE", on_hit, user);
+```
+
+All modes read a grayscale plane derived from RGBA. On images up to four
+million pixels, aggressive mode can also use colour differences to recover
+symbols that have little contrast in grayscale. The reader can sample the
+original pixels again during this step. It does not retain them after the
+call. The pixel limit, callbacks and return codes match bl_v1_read.
 
 ## Build from the repository root
 
