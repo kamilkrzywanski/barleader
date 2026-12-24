@@ -8,7 +8,8 @@ from PIL import Image
 import barleader
 
 
-QR = Path(__file__).resolve().parents[3] / "src/test/resources/official/qrcode-1/13.png"
+RESOURCES = Path(__file__).resolve().parents[3] / "src/test/resources"
+QR = RESOURCES / "official/qrcode-1/13.png"
 TEXT = QR.with_suffix(".txt").read_text().strip()
 
 
@@ -27,6 +28,15 @@ class ReaderTest(unittest.TestCase):
         padded.paste(image)
         self.assertEqual([hit], barleader.read(padded.tobytes()[:-3], *image.size,
                                               stride=padded.width, formats="QR_CODE"))
+
+    def test_replayed_labels(self):
+        folder = RESOURCES / "replay"
+        for line in (folder / "manifest.tsv").read_text(encoding="ascii").splitlines():
+            name, fmt, text = line.split("\t")
+            with self.subTest(name=name), Image.open(folder / name) as image:
+                hits = barleader.read(image, mode="fast", find_all=True, timeout_ms=120000)
+                expected = [] if fmt == "-" else [(fmt, text, text.encode("ascii"))]
+                self.assertEqual(expected, [(hit.format, hit.text, hit.raw) for hit in hits])
 
     def test_multiple(self):
         with Image.open(QR.with_name("1.png")) as other:
