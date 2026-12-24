@@ -36,6 +36,17 @@ async function checkEci(read) {
   }
 }
 
+// The two colours from ChromaTest have matching luminance. Exercise the
+// browser's RGBA path, which uses the TeaVM substitute for BufferedImage.
+async function checkColour(read) {
+  const [, , , text, modules] = vectors.find(([, eci]) => eci === '4');
+  const { pixels, width, height } = render(modules);
+  const data = new Uint8Array(4 * pixels.length);
+  pixels.forEach((v, i) => data.set(v ? [20, 123, 20, 255] : [220, 20, 20, 255], i * 4));
+  const [hit] = await read({ data, width, height }, { mode: 'aggressive' });
+  assert.equal(hit?.text, text);
+}
+
 // A camera loop hands over the same buffer and options again before the last read has finished.
 async function checkReuse(read) {
   const [first, second] = [vectors[4], vectors[7]];
@@ -63,6 +74,7 @@ async function check(read) {
   // First, while the build is still loading.
   await checkReuse(read);
   await checkEci(read);
+  await checkColour(read);
   const [hit] = await read({ pixels, width, height }, { formats: ['QR_CODE'] });
   assert.equal(hit.text, text);
   assert.equal(hit.format, 'QR_CODE');

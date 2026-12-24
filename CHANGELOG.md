@@ -9,6 +9,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - The reader rechecks uncertain reads of narrow EAN-13 and UPC-A labels against the original image. On the KAIST photo `0608729658016.jpg`, both `quick` and `fast` previously returned the wrong EAN-13. Now `quick` returns no result and `fast` reads the correct UPC-A `608729658016` (#130).
 - Aggressive mode tries an extra scan on narrow Code 128 labels. On 841 ParcelBar photos it recovered 16 additional reads in single-result mode and 17 with `findAll`. All were 13-character Thailand Post tracking numbers. Gains on other labels are unknown (#131).
 - Code 128 fitting allocates less temporary memory. In a benchmark on 6,627 ParcelBar strips, the fitter allocated 48% fewer bytes (#127).
+- On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
 
 ### Native SDK, language bindings and CLI
 

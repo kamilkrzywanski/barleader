@@ -23,7 +23,7 @@ final class Chroma {
     static GrayU8 project(BufferedImage image, GrayU8 gray, BooleanSupplier expired) {
         int w = gray.width, h = gray.height;
         if (w != image.getWidth() || h != image.getHeight() || w < 24 || h < 24
-                || (long) w * h > 4_000_000L || image.getColorModel().getNumColorComponents() < 3) {
+                || (long) w * h > 4_000_000L) {
             return null;
         }
         // Alternate horizontal and vertical pairs. Only opaque, nearly
