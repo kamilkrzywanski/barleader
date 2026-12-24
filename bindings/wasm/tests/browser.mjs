@@ -12,6 +12,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
 const browser = process.argv[2] ?? 'google-chrome';
 const profile = mkdtempSync(join(tmpdir(), 'barleader-'));
+const sent = [];
 let child;
 
 function finish(code) {
@@ -29,17 +30,27 @@ const server = createServer((request, response) => {
       response.end();
       const report = JSON.parse(Buffer.concat(parts).toString());
       console.log(JSON.stringify(report, null, 1));
-      const { wasm, published, fallback, blob, error } = report;
-      finish(!error && wasm && blob && [published, fallback].every(r => r.hits && !r.failures.length) ? 0 : 1);
+      const { wasm, engine, published, fallback, blob, damaged, policies, error } = report;
+      const engines = policies?.map(p => (p.read ? p.engine : 'none')).join();
+      finish(!error && wasm && engine === 'wasm' && blob && damaged && engines === 'wasm,js,js,wasm'
+        && [published, fallback].every(r => r.hits && !r.failures.length) ? 0 : 1);
     });
     return;
   }
-  const file = join(root, normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname)));
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+  if (pathname === '/sent') {
+    response.end(JSON.stringify(sent));
+    return;
+  }
+  const file = join(root, normalize(decodeURIComponent(pathname)));
   if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
     response.writeHead(404).end();
     return;
   }
-  response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
+  sent.push(pathname);
+  response.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream');
+  const policy = searchParams.get('policy');
+  if (policy) response.setHeader('Content-Security-Policy', policy);
   createReadStream(file).pipe(response);
 });
 

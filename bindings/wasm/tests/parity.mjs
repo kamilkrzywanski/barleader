@@ -38,8 +38,9 @@ if (typeof process === 'object' && process.argv[1]?.endsWith('parity.mjs')) {
   const engine = process.argv[2] ?? (supportsWasm() ? 'wasm' : 'js');
   const wasm = () => readFile(new URL('../dist/barleader.wasm', import.meta.url));
   if (engine === 'wasm' && !supportsWasm()) throw new Error('This Node.js cannot run the module');
-  const read = engine === 'js' ? createReader(null) : createReader(wasm);
+  let used;
+  const read = createReader(engine === 'js' ? null : wasm, build => { used = build; });
   const result = await parity(read, name => readFile(new URL(name, corpus)), { exact: engine === 'wasm' });
-  console.log(engine, JSON.stringify(result, null, 1));
-  if (result.failures.length || !result.hits) process.exit(1);
+  console.log(used, JSON.stringify(result, null, 1));
+  if (result.failures.length || !result.hits || used !== engine) process.exit(1);
 }

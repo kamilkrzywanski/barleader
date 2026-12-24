@@ -10,17 +10,22 @@ export function supportsWasm() {
   return typeof WebAssembly === 'object' && WebAssembly.validate(PROBE);
 }
 
-async function load(wasm) {
+async function load(wasm, chosen) {
   if (wasm && supportsWasm()) {
     const [{ load: instantiate }, bytes] = await Promise.all([import('./dist/runtime.js'), wasm()]);
     try {
-      return (await instantiate(bytes)).exports;
+      const { exports } = await instantiate(bytes);
+      chosen('wasm');
+      return exports;
     } catch (error) {
-      // Also what a Content-Security-Policy without 'wasm-unsafe-eval' gives.
-      if (!(error instanceof WebAssembly.CompileError)) throw error;
+      // A Content Security Policy may refuse to compile the module (CompileError), or the functions
+      // that TeaVM's runtime builds from text (EvalError), which 'wasm-unsafe-eval' does not cover.
+      if (!(error instanceof WebAssembly.CompileError || error instanceof EvalError)) throw error;
     }
   }
-  return import('./dist/fallback.js');
+  const exports = await import('./dist/fallback.js');
+  chosen('js');
+  return exports;
 }
 
 function integer(n, min, max = 2147483647) {
@@ -50,71 +55,73 @@ async function decode(blob) {
 }
 
 /** Transparent pixels over white, or dark bars on a transparent background would disappear. */
-function opaque(data) {
-  let at = 3;
-  while (at < data.length && data[at] === 255) at += 4;
-  if (at >= data.length) return data;
-  const result = new Uint8Array(data);
-  for (let i = at - 3; i < result.length; i += 4) {
-    const alpha = data[i + 3];
+function flatten(rgba) {
+  for (let i = 0; i < rgba.length; i += 4) {
+    const alpha = rgba[i + 3];
     if (alpha === 255) continue;
     const white = 255 * (255 - alpha);
-    for (let c = i; c < i + 3; c++) result[c] = Math.round((data[c] * alpha + white) / 255);
-    result[i + 3] = 255;
+    for (let c = i; c < i + 3; c++) rgba[c] = Math.round((rgba[c] * alpha + white) / 255);
+    rgba[i + 3] = 255;
   }
-  return result;
+  return rgba;
 }
 
-/** One byte of luminance a pixel without padding, or four bytes, RGBA. */
-function samples(image) {
+/** A copy of the image: one byte of luminance a pixel without padding, or four bytes, RGBA. */
+function copy(image) {
   const { pixels, data, width, height } = image;
   checkSize(width, height);
   if (pixels === undefined) {
     if (!bytes(data) || data.length !== 4 * width * height)
       throw new RangeError('Expected ImageData or four bytes a pixel');
-    return opaque(data);
+    return { width, height, input: flatten(new Uint8Array(data)) };
   }
   const { stride = width } = image;
   if (!bytes(pixels) || !integer(stride, width) || (height - 1) * stride + width > pixels.length)
     throw new RangeError('Invalid grayscale image or stride');
-  if (stride === width) return pixels.subarray(0, width * height);
-  const result = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) result.set(pixels.subarray(y * stride, y * stride + width), y * width);
-  return result;
+  const input = new Uint8Array(width * height);
+  if (stride === width) input.set(pixels.subarray(0, input.length));
+  else for (let y = 0; y < height; y++) input.set(pixels.subarray(y * stride, y * stride + width), y * width);
+  return { width, height, input };
+}
+
+function formatName(name) {
+  if (typeof name !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(name))
+    throw new TypeError('Expected a barcode format name');
+  return name;
 }
 
 /**
  * @param wasm gives the bytes of barleader.wasm; called on the first read by engines that run it.
  * Null always uses the JavaScript build.
+ * @param chosen learns which build was loaded, wasm or js
  */
-export function createReader(wasm) {
+export function createReader(wasm, chosen = () => {}) {
   let engine;
   return async function read(image, options = {}) {
     const { mode = 'fast', formats, findAll = false, timeoutMs = 0 } = options;
     if (!['quick', 'fast', 'aggressive'].includes(mode) || !integer(timeoutMs, 0) || typeof findAll !== 'boolean')
       throw new TypeError('Invalid read options');
-    if (formats !== undefined && (!Array.isArray(formats) || !formats.length
-        || !formats.every(name => typeof name === 'string' && /^[A-Z][A-Z0-9_]*$/.test(name))))
-      throw new TypeError('Expected a non-empty array of format names');
+    if (formats !== undefined && (!Array.isArray(formats) || !formats.length))
+      throw new TypeError('Expected a non-empty array of formats');
+    const filter = formats === undefined ? '' : Array.from(formats, formatName).join(',');
     if (image === null || typeof image !== 'object') throw new TypeError('Expected an image');
+    // The caller may reuse the pixels as soon as this function first waits, so copy them before.
+    const source = typeof Blob === 'function' && image instanceof Blob ? decode(image).then(copy) : copy(image);
 
     // A failed download may succeed the next time.
-    engine ??= load(wasm).catch(error => {
+    engine ??= load(wasm, chosen).catch(error => {
       engine = undefined;
       throw error;
     });
-    const [{ read: scan }, source] = await Promise.all([engine,
-      typeof Blob === 'function' && image instanceof Blob ? decode(image) : image]);
-    const input = samples(source);
+    const [{ read: scan }, { width, height, input }] = await Promise.all([engine, source]);
     const hits = [];
-    const count = scan(new Int8Array(input.buffer, input.byteOffset, input.length), source.width, source.height,
-      mode, formats === undefined ? '' : formats.join(','), findAll, timeoutMs,
+    const count = scan(new Int8Array(input.buffer), width, height, mode, filter, findAll, timeoutMs,
       (format, text, raw, orientation, confidence, xy) => {
         const corners = [];
         for (let i = 0; i < xy.length; i += 2) corners.push([xy[i], xy[i + 1]]);
         hits.push({ format, text, raw: Uint8Array.from(raw), orientation, confidence, corners });
       });
-    if (count < 0) throw new TypeError(`Unknown barcode format in ${formats}`);
+    if (count < 0) throw new TypeError(`Unknown barcode format in ${filter}`);
     return hits;
   };
 }
