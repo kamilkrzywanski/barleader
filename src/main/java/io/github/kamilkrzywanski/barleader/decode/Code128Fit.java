@@ -316,17 +316,18 @@ public final class Code128Fit {
         }
         // Cheapest prefix for each weighted sum modulo 103; the check symbol closes it.
         double[] best = new double[103];
-        int[][] previous = new int[symbols][103];
-        int[][] chosen = new int[symbols][103];
+        double[] next = new double[103];
+        // Values 0..105 fit in a signed byte. Only the data and start need a
+        // back pointer, and the previous sum follows from the value itself.
+        byte[] chosen = new byte[(symbols - 2) * 103];
         Arrays.fill(best, Double.POSITIVE_INFINITY);
         for (int value = 103; value <= 105; value++) {
             if (costs[0][value] < best[value % 103]) {
                 best[value % 103] = costs[0][value];
-                chosen[0][value % 103] = value;
+                chosen[value % 103] = (byte) value;
             }
         }
         for (int k = 1; k <= symbols - 3; k++) {
-            double[] next = new double[103];
             Arrays.fill(next, Double.POSITIVE_INFINITY);
             for (int sum = 0; sum < 103; sum++) {
                 if (best[sum] == Double.POSITIVE_INFINITY) {
@@ -337,12 +338,13 @@ public final class Code128Fit {
                     int to = (sum + k * value) % 103;
                     if (total < next[to]) {
                         next[to] = total;
-                        previous[k][to] = sum;
-                        chosen[k][to] = value;
+                        chosen[k * 103 + to] = (byte) value;
                     }
                 }
             }
+            double[] swap = best;
             best = next;
+            next = swap;
         }
         int check = -1;
         double total = Double.POSITIVE_INFINITY;
@@ -360,9 +362,9 @@ public final class Code128Fit {
         values[symbols - 1] = STOP;
         values[symbols - 2] = check;
         for (int k = symbols - 3, sum = check; k >= 0; k--) {
-            values[k] = chosen[k][sum];
+            values[k] = chosen[k * 103 + sum];
             if (k > 0) {
-                sum = previous[k][sum];
+                sum = Math.floorMod(sum - k * values[k], 103);
             }
         }
         boolean changed = false;
