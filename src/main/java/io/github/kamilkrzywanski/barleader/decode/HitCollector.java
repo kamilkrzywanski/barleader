@@ -27,6 +27,9 @@ public final class HitCollector {
     /** Each row along the way must correlate this well with the one before it. */
     private static final double BAR_CORRELATION = 0.6;
 
+    // 0.60 would lose a real second label in KAIST 20200916_213138 (score 0.598).
+    private static final double MIN_SHORT_FIT = 0.55;
+
     private final List<BarcodeHit> hits = new ArrayList<>();
     /** The image the corners are in, or {@code null} when only the geometry is known. */
     private final GrayU8 image;
@@ -496,6 +499,13 @@ public final class HitCollector {
                 return new BarcodeHit(text, symbology, hit.corners(), hit.orientationDegrees(), hit.confidence(),
                         hit.attempt() + "-checked", null, hit.addOn());
             default:
+                // At less than about 1.5 pixels per module, even unrelated stripes can fit
+                // a checksum-valid EAN. Check the original pixels only for the fitted text,
+                // leaving independent corrections from neighbouring rows intact.
+                if ("ean-fit".equals(hit.attempt()) && Math.hypot(b.x() - a.x(), b.y() - a.y()) < 143
+                        && fit(hit, a, b) < MIN_SHORT_FIT) {
+                    return null;
+                }
                 return hit;
         }
     }
