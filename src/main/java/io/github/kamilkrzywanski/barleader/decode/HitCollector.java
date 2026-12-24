@@ -241,16 +241,20 @@ public final class HitCollector {
         if (length < 8) {
             return -1;
         }
-        // Three lines a twelfth of the length apart at most, three pixels at least.
-        double half = Math.max(3, length / 24);
-        double nx = -(b.y() - a.y()) / length * half;
-        double ny = (b.x() - a.x()) / length * half;
-        double[] around = {a.x() - nx, a.y() - ny, b.x() - nx, b.y() - ny, b.x() + nx, b.y() + ny, a.x() + nx, a.y() + ny};
+        double[] around = outline(a, b, length);
         return switch (hit.symbology()) {
             case EAN_8 -> SourceCheck.fitEan8(image, around, hit.text());
             case UPC_E -> SourceCheck.fitUpcE(image, around, hit.text());
             default -> SourceCheck.fit(image, around, gtin(hit));
         };
+    }
+
+    private static double[] outline(ImagePoint a, ImagePoint b, double length) {
+        // Three lines a twelfth of the length apart at most, three pixels at least.
+        double half = Math.max(3, length / 24);
+        double nx = -(b.y() - a.y()) / length * half;
+        double ny = (b.x() - a.x()) / length * half;
+        return new double[]{a.x() - nx, a.y() - ny, b.x() - nx, b.y() - ny, b.x() + nx, b.y() + ny, a.x() + nx, a.y() + ny};
     }
 
     public boolean isEmpty() {
@@ -480,6 +484,21 @@ public final class HitCollector {
         }
         ImagePoint a = hit.corners().get(0);
         ImagePoint b = hit.corners().get(1);
+        BarcodeHit confirmed = verifyLines(hit, allowReplacement, a, b);
+        // Preserve the independent row groups of the median and the registered PDF grid.
+        if (confirmed == null || !allowReplacement || confirmed.attempt().equals(BitmapDecoder.INK_GRID)) {
+            return confirmed;
+        }
+        // Limit this check to the narrow labels tested (roughly one to two pixels per module).
+        double length = Math.hypot(b.x() - a.x(), b.y() - a.y());
+        if (length >= 90 && length <= 210 && retail(confirmed)
+                && SourceCheck.invalidPrint(image, outline(a, b, length), gtin(confirmed))) {
+            return null;
+        }
+        return confirmed;
+    }
+
+    private BarcodeHit verifyLines(BarcodeHit hit, boolean allowReplacement, ImagePoint a, ImagePoint b) {
         EanCrossCheck.Result result = EanCrossCheck.check(image, a.x(), a.y(), b.x(), b.y(), hit.text());
         switch (result.verdict()) {
             case DROP:
