@@ -28,6 +28,10 @@ To try the demo, run `python3 -m http.server` here and open `/demo/`.
 
 ## Publish
 
-The package is not part of the [release workflow](../../RELEASE.md) yet. CI
-builds and tests it and keeps the tarball as the `barleader-wasm` artifact.
-Before the first release, create the npm package and its trusted publisher.
+Follow the [shared release procedure](../../RELEASE.md). `build-wasm.yml` runs
+the steps above, sets the npm version from the release input and tests the
+installed tarball. `wasm.yml` publishes that file with npm OIDC.
+
+Version 0.6.1 was built from the reader of the `v0.6.1` tag and this folder, and
+published by hand, because npm accepts a trusted publisher only for a package
+that exists.
