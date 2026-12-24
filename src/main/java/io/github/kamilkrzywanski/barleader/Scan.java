@@ -14,6 +14,7 @@ import io.github.kamilkrzywanski.barleader.decode.EanCrossCheck;
 import io.github.kamilkrzywanski.barleader.decode.EanFit;
 import io.github.kamilkrzywanski.barleader.decode.EanHalves;
 import io.github.kamilkrzywanski.barleader.decode.HitCollector;
+import io.github.kamilkrzywanski.barleader.decode.MaxiLocator;
 import io.github.kamilkrzywanski.barleader.decode.Pdf417Fit;
 import io.github.kamilkrzywanski.barleader.decode.ProfileLines;
 import io.github.kamilkrzywanski.barleader.decode.SourceCheck;
@@ -276,6 +277,14 @@ final class Scan {
             return hits.list();
         }
         tryOriginals(gray);
+        // The pure decoder uses the bounds of all the ink. With other
+        // printing or several symbols, locate the rings before trying crops.
+        if (options.mode() == DecodeMode.AGGRESSIVE && symbologies.contains(Symbology.MAXICODE)
+                && !stop() && MaxiLocator.supported(gray)
+                && hits.list().stream().noneMatch(hit -> hit.symbology() == Symbology.MAXICODE)) {
+            budget.count();
+            accept(MaxiLocator.detect(gray, options.findAll(), budget::outOfTime));
+        }
         List<BarcodeHit> read = ladder(gray);
         if (!options.findAll() || !whole || wholeTail || read.isEmpty() || options.mode() == DecodeMode.QUICK) {
             return read;

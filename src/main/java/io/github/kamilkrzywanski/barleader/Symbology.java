@@ -44,9 +44,9 @@ public enum Symbology {
     /** GS1 DataBar Expanded and Expanded Stacked. The text is the element string without parentheses. */
     DATABAR_EXPANDED(true),
     /**
-     * MaxiCode. Experimental and lightly tested: read only from an image that holds the symbol
-     * alone, upright and filling it, as zxing-cpp reads it; there is no detector for photos, and
-     * the corners of a hit are those of the whole image.
+     * MaxiCode. Experimental. A pure symbol has the corners of the entire image.
+     * Aggressive mode can also locate rotated symbols by their central rings
+     * on scan frames up to two megapixels and return the estimated corners.
      */
     MAXICODE(false),
     /**
