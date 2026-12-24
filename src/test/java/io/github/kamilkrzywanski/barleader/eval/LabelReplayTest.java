@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.eval;
 
+import io.github.kamilkrzywanski.barleader.BarcodeReader;
+import io.github.kamilkrzywanski.barleader.EanAddOn;
+import io.github.kamilkrzywanski.barleader.ReadOptions;
 import io.github.kamilkrzywanski.barleader.Symbology;
 import org.junit.jupiter.api.Test;
 
@@ -28,5 +31,22 @@ class LabelReplayTest {
         assertTrue(upc.matches(Symbology.EAN_13, "0" + upc.label().text()));
         assertFalse(LabelReplay.frame(5, 0).matches(Symbology.UPC_A, upc.label().text()));
         assertTrue(LabelReplay.replay(0, 0).endsWith("\tfound"));
+    }
+
+    @Test
+    void findAllRecoversTheOnlyUpcAfterOtherAttemptsMiss() {
+        var frame = LabelReplay.frame(805831, 23);
+        var options = ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE).findAll(true);
+        for (var reader : new BarcodeReader[]{BarcodeReader.sequential(), BarcodeReader.parallel()}) {
+            var hits = reader.read(frame.pixels(), LabelReplay.SIDE, LabelReplay.SIDE, options);
+            assertEquals(1, hits.size());
+            assertEquals(Symbology.UPC_A, hits.get(0).symbology());
+            assertEquals("624869046858", hits.get(0).text());
+        }
+        var reader = BarcodeReader.sequential();
+        assertTrue(reader.read(frame.pixels(), LabelReplay.SIDE, LabelReplay.SIDE,
+                options.eanAddOn(EanAddOn.REQUIRE)).isEmpty());
+        assertTrue(reader.read(frame.pixels(), LabelReplay.SIDE, LabelReplay.SIDE,
+                options.symbologies(Symbology.EAN_8)).isEmpty());
     }
 }

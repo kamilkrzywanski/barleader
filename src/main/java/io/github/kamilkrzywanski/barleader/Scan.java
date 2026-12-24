@@ -65,6 +65,8 @@ final class Scan {
     private final ScanBudget budget;
     /** A read of the candidates first that waits for the variants of the whole frame ({@link #confirmedEarly}). */
     private HitCollector held;
+    /** The strongest box's two-line retail read, only for an otherwise empty findAll. */
+    private BarcodeHit spareLine;
     /** Crops from the band search, reused by the late unsharp that sits in the gaussian slot. */
     private List<LinearBand.Crop> bandCrops = List.of();
     /** The colour image read, whose brightest and darkest channels fast mode reads last ({@link #channelReads}). */
@@ -207,6 +209,13 @@ final class Scan {
         }
         if (found.isEmpty()) {
             found = runWhole(work, null);
+            // Never let a weak two-line candidate suppress a later, stronger read.
+            if (found.isEmpty() && options.findAll() && spareLine != null && !budget.outOfTime()) {
+                HitCollector last = new HitCollector(work);
+                if (last.add(spareLine) && symbologies.contains(last.list().get(0).symbology()) && !budget.outOfTime()) {
+                    found = last.list();
+                }
+            }
         } else if (checkRetail) {
             // A small EAN beside a QR can disappear when halved. Give the original, including
             // its turned retail rows, the first say before accepting a QR from the copy.
@@ -2286,8 +2295,19 @@ final class Scan {
         if (lines != null) {
             budget.count();
             if (options.findAll()) {
-                // A read on two lines only counts with findAll when the frame confirms it.
-                lines.removeIf(hit -> !confirmedEarly(hit, gray));
+                // Keep the first candidate only, as in single-result mode. A
+                // two-line read must never be appended to a list of other labels.
+                for (int i = lines.size() - 1; i >= 0; i--) {
+                    BarcodeHit line = lines.get(i);
+                    if (!confirmedEarly(line, gray)) {
+                        lines.remove(i);
+                        if (i == 0 && options.mode() != DecodeMode.QUICK && spareLine == null
+                                && (line.attempt().equals(LineReader.PAIR) || line.attempt().equals(LineReader.ROW_PAIR))
+                                && (line.symbology() == Symbology.EAN_13 || line.symbology() == Symbology.UPC_A)) {
+                            spareLine = line;
+                        }
+                    }
+                }
                 acceptBand(lines);
             } else if (!lines.isEmpty()) {
                 // Without findAll a read returns one symbol: the first of the strongest box. One
