@@ -482,9 +482,10 @@ public final class HitCollector {
             case DROP:
                 return null;
             case REPLACE:
-                // An ink-expanded PDF can decode to the same wrong digits on
+                // A thresholded PDF can decode to the same wrong digits on
                 // every raw row. The registered grid already agrees across three rows.
-                if (!allowReplacement || hit.attempt().equals(BitmapDecoder.INK_GRID)) {
+                if (!allowReplacement || hit.attempt().equals(BitmapDecoder.INK_GRID)
+                        || hit.attempt().equals(BitmapDecoder.COVERAGE)) {
                     return hit;
                 }
                 String text = result.text();
