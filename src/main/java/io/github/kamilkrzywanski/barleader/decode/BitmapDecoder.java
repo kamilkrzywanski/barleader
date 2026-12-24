@@ -39,6 +39,8 @@ import java.util.function.Supplier;
  */
 public final class BitmapDecoder {
 
+    static final String INK_GRID = "original-ink-grid";
+
     private static final double MIN_LINEAR_SPAN_SQ = 30.0 * 30.0;
     /** Pixels between the row a scanner accepted and the confirming strip. */
     private static final int PARALLEL_SHIFT = 4;
@@ -438,11 +440,12 @@ public final class BitmapDecoder {
             return List.of();
         }
         // A thresholded image is read as every image was, without the late reads of the scan.
-        UpcEanScanner.Found found = null;
-        if (!binary && "original-hybrid".equals(attempt) && addOn == EanAddOn.IGNORE) {
-            found = sampledRetail(source, image, symbologies);
-        }
-        if (found == null) {
+        GridRead grid = !binary && "original-hybrid".equals(attempt) && addOn == EanAddOn.IGNORE
+                ? sampledRetail(source, image, symbologies) : null;
+        UpcEanScanner.Found found;
+        if (grid != null) {
+            found = grid.found();
+        } else {
             found = UpcEanScanner.read(image, symbologies, addOn,
                     candidate -> eanCounts(source, image, toSource, attempt, symbologies, binary, candidate), !binary);
         }
@@ -458,23 +461,25 @@ public final class BitmapDecoder {
                 corners,
                 linearOrientation(found.upsideDown(), rotationDegrees),
                 confidence,
-                attempt,
+                grid != null && grid.expanded() ? INK_GRID : attempt,
                 null,
                 found.addOn()
         ));
     }
 
+    private record GridRead(UpcEanScanner.Found found, boolean expanded) {
+    }
+
     // A hard sampled grid is meaningful only on unfiltered, nearly binary
     // pixels. Intermediate tones carry extra information for the subpixel reader.
-    private static UpcEanScanner.Found sampledRetail(GrayLuminanceSource source, BinaryBitmap image, Set<Symbology> formats) {
+    private static GridRead sampledRetail(GrayLuminanceSource source, BinaryBitmap image, Set<Symbology> formats) {
         int width = image.getWidth();
         int y = image.getHeight() / 2;
         if (width < 81 || width > 512 || y < 8) {
             return null;
         }
         int[] center = image.runs(y, false);
-        if (center == null || center.length != 45 && center.length != 61
-                || width - center[0] - center[center.length - 1] > 143) {
+        if (center == null || center.length != 45 && center.length != 61) {
             return null;
         }
         if (center.length == 45 ? !formats.contains(Symbology.EAN_8)
@@ -512,8 +517,12 @@ public final class BitmapDecoder {
             type = Symbology.UPC_A;
             text = text.substring(1);
         }
-        return formats.contains(type) ? new UpcEanScanner.Found(type, text, center[0],
-                width - center[center.length - 1] - 1, y, sampled.upsideDown(), "", 1, false) : null;
+        if (!formats.contains(type)) {
+            return null;
+        }
+        var found = new UpcEanScanner.Found(type, text, center[0],
+                width - center[center.length - 1] - 1, y, sampled.upsideDown(), "", 1, false);
+        return new GridRead(found, sampled.expanded());
     }
 
     /**
