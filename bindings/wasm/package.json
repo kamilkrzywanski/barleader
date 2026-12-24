@@ -1,0 +1,25 @@
+{
+  "name": "barleader-wasm",
+  "version": "0.0.0-dev",
+  "description": "Barcode reader for the browser: QR Code, Data Matrix, Aztec, PDF417, EAN, UPC, Code 128 and more, in WebAssembly",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamilkrzywanski/barleader.git",
+    "directory": "bindings/wasm"
+  },
+  "keywords": ["barcode", "qrcode", "qr", "datamatrix", "ean", "code128", "pdf417", "aztec", "scanner", "reader", "wasm", "browser"],
+  "type": "module",
+  "sideEffects": false,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "node": "./node.js",
+      "default": "./index.js"
+    },
+    "./dist/barleader.wasm": "./dist/barleader.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "node.js", "core.js", "index.d.ts", "dist", "LICENSE", "NOTICE"]
+}
