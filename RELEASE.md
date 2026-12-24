@@ -1,7 +1,7 @@
 # Release Barleader
 
-Use the **release** workflow for Java, the C SDK, the CLI and the three language
-packages. The version comes from one tag. Only a tag push publishes anything
+Use the **release** workflow for Java, the C SDK, the CLI, the three language
+packages and the browser package. The version comes from one tag. Only a tag push publishes anything
 in this workflow. The separate registry workflows also support manual recovery.
 
 ## Rehearse
@@ -12,7 +12,7 @@ Pull requests affecting the release use `0.0.0`. Both paths stop at
 `assemble`. They need no signing key or publishing credentials.
 
 Inspect the `tested-packages` artifact. It contains five SDKs, five standalone
-commands, five wheels, one NuGet package, one npm tarball and SHA256SUMS.txt.
+commands, five wheels, one NuGet package, two npm tarballs (Node.js and browser) and SHA256SUMS.txt.
 The .NET and Node.js builds use the SDK archives from this run. The versions
 and checksums pinned in the local SDK downloader are only a development
 fallback. No pin update is required to release a new version.
@@ -28,9 +28,9 @@ fallback. No pin update is required to release a new version.
    The signed deployment waits for **Publish** in the Central Portal.
    The other jobs proceed without waiting for that manual approval.
 4. GitHub Release attaches the command line jar and the tested packages.
-   Three independent jobs dispatch the registered publisher files, check
+   Four independent jobs dispatch the registered publisher files, check
    the manifest digest from the build and wait for each result. Follow the
-   links in the job summaries. Verify the four public registry versions.
+   links in the job summaries. Verify the five public registry versions.
 
 ## Trusted publishers
 
@@ -42,10 +42,12 @@ The GitHub environments restrict the refs as follows.
 | Maven Central | release.yml | v* tags | release |
 | PyPI | native.yml | the release tag | pypi |
 | NuGet | dotnet.yml | master | nuget |
-| npm | nodejs.yml | master | npm |
+| npm, `barleader` | nodejs.yml | master | npm |
+| npm, `barleader-wasm` | wasm.yml | master | npm |
 
 Keep Central and GPG credentials in the release environment. The other
-registries use OIDC. Configure npm to allow direct `npm publish`. A new
+registries use OIDC. Each npm package has a trusted publisher of its own.
+Configure both to allow direct `npm publish`. A new
 [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)
 must publish successfully within two days or be recreated. The previous
 staging token is unnecessary. NuGet uses the profile `kamilkrzywanski`
