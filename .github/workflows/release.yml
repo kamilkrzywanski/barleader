@@ -13,6 +13,7 @@ on:
       - '.github/workflows/release.yml'
       - '.github/workflows/native.yml'
       - '.github/workflows/nodejs.yml'
+      - '.github/workflows/wasm.yml'
       - '.github/workflows/dotnet.yml'
       - 'scripts/release-*'
   workflow_dispatch:
@@ -73,8 +74,14 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
 
+  wasm:
+    needs: prepare
+    uses: ./.github/workflows/build-wasm.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
   assemble:
-    needs: [prepare, dotnet, nodejs]
+    needs: [prepare, dotnet, nodejs, wasm]
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
@@ -97,8 +104,12 @@ jobs:
           name: barleader-npm
           merge-multiple: true
           path: packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: barleader-wasm
+          path: packages
       - id: manifest
-        name: Verify the three publisher inputs without uploading to registries
+        name: Verify the four publisher inputs without uploading to registries
         env:
           TAG: v${{ needs.prepare.outputs.version }}
         run: |
@@ -107,7 +118,7 @@ jobs:
           export DIGEST
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
           echo "Manifest SHA-256 for $TAG: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
-          for registry in npm nuget pypi; do
+          for registry in npm npm-wasm nuget pypi; do
             mkdir "$registry"
             (cd "$registry" && bash ../scripts/release-download.sh "$registry" ../packages)
           done
@@ -156,7 +167,7 @@ jobs:
             printf '```xml\n<dependency>\n    <groupId>io.github.kamilkrzywanski</groupId>\n    <artifactId>barleader</artifactId>\n    <version>%s</version>\n</dependency>\n```\n\n' "$version"
             printf '```kotlin\nimplementation("io.github.kamilkrzywanski:barleader:%s")\n```\n\n' "$version"
             printf 'The command line is `barleader.jar` below: `java -jar barleader.jar image...`\n\n'
-            printf 'Python: `pip install barleader==%s`\n\nNode.js: `npm install barleader@%s`\n\n.NET: `dotnet add package Barleader --version %s`\n\n' "$version" "$version" "$version"
+            printf 'Python: `pip install barleader==%s`\n\nNode.js: `npm install barleader@%s`\n\nBrowser: `npm install barleader-wasm@%s`\n\n.NET: `dotnet add package Barleader --version %s`\n\n' "$version" "$version" "$version" "$version"
             cat "$RUNNER_TEMP/release-notes.md"
           } > "$RUNNER_TEMP/release-body.md"
       - name: Take the version from the tag
@@ -212,7 +223,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workflow: [native, dotnet, nodejs]
+        workflow: [native, dotnet, nodejs, wasm]
     permissions:
       actions: write
       contents: read

@@ -18,7 +18,7 @@ The optional [native C SDK](native/USAGE.md) and [Python package](bindings/pytho
 
 See the [.NET 8+ package](bindings/dotnet/README.md) for C# examples, including file input with ImageSharp.
 
-The [browser package](bindings/wasm/README.md) is the same reader in WebAssembly. It is not on npm yet.
+The [browser package](bindings/wasm/README.md) is the same reader in WebAssembly: `npm install barleader-wasm`.
 
 ```xml
 <dependency>
