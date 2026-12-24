@@ -2,6 +2,7 @@
 import { read as published } from '../index.js';
 import { createReader, supportsWasm } from '../core.js';
 import { parity } from './parity.mjs';
+import { checkDemo } from './demo.mjs';
 
 const load = async name => (await fetch(`../target/corpus/${name}`)).arrayBuffer();
 /** The build index.js took, by the files the server has sent to this page. */
@@ -49,6 +50,7 @@ try {
   report.policies = [];
   for (const policy of ['', "script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' 'unsafe-eval'"])
     report.policies.push(await frame(policy));
+  report.demo = await checkDemo();
 } catch (error) {
   report.error = String(error.stack ?? error);
 }

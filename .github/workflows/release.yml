@@ -6,10 +6,14 @@ on:
   pull_request:
     paths:
       - 'src/main/**'
+      - 'src/test/resources/**'
+      - 'LICENSE'
+      - 'NOTICE'
       - 'pom.xml'
       - 'native/**'
       - 'bindings/**'
       - '.github/workflows/build-*.yml'
+      - '.github/workflows/pages.yml'
       - '.github/workflows/release.yml'
       - '.github/workflows/native.yml'
       - '.github/workflows/nodejs.yml'

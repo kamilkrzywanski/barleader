@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { read } from '../index.js';
+import { read } from './reader/index.js';
 
 onmessage = async ({ data: { id, file, options } }) => {
   const start = performance.now();
