@@ -3577,16 +3577,28 @@ final class Scan {
         double t1 = 1;
         double dx = bx - ax;
         double dy = by - ay;
-        double[] p = {-dx, dx, -dy, dy};
-        double[] q = {ax - r[0], r[2] - ax, ay - r[1], r[3] - ay};
+        // Clip against left, right, top and bottom without allocating two
+        // four-element arrays for every segment/region pair in findAll.
         for (int i = 0; i < 4; i++) {
-            if (p[i] == 0) {
-                if (q[i] < 0) {
+            double p = switch (i) {
+                case 0 -> -dx;
+                case 1 -> dx;
+                case 2 -> -dy;
+                default -> dy;
+            };
+            double q = switch (i) {
+                case 0 -> ax - r[0];
+                case 1 -> r[2] - ax;
+                case 2 -> ay - r[1];
+                default -> r[3] - ay;
+            };
+            if (p == 0) {
+                if (q < 0) {
                     return false;
                 }
             } else {
-                double t = q[i] / p[i];
-                if (p[i] < 0) {
+                double t = q / p;
+                if (p < 0) {
                     t0 = Math.max(t0, t);
                 } else {
                     t1 = Math.min(t1, t);
