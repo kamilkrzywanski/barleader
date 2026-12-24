@@ -15,24 +15,53 @@ const module = () => readFile(new URL('../dist/barleader.wasm', import.meta.url)
 const vectors = [...(await readFile(new URL('../../python/tests/test_eci.py', import.meta.url), 'utf8'))
   .matchAll(/^    \((\d+), "([0-9a-f]+)", "(.+)",\n     "([^"]+)"\)/gm)];
 
+function render(modules) {
+  const bits = Buffer.from(modules, 'base64');
+  const size = 29 * 4;
+  const pixels = new Uint8Array(size * size).fill(255);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const row = (y >> 2) - 4, column = (x >> 2) - 4, bit = row * 21 + column;
+    if (row >= 0 && row < 21 && column >= 0 && column < 21 && bits[bit >> 3] >> (7 - (bit & 7)) & 1)
+      pixels[y * size + x] = 0;
+  }
+  return { pixels, width: size, height: size };
+}
+
 async function checkEci(read) {
   assert.equal(vectors.length, 36);
   for (const [, eci, hex, text, modules] of vectors) {
-    const bits = Buffer.from(modules, 'base64');
-    const size = 29 * 4;
-    const pixels = new Uint8Array(size * size).fill(255);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const row = (y >> 2) - 4, column = (x >> 2) - 4, bit = row * 21 + column;
-      if (row >= 0 && row < 21 && column >= 0 && column < 21 && bits[bit >> 3] >> (7 - (bit & 7)) & 1)
-        pixels[y * size + x] = 0;
-    }
-    const [hit] = await read({ pixels, width: size, height: size });
+    const [hit] = await read(render(modules));
     assert.equal(hit?.text, text, `ECI ${eci}`);
     assert.equal(Buffer.from(hit.raw).toString('hex'), hex, `ECI ${eci}`);
   }
 }
 
+// A camera loop hands over the same buffer and options again before the last read has finished.
+async function checkReuse(read) {
+  const [first, second] = [vectors[4], vectors[7]];
+  for (const colour of [false, true]) {
+    const image = render(first[4]);
+    const gray = image.pixels;
+    if (colour) {
+      delete image.pixels;
+      image.data = new Uint8ClampedArray(4 * gray.length).fill(255);
+    }
+    const show = pixels => (colour ? pixels.forEach((v, i) => image.data.fill(v, 4 * i, 4 * i + 3)) : image.pixels.set(pixels));
+    const options = { formats: ['QR_CODE'] };
+    show(gray.slice());
+    const one = read(image, options);
+    show(render(second[4]).pixels);
+    const two = read(image, options);
+    show(new Uint8Array(gray.length));
+    options.formats[0] = 'EAN_13';
+    image.width = 1;
+    assert.deepEqual([(await one)[0]?.text, (await two)[0]?.text], [first[3], second[3]]);
+  }
+}
+
 async function check(read) {
+  // First, while the build is still loading.
+  await checkReuse(read);
   await checkEci(read);
   const [hit] = await read({ pixels, width, height }, { formats: ['QR_CODE'] });
   assert.equal(hit.text, text);
@@ -56,6 +85,7 @@ async function check(read) {
 
   await assert.rejects(read({ pixels, width, height }, { formats: ['NOT_A_FORMAT'] }), TypeError);
   await assert.rejects(read({ pixels, width, height }, { formats: [] }), TypeError);
+  await assert.rejects(read({ pixels, width, height }, { formats: Array(1) }), TypeError);
   await assert.rejects(read({ pixels, width, height }, { mode: 'slow' }), TypeError);
   await assert.rejects(read({ pixels, width, height: height + 1 }), RangeError);
   await assert.rejects(read({ data: pixels, width, height }), RangeError);
@@ -63,14 +93,16 @@ async function check(read) {
   await assert.rejects(read(null), TypeError);
 }
 
-await check(createReader(null));
+const used = [];
+await check(createReader(null, engine => used.push(engine)));
 await check(published);
 if (supportsWasm()) {
-  await check(createReader(module));
+  await check(createReader(module, engine => used.push(engine)));
   // A download that failed once is tried again.
   let attempts = 0;
   const read = createReader(() => (attempts++ ? module() : Promise.reject(new Error('offline'))));
   await assert.rejects(read({ pixels, width, height }), /offline/);
   assert.equal((await read({ pixels, width, height }))[0].text, text);
 }
+assert.deepEqual(used, supportsWasm() ? ['js', 'wasm'] : ['js']);
 console.log('api ok', supportsWasm() ? 'on both builds' : 'on the JavaScript build');

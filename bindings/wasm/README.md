@@ -28,6 +28,8 @@ input.addEventListener('change', async () => {
 Options are `mode` (`quick`, `fast` or `aggressive`), `formats`, `findAll` and
 `timeoutMs`, a soft budget where zero means the default of the mode. A miss gives
 an empty array. Images are limited to 32 megapixels.
+`read` copies pixels and options before it returns, so you can reuse the buffer
+for the next camera frame at once.
 
 ## Use a worker
 
@@ -38,10 +40,11 @@ keep the page responsive. [demo](demo) does that.
 ## Browsers
 
 The WebAssembly build needs garbage collection and the final exception handling
-instructions: Chrome and Edge 137, Safari 18.4, or a recent Firefox. Elsewhere,
-and where a Content Security Policy leaves out `'wasm-unsafe-eval'`, `read`
-loads a JavaScript build of the same reader, which takes two to three times as
-long. The first read downloads one of them, about 450 KB with gzip.
+instructions: Chrome and Edge 137, Safari 18.4, or a recent Firefox. Elsewhere
+`read` loads a JavaScript build of the same reader, which takes two to three
+times as long. So it does under a Content Security Policy whose `script-src`
+lacks `'unsafe-eval'`. `'wasm-unsafe-eval'` is not enough, because the runtime
+of the WebAssembly build also creates functions from text. The first read downloads one of them, about 450 KB with gzip.
 
 The package finds its files with `new URL(..., import.meta.url)` and `import()`.
 Without a bundler, load `index.js` as a module with its folder beside it.
