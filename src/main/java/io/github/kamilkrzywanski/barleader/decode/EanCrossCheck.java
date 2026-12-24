@@ -58,11 +58,86 @@ public final class EanCrossCheck {
             }
         }
         if (lines < MIN_LINES) {
+            int length = (int) Math.round(Math.hypot(x1 - x0, y1 - y0));
+            if (length <= 190 && (x0 == x1 || y0 == y1)) {
+                return narrow(image, x0, y0, x1, y1, length, text.length() == 12 ? "0" + text : text);
+            }
             return Result.KEEP;
         }
         if (texts.size() == 1 && !read.mixed) {
             return new Result(Verdict.REPLACE, texts.iterator().next());
         }
+        return new Result(Verdict.DROP, null);
+    }
+
+    // At under two pixels per module a wrong but checksum-valid digit can survive on
+    // adjacent rows. Check the original grid at quarter-pixel precision before accepting
+    // an unconfirmed axial read. A second label outside the scan line must not veto it.
+    private static Result narrow(GrayU8 image, double x0, double y0, double x1, double y1, int length, String want) {
+        int ux = (int) Math.signum(x1 - x0), uy = (int) Math.signum(y1 - y0);
+        int startX = (int) Math.round(x0), startY = (int) Math.round(y0);
+        int margin = (int) Math.round(EXTEND * length);
+        int radius = length / 2;
+        GrayU8 strip = new GrayU8(length + 2 * margin, 2 * radius + 1);
+        for (int j = -radius; j <= radius; j++) {
+            for (int i = -margin; i < length + margin; i++) {
+                int x = startX + i * ux - j * uy;
+                int y = startY + i * uy + j * ux;
+                strip.set(i + margin, j + radius,
+                        x < 0 || y < 0 || x >= image.width || y >= image.height ? 255 : image.get(x, y));
+            }
+        }
+        BinaryBitmap bitmap = BinaryBitmap.global(new GrayLuminanceSource(strip));
+        String challenger = null;
+        int first = -1, last = -1;
+        for (int y = 0; y < strip.height; y++) {
+            for (int reverse = 0; reverse < 2; reverse++) {
+                int[] runs = bitmap.runs(y, reverse == 1, 4);
+                if (runs == null) {
+                    continue;
+                }
+                UpcEanDecoder.Span span = UpcEanDecoder.decodeSpan(runs, false, false);
+                if (span == null || span.kind() != UpcEanDecoder.Kind.EAN_13) {
+                    continue;
+                }
+                if (span.text().equals(want) || challenger != null && !challenger.equals(span.text())) {
+                    return Result.KEEP;
+                }
+                challenger = span.text();
+                if (first < 0) {
+                    first = y;
+                }
+                last = y;
+            }
+        }
+        if (last - first < 3) {
+            return Result.KEEP;
+        }
+        double half = Math.max(3, length / 24.0);
+        double nx = -uy * half, ny = ux * half;
+        double[] area = {x0 - nx, y0 - ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, x0 + nx, y0 + ny};
+        double fit = SourceCheck.fit(image, area, challenger);
+        double prior = SourceCheck.fit(image, area, want);
+        if (!(fit > prior)) {
+            return Result.KEEP;
+        }
+        // A blank gap or a change of bars between the supporting rows and the
+        // original hit can separate two stacked labels. Never combine those.
+        double[] previous = new double[length], current = new double[length];
+        int begin = Math.min(first, radius);
+        for (int y = begin; y <= Math.max(last, radius); y++) {
+            for (int x = 0; x < length; x++) {
+                current[x] = strip.get(x + margin, y);
+            }
+            if (y != begin && !HitCollector.matchingRows(previous, current)) {
+                return Result.KEEP;
+            }
+            double[] swap = previous;
+            previous = current;
+            current = swap;
+        }
+        // Let the reader continue. The challenger needs its own normal read
+        // to establish the output format, orientation and any supplement.
         return new Result(Verdict.DROP, null);
     }
 
