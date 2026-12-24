@@ -297,7 +297,7 @@ final class UpcEanDecoder {
         return next == null ? null : text.toString();
     }
 
-    record Sampled(String text, boolean upsideDown) {
+    record Sampled(String text, boolean upsideDown, boolean expanded) {
     }
 
     /** A hard-sampled retail label, isolated between two quiet zones. */
@@ -308,10 +308,23 @@ final class UpcEanDecoder {
         }
         int modules = runs.length == 45 ? 67 : 95;
         int width = View.of(runs).sum(runs.length - 2);
-        if (width < modules || width > modules * 1.51) {
+        // Some PDF rasterizers fill every pixel touched by black ink. Each
+        // black run gains one pixel at the expense of the next white run.
+        // Restore the edge positions before checking the entire grid.
+        boolean expanded = width >= 2 * modules && width <= 3.6 * modules;
+        if (expanded) {
+            runs = runs.clone();
+            for (int i = 1; i < runs.length - 1; i++) {
+                runs[i] += (i & 1) == 1 ? -1 : 1;
+                if (runs[i] <= 0) {
+                    return null;
+                }
+            }
+            width--;
+        } else if (width < modules || width > modules * 1.51) {
             return null;
         }
-        Grid grid = new Grid(runs, modules);
+        Grid grid = new Grid(runs, modules, expanded);
         return grid.search(1, 1, (width + 1.0) / modules) ? grid.result : null;
     }
 
@@ -326,9 +339,11 @@ final class UpcEanDecoder {
         private final int[] modules;
         private final int[] exact;
         private int trials;
+        private final boolean expanded;
         private Sampled result;
 
-        Grid(int[] runs, int width) {
+        Grid(int[] runs, int width, boolean expanded) {
+            this.expanded = expanded;
             pixels = new int[runs.length - 1];
             modules = new int[pixels.length];
             modules[modules.length - 1] = width;
@@ -347,7 +362,7 @@ final class UpcEanDecoder {
             if (text == null || !gtin(text)) {
                 return true;
             }
-            Sampled read = new Sampled(text, reversed);
+            Sampled read = new Sampled(text, reversed, expanded);
             if (result != null && !result.equals(read)) {
                 return false;
             }
