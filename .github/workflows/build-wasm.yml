@@ -40,6 +40,8 @@ jobs:
         run: |
           node tests/api.mjs
           node tests/parity.mjs js
+      - name: Assemble the demo for browser tests and Pages
+        run: node pages.mjs
       - name: Same results in Chrome
         run: node tests/browser.mjs google-chrome
       - name: Same results in Firefox
@@ -68,3 +70,8 @@ jobs:
           name: barleader-wasm
           path: bindings/wasm/barleader-wasm-*.tgz
           if-no-files-found: error
+      - name: Upload the tested demo
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: bindings/wasm/target/pages

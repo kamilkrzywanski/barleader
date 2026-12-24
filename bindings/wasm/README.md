@@ -1,5 +1,7 @@
 # Barleader for the browser
 
+[Try the live demo](https://kamilkrzywanski.github.io/barleader/) with the example photos or your own image.
+
 Reads QR Code, Micro QR, Data Matrix, Aztec, PDF417, Code 128, Code 39, EAN and
 UPC in the browser, and Code 93, ITF, Codabar and GS1 DataBar when asked. This is
 the Java reader compiled to WebAssembly. Pictures stay on the user's device.
@@ -35,7 +37,7 @@ for the next camera frame at once.
 
 The scan blocks the thread that calls `read`, from a few milliseconds to
 seconds for a large picture in aggressive mode. Call it from a module worker to
-keep the page responsive. [demo](demo) does that.
+keep the page responsive. The [demo](demo) does that.
 
 ## Browsers
 

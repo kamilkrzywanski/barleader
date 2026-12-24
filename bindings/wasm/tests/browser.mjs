@@ -9,7 +9,10 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
+const types = {
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm',
+  '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg'
+};
 const browser = process.argv[2] ?? 'google-chrome';
 const profile = mkdtempSync(join(tmpdir(), 'barleader-'));
 const sent = [];
@@ -30,9 +33,9 @@ const server = createServer((request, response) => {
       response.end();
       const report = JSON.parse(Buffer.concat(parts).toString());
       console.log(JSON.stringify(report, null, 1));
-      const { wasm, engine, published, fallback, blob, damaged, policies, error } = report;
+      const { wasm, engine, published, fallback, blob, damaged, policies, demo, error } = report;
       const engines = policies?.map(p => (p.read ? p.engine : 'none')).join();
-      finish(!error && wasm && engine === 'wasm' && blob && damaged && engines === 'wasm,js,js,wasm'
+      finish(!error && demo && wasm && engine === 'wasm' && blob && damaged && engines === 'wasm,js,js,wasm'
         && [published, fallback].every(r => r.hits && !r.failures.length) ? 0 : 1);
     });
     return;

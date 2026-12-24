@@ -2,6 +2,8 @@
 
 A pure-Java barcode reader that reads what others miss, and writes every common symbology too: every one of the ZXing and Barcode-Lib4J writers. No JNI, no OpenCV and no native libraries. Apache License 2.0.
 
+**[Try it in your browser](https://kamilkrzywanski.github.io/barleader/)** · Choose a sample or scan your own image. Photos stay on your device.
+
 ![Four photos that ZXing reads nothing from and Barleader reads with its default options: an EAN-13 label photographed without autofocus, a tilted Aztec symbol, a Data Matrix on textured metal and a Micro QR on a bottle cap](docs/images/comparison.jpg)
 
 <sub>Read with the default `new BarcodeReader().read(image)`, against the usual ZXing 3.5.4 call described under [Accuracy](#accuracy). Photos from the [Arte-Lab Medium Barcode 1D](https://doi.org/10.5220/0002811600050011) set (CC BY 3.0) and the [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) test samples (Apache 2.0).</sub>

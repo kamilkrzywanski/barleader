@@ -7,6 +7,7 @@ You need JDK 17 or later, Maven and Node.js 22 or later.
 java -cp target/classes tests/Corpus.java target/corpus
 node tests/api.mjs
 node tests/parity.mjs
+node pages.mjs
 node tests/browser.mjs google-chrome
 node tests/browser.mjs firefox
 ```
@@ -15,7 +16,18 @@ node tests/browser.mjs firefox
 `Corpus.java` reads sample images on the JVM and stores the results. The other
 tests repeat those reads and expect the same answers.
 
-To try the demo, run `python3 -m http.server` here and open `/demo/`.
+## Browser demo
+
+After `./build.sh`, run `node pages.mjs` to assemble the demo in `target/pages`.
+Run `python3 -m http.server --bind 127.0.0.1 --directory target/pages` and open
+[localhost](http://127.0.0.1:8000/). Rebuild the site after editing `demo/`.
+
+The [browser workflow](../../.github/workflows/build-wasm.yml) tests the assembled
+site in Chrome and Firefox. Only a push to `master` that passes the package
+job can [deploy it](../../.github/workflows/pages.yml) to GitHub Pages.
+The Pages source in the repository settings must be GitHub Actions. The demo
+shows the Java project version from the root POM and runs that checkout of
+the reader independently of npm releases.
 
 ## When the build fails after a change to the reader
 
