@@ -76,6 +76,30 @@ class EanCrossCheckTest {
     }
 
     @Test
+    void narrowRowsBetweenSparseChecksCanContradictARead() {
+        GrayU8 original = symbol("4006381333931");
+        GrayU8 narrow = new GrayU8(270, 200);
+        java.util.Arrays.fill(narrow.data, (byte) 225);
+        for (int y = 81; y < 120; y++) {
+            for (int x = 0; x < 190; x++) {
+                narrow.set(QUIET + x, y, original.get(QUIET + x * 3 / 2, y));
+            }
+            // Only a few rows have an undamaged start guard.
+            if (y < 110 || y > 114) {
+                narrow.set(QUIET, y, 225);
+                narrow.set(QUIET + 1, y, 225);
+            }
+        }
+        assertEquals(EanCrossCheck.Verdict.KEEP,
+                EanCrossCheck.check(narrow, QUIET, 100, QUIET + 189, 100, "4006381333931").verdict());
+        assertEquals(EanCrossCheck.Verdict.DROP,
+                EanCrossCheck.check(narrow, QUIET, 100, QUIET + 189, 100, "7001891333931").verdict());
+        java.util.Arrays.fill(narrow.data, 106 * narrow.width, 107 * narrow.width, (byte) 225);
+        assertEquals(EanCrossCheck.Verdict.KEEP,
+                EanCrossCheck.check(narrow, QUIET, 100, QUIET + 189, 100, "7001891333931").verdict());
+    }
+
+    @Test
     void aReadWithoutAnyEanOnTheLinesIsKept() {
         GrayU8 blank = new GrayU8(400, 200);
         java.util.Arrays.fill(blank.data, (byte) 200);

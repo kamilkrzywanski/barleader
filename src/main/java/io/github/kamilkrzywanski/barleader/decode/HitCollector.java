@@ -393,7 +393,7 @@ public final class HitCollector {
         double[] previous = row(a0, a1, b0, b1, 0.0, samples);
         for (int s = 1; s <= steps; s++) {
             double[] next = row(a0, a1, b0, b1, (double) s / steps, samples);
-            if (correlation(previous, next) < BAR_CORRELATION) {
+            if (!matchingRows(previous, next)) {
                 return false;
             }
             previous = next;
@@ -418,6 +418,10 @@ public final class HitCollector {
     }
 
     /** Pearson correlation; a flat row, such as a blank gap, correlates with nothing. */
+    static boolean matchingRows(double[] previous, double[] next) {
+        return correlation(previous, next) >= BAR_CORRELATION;
+    }
+
     private static double correlation(double[] p, double[] q) {
         double mp = 0.0;
         double mq = 0.0;
