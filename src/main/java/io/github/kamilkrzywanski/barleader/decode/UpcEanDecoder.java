@@ -297,6 +297,116 @@ final class UpcEanDecoder {
         return next == null ? null : text.toString();
     }
 
+    record Sampled(String text, boolean upsideDown) {
+    }
+
+    /** A hard-sampled retail label, isolated between two quiet zones. */
+    static Sampled sampled(int[] runs) {
+        if (runs == null || runs.length != 45 && runs.length != 61
+                || runs[0] < 7 || runs[runs.length - 1] < 7) {
+            return null;
+        }
+        int modules = runs.length == 45 ? 67 : 95;
+        int width = View.of(runs).sum(runs.length - 2);
+        if (width < modules || width > modules * 1.51) {
+            return null;
+        }
+        Grid grid = new Grid(runs, modules);
+        return grid.search(1, 1, (width + 1.0) / modules) ? grid.result : null;
+    }
+
+    /**
+     * An observed edge x bounds the printed edge to (x-1, x]. Two edges m
+     * modules apart bound the common pitch to ((dx-1)/m, (dx+1)/m). With a
+     * pitch in all these intervals, all allowed grid origins intersect too.
+     * Keep only digit patterns compatible with the guards and a common pitch.
+     */
+    private static final class Grid {
+        private final int[] pixels;
+        private final int[] modules;
+        private final int[] exact;
+        private int trials;
+        private Sampled result;
+
+        Grid(int[] runs, int width) {
+            pixels = new int[runs.length - 1];
+            modules = new int[pixels.length];
+            modules[modules.length - 1] = width;
+            exact = new int[runs.length];
+            exact[0] = exact[exact.length - 1] = 12;
+            for (int i = 1; i < pixels.length; i++) {
+                pixels[i] = pixels[i - 1] + runs[i];
+            }
+        }
+
+        // Check both directions at each leaf so a truncated search cannot
+        // incorrectly report a unique solution in the other direction.
+        private boolean accept(int[] pattern, boolean reversed) {
+            View view = View.of(pattern);
+            String text = pattern.length == 45 ? ean8(view) : ean13(view);
+            if (text == null || !gtin(text)) {
+                return true;
+            }
+            Sampled read = new Sampled(text, reversed);
+            if (result != null && !result.equals(read)) {
+                return false;
+            }
+            result = read;
+            return true;
+        }
+
+        // Maximum depth is 59 and the trial limit bounds work on ambiguous rows.
+        boolean search(int i, double low, double high) {
+            if (++trials > 256) {
+                return false;
+            }
+            int last = pixels.length - 1;
+            if (i > last) {
+                int[] reversed = new int[exact.length];
+                for (int j = 0; j < exact.length; j++) {
+                    reversed[j] = exact[exact.length - 1 - j];
+                }
+                return accept(exact, false) && accept(reversed, true);
+            }
+            int mid = (last - 5) / 2;
+            boolean guard = i <= 3 || i > last - 3 || i > mid && i <= mid + 5;
+            candidate:
+            for (int run = 1; run <= (guard ? 1 : 4); run++) {
+                int m = modules[i - 1] + run;
+                if (i == last && m != modules[last] || i < last && m >= modules[last]) {
+                    continue;
+                }
+                // Each digit occupies four runs spanning exactly seven modules.
+                int start = i <= mid ? 3 : mid + 5;
+                if (!guard && (i - start) % 4 == 0 && m - modules[i - 4] != 7) {
+                    continue;
+                }
+                double min = low;
+                double max = high;
+                // Include the known final edge even before reaching the end.
+                for (int j = i - 1; j >= -1; j--) {
+                    int edge = j == -1 ? last : j;
+                    if (i == edge) {
+                        continue;
+                    }
+                    int dx = Math.abs(pixels[i] - pixels[edge]);
+                    int span = Math.abs(m - modules[edge]);
+                    min = Math.max(min, (dx - 1.0) / span);
+                    max = Math.min(max, (dx + 1.0) / span);
+                    if (min >= max) {
+                        continue candidate;
+                    }
+                }
+                modules[i] = m;
+                exact[i] = run;
+                if (!search(i + 1, min, max)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     private static String upce(View begin) {
         View end = begin.sub(27, UPCE_END.length);
         if (!rightGuard(end, UPCE_END, QUIET_RIGHT_UPC)) {
