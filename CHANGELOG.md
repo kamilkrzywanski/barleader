@@ -26,7 +26,7 @@ The release workflow takes the section of the tagged version as the notes of its
 ### Native SDK, language bindings and CLI
 
 - The native reader copies grayscale pixels directly into its scan buffer, saving one full-frame allocation and copy per read (#128).
-- The C SDK adds `bl_v1_read_rgba` for straight RGBA input with optional row padding. Transparent pixels are composited onto white. Aggressive mode can use colour contrast on images up to 4 MP. (#147).
+- The C SDK adds `bl_v1_read_rgba` for straight RGBA input with optional row padding. Transparent pixels are composited onto white. In aggressive mode, Python now uses colour contrast from Pillow images up to 4 MP (#147).
 - The native build keeps the character sets used for ECI decoding without bundling every GraalVM character set. On Linux x86-64, `blengine.so` shrank by 20%. Tests cover all 36 supported ECI assignments on all five platforms (#129).
 - A browser package compiles the reader to WebAssembly, with a JavaScript build for older browsers. It gives the same reads as the JVM on 345 test images in Chrome and Firefox. The npm package `barleader-wasm` starts with version 0.6.1, which has the reader of that release, and is part of the release workflow from now on (#138, #140).
 - The browser reader reuses the canvas buffer for files and blobs, avoiding a second RGBA copy of the image. Reading a 24 MP PNG used about 91 MiB less peak renderer memory in a local Chrome test. (#143).

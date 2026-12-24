@@ -20,9 +20,15 @@ The base package has no Python dependencies. Pass a two-dimensional uint8
 buffer (including a NumPy grayscale array), or call
 `barleader.read(pixels, width, height, stride=bytes_per_row)` with a flat
 8-bit grayscale buffer. Black is 0. For RGB arrays first convert to grayscale.
-Transparent pixels are composited over white when converting Pillow images
-to grayscale. Decode modes are quick, fast (default)
-and aggressive. Optional timeout_ms sets a positive soft deadline. Format
+
+With Pillow images, `mode="aggressive"` can use colour contrast to read codes
+that disappear in grayscale. This applies to colour or transparent images
+up to 4,000,000 pixels. It uses a temporary RGBA buffer (four bytes per
+pixel). Larger images, grayscale inputs without transparency, and the
+`quick` and `fast` (default) modes use grayscale. Transparent pixels are
+composited over white in all modes.
+
+Optional timeout_ms sets a positive soft deadline. Format
 names follow the Java Symbology enum. The result is a list, empty on a miss.
 Each Barcode includes format, text, raw bytes, orientation in degrees,
 confidence and (x, y) corners. The CLI uses `barleader --all image.png`

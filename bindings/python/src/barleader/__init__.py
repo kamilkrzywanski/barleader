@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Read and write barcodes using 8-bit grayscale images."""
+"""Read barcodes from Pillow images and grayscale buffers. Write grayscale barcodes."""
 from __future__ import annotations
 
 import atexit
@@ -48,6 +48,7 @@ def _load():
     lib.bl_v1_create.argtypes = [c.POINTER(_ptr)]
     lib.bl_v1_destroy.argtypes = [_ptr]
     lib.bl_v1_read.argtypes = [_ptr, c.c_char_p, *([_int] * 7), c.c_char_p, _hit, _ptr]
+    lib.bl_v1_read_rgba.argtypes = lib.bl_v1_read.argtypes
     lib.bl_v1_write.argtypes = [_ptr, c.c_char_p, c.c_char_p, _int, _int, _image, _ptr]
     return lib
 
@@ -128,8 +129,10 @@ def read(image, width: int | None = None, height: int | None = None, *,
     """Decode a Pillow image, a 2D uint8 buffer or grayscale bytes with dimensions.
 
     For a flat buffer, stride is the row length in bytes, including any padding.
+    Aggressive mode can use colour from Pillow images up to 4 MP.
     Mode is quick, fast or aggressive. The timeout is a soft budget in milliseconds.
     """
+    use_rgba = False
     if isinstance(image, GrayImage):
         if any(v is not None for v in (width, height, stride)):
             raise ValueError("GrayImage already has dimensions")
@@ -139,7 +142,14 @@ def read(image, width: int | None = None, height: int | None = None, *,
             raise ValueError("Pillow images already have dimensions")
         width, height = image.size
         _check_size(width, height)  # Reject large lazy images before allocating conversion buffers.
-        if "A" in image.getbands() or "transparency" in image.info:
+        bands = image.getbands()
+        transparent = bands[-1] in ("A", "a") or "transparency" in image.info
+        # The native colour retry only runs on small images in aggressive mode.
+        use_rgba = (mode == "aggressive" and width * height <= 4_000_000
+                    and (transparent or len(bands) > 1 or "P" in bands))
+        if use_rgba:
+            image = (image if image.mode == "RGBA" else image.convert("RGBA")).tobytes()
+        elif transparent:
             from PIL import Image
 
             # PNG can store alpha in a separate band or in a transparency chunk.
@@ -159,9 +169,10 @@ def read(image, width: int | None = None, height: int | None = None, *,
     if width is None or height is None:
         raise ValueError("A flat buffer requires width and height")
     width, height = index(width), index(height)
-    stride = width if stride is None else index(stride)
-    if not (0 < width <= stride <= 2147483647 and height > 0
-            and (height - 1) * stride + width <= view.nbytes <= 2147483647):
+    row_bytes = 4 * width if use_rgba else width
+    stride = row_bytes if stride is None else index(stride)
+    if not (0 < row_bytes <= stride <= 2147483647 and height > 0
+            and (height - 1) * stride + row_bytes <= view.nbytes <= 2147483647):
         raise ValueError("Invalid dimensions, stride or buffer length")
     _check_size(width, height)
     timeout = 0 if timeout_ms is None else index(timeout_ms)
@@ -175,5 +186,6 @@ def read(image, width: int | None = None, height: int | None = None, *,
         names = ",".join(items).encode("ascii")
     code = ("fast", "quick", "aggressive").index(mode)
     pixels = image if isinstance(image, bytes) else view.tobytes()
-    return _call(_lib.bl_v1_read, _hit, _barcode, pixels, len(pixels), width, height,
+    read_pixels = _lib.bl_v1_read_rgba if use_rgba else _lib.bl_v1_read
+    return _call(read_pixels, _hit, _barcode, pixels, len(pixels), width, height,
                  stride, code, int(bool(find_all)), timeout, names)
