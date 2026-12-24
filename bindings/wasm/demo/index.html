@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barleader in the browser</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1rem; }
+  h1 { margin: 0; font-size: 1.6rem; }
+  form { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; margin: 1rem 0; }
+  #view { position: relative; min-height: 12rem; border: 2px dashed #8888; border-radius: .5rem; display: grid; place-items: center; }
+  #view.over { border-color: #2a7de1; }
+  canvas { max-width: 100%; max-height: 70vh; display: block; }
+  #hits { padding-left: 1.25rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+</style>
+<h1>Barleader in the browser</h1>
+<p>Choose, drop or paste a picture with barcodes. It is read on this computer and sent nowhere.</p>
+<form>
+  <input type="file" accept="image/*" aria-label="Picture">
+  <label>Mode <select name="mode"><option>quick<option selected>fast<option>aggressive</select></label>
+  <label><input type="checkbox" name="findAll" checked> Find all</label>
+</form>
+<div id="view"><span>Drop a picture here</span></div>
+<p id="status" role="status"></p>
+<ol id="hits"></ol>
+<script type="module">
+  const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  const form = document.querySelector('form');
+  const view = document.querySelector('#view');
+  const status = document.querySelector('#status');
+  const list = document.querySelector('#hits');
+  let file, job = 0, bitmap;
+
+  async function scan(next = file) {
+    if (!next) return;
+    file = next;
+    const id = ++job;
+    list.replaceChildren();
+    status.textContent = 'Reading…';
+    try {
+      const decoded = await createImageBitmap(file);
+      if (id !== job) return decoded.close();
+      bitmap?.close();
+      bitmap = decoded;
+      draw([]);
+      worker.postMessage({ id, file, options: { mode: form.mode.value, findAll: form.findAll.checked } });
+    } catch {
+      if (id === job) status.textContent = 'The browser cannot open this file as a picture.';
+    }
+  }
+
+  function draw(hits) {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    context.strokeStyle = '#e1262a';
+    context.lineWidth = Math.max(2, bitmap.width / 250);
+    for (const { corners } of hits) {
+      context.beginPath();
+      corners.forEach(([x, y]) => context.lineTo(x, y));
+      context.closePath();
+      context.stroke();
+    }
+    view.replaceChildren(canvas);
+  }
+
+  worker.onmessage = ({ data: { id, hits, ms, error } }) => {
+    if (id !== job) return;
+    if (error) {
+      status.textContent = error;
+      return;
+    }
+    status.textContent = `${hits.length || 'No'} barcode${hits.length === 1 ? '' : 's'} in ${Math.round(ms)} ms`;
+    draw(hits);
+    list.replaceChildren(...hits.map(({ format, text }) => {
+      const item = document.createElement('li');
+      item.textContent = `${format}: ${text}`;
+      return item;
+    }));
+  };
+  worker.onerror = () => { status.textContent = 'The reader could not be loaded.'; };
+
+  form.addEventListener('submit', event => event.preventDefault());
+  form.addEventListener('change', event => scan(event.target.files?.[0]));
+  addEventListener('paste', event => scan(event.clipboardData.files[0]));
+  addEventListener('dragover', event => { event.preventDefault(); view.classList.add('over'); });
+  addEventListener('dragleave', () => view.classList.remove('over'));
+  addEventListener('drop', event => {
+    event.preventDefault();
+    view.classList.remove('over');
+    scan(event.dataTransfer.files[0]);
+  });
+</script>
+</html>
