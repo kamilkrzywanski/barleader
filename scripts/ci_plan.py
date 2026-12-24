@@ -44,9 +44,9 @@ def plan(event):
     if event == "workflow_dispatch" and os.environ.get("READER_ONLY") == "true":
         return READER
     if event == "pull_request":
-        # Use the entire merge diff, including both sides of moves between packages.
+        # The event base can differ from the merge commit's first parent and be absent at depth 2.
         files = subprocess.check_output([
-            "git", "diff", "--no-renames", "--name-only", "-z", os.environ["BASE_SHA"], "HEAD", "--"
+            "git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD", "--"
         ])
         return pull_request(os.fsdecode(files).split("\0"))
     if event == "schedule":
