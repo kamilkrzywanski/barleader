@@ -13,6 +13,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - When `findAll` would return no results in fast or aggressive mode, the reader rechecks a two-line EAN-13 or UPC-A candidate against the original image. This applies when supplements are ignored (#134).
 - Aggressive mode can recover some small, isolated Data Matrix prints with separated dots, thin gaps or excess ink (#135).
 - On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
+- The reader fits a common module grid across very narrow, sharply sampled EAN-8, EAN-13 and UPC-A labels. The improvement was limited to point-sampled images in testing (#137).
 
 ### Native SDK, language bindings and CLI
 
