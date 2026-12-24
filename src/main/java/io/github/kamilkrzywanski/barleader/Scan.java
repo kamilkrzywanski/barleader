@@ -811,6 +811,9 @@ final class Scan {
             }
         }
 
+        if (!stop() && tryProjectedCode128(gray)) {
+            return;
+        }
         readAngles(gray, fastRead);
         if (fastRead && finishOnMatrixRegions(gray)) {
             return;
@@ -1241,7 +1244,7 @@ final class Scan {
             fits.add(() -> {
                 Code128Fit.Found found = Code128Fit.read(stripBands(index), within());
                 return found == null || !before.isEmpty() && !besideHits(found.text(), before)
-                        ? null : code128Hit(strips.get(index), found);
+                        ? null : code128Hit(strips.get(index), found, "code128-fit");
             });
         }
         return fits;
@@ -1295,7 +1298,29 @@ final class Scan {
         return fanout.parallel() ? fanout::runAll : null;
     }
 
-    private static BarcodeHit code128Hit(LinearBand.Crop strip, Code128Fit.Found found) {
+    private boolean tryProjectedCode128(GrayU8 gray) {
+        if (barStrips == null || !symbologies.contains(Symbology.CODE_128) || budget.outOfTime()) {
+            return false;
+        }
+        var before = List.copyOf(hits.list());
+        for (int i = 0; i < Math.min(3, barStrips.size()) && !budget.outOfTime(); i++) {
+            var strip = barStrips.get(i);
+            if (strip.width() < 96 || strip.width() > 384 || strip.height() < 16
+                    || strip.height() > strip.width() || anyCovers(before, strip)) {
+                continue;
+            }
+            var projected = new StripBands(strip.image(), gray, strip.toSource());
+            Code128Fit.Found found = Code128Fit.read(projected, within());
+            // A short substring can fit a piece of a longer, damaged parcel label.
+            if (found != null && found.text().length() >= 10 && besideHits(found.text(), hits.list())
+                    && !budget.outOfTime() && hits.add(code128Hit(strip, found, "code128-projected")) && !options.findAll()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static BarcodeHit code128Hit(LinearBand.Crop strip, Code128Fit.Found found, String attempt) {
         PixelMap map = strip.toSource();
         return new BarcodeHit(
                 found.text(),
@@ -1303,7 +1328,7 @@ final class Scan {
                 List.of(map.toSource(found.left(), found.y()), map.toSource(found.right(), found.y())),
                 Math.floorMod(strip.degrees() + (found.upsideDown() ? 180 : 0), 360),
                 0.60,
-                "code128-fit",
+                attempt,
                 null,
                 "",
                 SymbolDetails.of(found.identifier())

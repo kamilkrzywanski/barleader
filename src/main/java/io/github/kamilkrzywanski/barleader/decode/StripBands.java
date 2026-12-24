@@ -5,6 +5,7 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
+import io.github.kamilkrzywanski.barleader.image.PixelMap;
 
 import java.util.List;
 
@@ -22,8 +23,18 @@ public final class StripBands {
     /** One lock a band, so that the bands of one strip are sampled side by side. */
     private final Object[] locks = {new Object(), new Object(), new Object()};
 
+    private final GrayU8 source;
+    private final PixelMap toSource;
+
     public StripBands(GrayU8 strip) {
+        this(strip, null, null);
+    }
+
+    /** For projected Code 128 reads only. The strip map must be a rigid rotation and translation. */
+    public StripBands(GrayU8 strip, GrayU8 source, PixelMap toSource) {
         this.strip = strip;
+        this.source = source;
+        this.toSource = toSource;
     }
 
     /** One band: its middle row, its profile, and the spans of bars on the profile. */
@@ -42,7 +53,8 @@ public final class StripBands {
                 int y = (int) (strip.height * AT[index]);
                 int half = Math.max(2, strip.height / 10);
                 double slope = GrayProfile.shear(strip, y, Math.max(3, strip.height / 5), half);
-                double[] profile = GrayProfile.profile(strip, y, half, slope);
+                double[] profile = source == null ? GrayProfile.profile(strip, y, half, slope)
+                        : ProjectedProfile.sample(source, toSource, strip.width, y, Math.max(2, half / 2), slope);
                 band = new Band(y, profile, GrayProfile.spans(profile));
                 bands[index] = band;
             }
