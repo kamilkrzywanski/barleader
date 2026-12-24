@@ -12,9 +12,11 @@ import org.graalvm.nativeimage.c.type.CDoublePointer;
 import org.graalvm.nativeimage.c.type.CTypeConversion;
 import org.graalvm.nativeimage.c.type.VoidPointer;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -37,9 +39,22 @@ public final class NativeBarcode {
     public static int decode(IsolateThread thread, CCharPointer pixels, int size, int width, int height,
                              int stride, int mode, int all, int timeout, CCharPointer formats,
                              Hit result, VoidPointer user) {
+        return decodePixels(pixels, size, width, height, stride, mode, all, timeout, formats, result, user, false);
+    }
+
+    @CEntryPoint(name = "bl_engine_rgba")
+    public static int rgba(IsolateThread thread, CCharPointer pixels, int size, int width, int height,
+                           int stride, int mode, int all, int timeout, CCharPointer formats,
+                           Hit result, VoidPointer user) {
+        return decodePixels(pixels, size, width, height, stride, mode, all, timeout, formats, result, user, true);
+    }
+
+    private static int decodePixels(CCharPointer pixels, int size, int width, int height, int stride, int mode,
+                                    int all, int timeout, CCharPointer formats, Hit result, VoidPointer user, boolean rgba) {
+        long rowBytes = (long) width * (rgba ? 4 : 1);
         try {
-            if (pixels.isNull() || width <= 0 || height <= 0 || stride < width
-                    || (long) (height - 1) * stride + width > size || timeout < 0
+            if (pixels.isNull() || width <= 0 || height <= 0 || stride < rowBytes
+                    || (long) (height - 1) * stride + rowBytes > size || timeout < 0
                     || formats.isNull() || result.isNull() || (all != 0 && all != 1)
                     || (long) width * height > MAX_PIXELS) {
                 return -1;
@@ -62,12 +77,7 @@ public final class NativeBarcode {
                 options = options.timeBudgetMillis(timeout);
             }
             var input = CTypeConversion.asByteBuffer(pixels, size);
-            // Copy into the scan plane itself. This buffer belongs to this call alone.
-            GrayU8 gray = new GrayU8(width, height);
-            for (int y = 0; y < height; y++) {
-                input.get(y * stride, gray.data, y * width, width);
-            }
-            var hits = new Scan(options.findAll(all != 0), Fanout.sequential()).run(gray, gray);
+            List<BarcodeHit> hits = read(input, width, height, stride, rgba, options.findAll(all != 0));
             for (var hit : hits) {
                 byte[] text = hit.text().getBytes(UTF_8);
                 byte[] raw = hit.bytes();
@@ -93,6 +103,49 @@ public final class NativeBarcode {
             // No exception may cross a native entry point.
             return -3;
         }
+    }
+
+    private static List<BarcodeHit> read(ByteBuffer input, int width, int height, int stride,
+                                         boolean rgba, ReadOptions options) {
+        GrayU8 gray = new GrayU8(width, height);
+        if (!rgba) {
+            for (int y = 0; y < height; y++) {
+                input.get(y * stride, gray.data, y * width, width);
+            }
+            return new Scan(options, Fanout.sequential()).run(gray, gray);
+        }
+        // Keep only the gray plane. The optional contrast pass can sample the
+        // original buffer until this synchronous call returns.
+        Chroma.Pixels pixels = (x, y) -> overWhite(input, y * stride + 4 * x);
+        int first = pixels.argb(0, 0);
+        boolean differs = false;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int rgb = pixels.argb(x, y);
+                differs |= rgb != first;
+                gray.data[y * width + x] = (byte) ((77 * (rgb >> 16 & 255) + 150 * (rgb >> 8 & 255)
+                        + 29 * (rgb & 255) + 128) >> 8);
+            }
+        }
+        var scan = new Scan(options, Fanout.sequential());
+        if (differs && options.mode() == DecodeMode.AGGRESSIVE && (long) width * height <= Chroma.MAX_PIXELS) {
+            return scan.readRgba(gray, pixels);
+        }
+        return scan.run(gray, gray);
+    }
+
+    private static int overWhite(ByteBuffer input, int i) {
+        int a = input.get(i + 3) & 255;
+        int r = input.get(i) & 255;
+        int g = input.get(i + 1) & 255;
+        int b = input.get(i + 2) & 255;
+        if (a != 255) {
+            int white = 255 * (255 - a) + 127;
+            r = (r * a + white) / 255;
+            g = (g * a + white) / 255;
+            b = (b * a + white) / 255;
+        }
+        return 0xff000000 | r << 16 | g << 8 | b;
     }
 
     @CEntryPoint(name = "bl_engine_write")

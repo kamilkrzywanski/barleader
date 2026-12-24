@@ -61,6 +61,38 @@ static void read_eci(bl_context *ctx) {
     assert(hits == 1);
 }
 
+/* Odd stride, no padding after the last row. The same QR must survive
+ * transparent paper, translucent ink and two colours of equal gray level. */
+static void read_rgba(bl_context *ctx, image qr) {
+    int32_t stride = qr.w * 4 + 7;
+    int32_t size = (qr.h - 1) * stride + qr.w * 4;
+    uint8_t *pixels = malloc(size);
+    assert(pixels);
+    memset(pixels, 0x55, size);
+    int hits = 0;
+    assert(bl_v1_read_rgba(ctx, pixels, size - 1, qr.w, qr.h, stride, BL_FAST,
+                           0, 0, "", check, &hits) == BL_INVALID);
+    assert(bl_v1_read_rgba(ctx, pixels, size, qr.w, qr.h, 4 * qr.w - 1, BL_FAST,
+                           0, 0, "", check, &hits) == BL_INVALID);
+    assert(bl_v1_read_rgba(ctx, pixels, size, INT32_MAX, 1, stride, BL_FAST,
+                           0, 0, "", check, &hits) == BL_INVALID);
+    static const uint8_t ink[][4] = {{0, 0, 0, 190}, {220, 20, 20, 255}, {0, 0, 0, 0}};
+    static const uint8_t paper[][4] = {{0, 0, 0, 0}, {20, 123, 20, 255}, {255, 255, 255, 0}};
+    for (int k = 0; k < 3; ++k) {
+        for (int y = 0; y < qr.h; ++y) {
+            for (int x = 0; x < qr.w; ++x) {
+                memcpy(pixels + y * stride + x * 4, qr.pixels[y * qr.w + x] ? paper[k] : ink[k], 4);
+            }
+        }
+        int expected = k == 2 ? 0 : 1;
+        hits = 0;
+        assert(bl_v1_read_rgba(ctx, pixels, size, qr.w, qr.h, stride, BL_AGGRESSIVE,
+                               0, 30000, "QR_CODE", check, &hits) == expected);
+        assert(hits == expected);
+    }
+    free(pixels);
+}
+
 int main(void) {
     bl_context *ctx = NULL;
     image qr = {0};
@@ -77,6 +109,7 @@ int main(void) {
     assert(bl_v1_read(ctx, qr.pixels, qr.w * qr.h, qr.w, qr.h, qr.w, BL_FAST,
                       0, 0, "QR_CODE", check, &hits) == 1);
     assert(hits == 1);
+    read_rgba(ctx, qr);
     free(qr.pixels);
     read_eci(ctx);
     assert(bl_v1_destroy(ctx) == BL_OK);

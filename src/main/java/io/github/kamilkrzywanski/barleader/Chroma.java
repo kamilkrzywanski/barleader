@@ -11,6 +11,20 @@ import java.util.function.BooleanSupplier;
 
 /** Recover edges with similar luminance by projecting onto B-G, G-R or R-B. */
 final class Chroma {
+    static final long MAX_PIXELS = 4_000_000L;
+
+    /** ARGB samples from a Java image or a borrowed native buffer. */
+    @FunctionalInterface
+    interface Pixels {
+        int argb(int x, int y);
+
+        default void readRow(int y, int[] row) {
+            for (int x = 0; x < row.length; x++) {
+                row[x] = argb(x, y);
+            }
+        }
+    }
+
     private Chroma() {
     }
 
@@ -21,9 +35,25 @@ final class Chroma {
     }
 
     static GrayU8 project(BufferedImage image, GrayU8 gray, BooleanSupplier expired) {
+        if (image.getWidth() != gray.width || image.getHeight() != gray.height) {
+            return null;
+        }
+        return project(new Pixels() {
+            @Override
+            public int argb(int x, int y) {
+                return image.getRGB(x, y);
+            }
+
+            @Override
+            public void readRow(int y, int[] row) {
+                image.getRGB(0, y, row.length, 1, row, 0, row.length);
+            }
+        }, gray, expired);
+    }
+
+    static GrayU8 project(Pixels image, GrayU8 gray, BooleanSupplier expired) {
         int w = gray.width, h = gray.height;
-        if (w != image.getWidth() || h != image.getHeight() || w < 24 || h < 24
-                || (long) w * h > 4_000_000L) {
+        if (w < 24 || h < 24 || (long) w * h > MAX_PIXELS) {
             return null;
         }
         // Alternate horizontal and vertical pairs. Only opaque, nearly
@@ -41,7 +71,7 @@ final class Chroma {
                 if (Math.abs(gray.get(x, y) - gray.get(u, v)) > 14) {
                     continue;
                 }
-                int a = image.getRGB(x, y), b = image.getRGB(u, v);
+                int a = image.argb(x, y), b = image.argb(u, v);
                 if ((a >>> 24) != 255 || (b >>> 24) != 255) {
                     continue;
                 }
@@ -65,7 +95,7 @@ final class Chroma {
             if (expired.getAsBoolean()) {
                 return null;
             }
-            image.getRGB(0, y, w, 1, row, 0, w);
+            image.readRow(y, row);
             for (int x = 0; x < w; x++) {
                 int value = Math.max(0, Math.min(255, 128 + difference(row[x], channel)));
                 // Treat transparency as white, just like the normal input.
