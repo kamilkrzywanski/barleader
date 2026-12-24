@@ -3,7 +3,7 @@
 set -euo pipefail
 case "$1" in
   native) ref="$GITHUB_REF_NAME" ;;
-  dotnet|nodejs) ref=master ;;
+  dotnet|nodejs|wasm) ref=master ;;
   *) exit 1 ;;
 esac
 # A separate dispatch keeps the OIDC identity of each registered publisher.
