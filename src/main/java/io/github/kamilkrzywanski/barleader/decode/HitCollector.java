@@ -43,8 +43,14 @@ public final class HitCollector {
         if (hit.text().isBlank()) {
             return false;
         }
-        BarcodeHit checked = crossChecked(hit);
+        BarcodeHit checked = crossChecked(hit, true);
         return checked != null && addChecked(checked);
+    }
+
+    /** The two disjoint row groups agree. A few damaged individual rows must not rewrite them. */
+    public boolean addEarlyMedian(BarcodeHit hit) {
+        BarcodeHit checked = crossChecked(hit, false);
+        return checked != null && !checked.text().isBlank() && addChecked(checked);
     }
 
     private boolean addChecked(BarcodeHit hit) {
@@ -464,7 +470,7 @@ public final class HitCollector {
      * An EAN-13 or UPC-A with its scan line, checked by {@link EanCrossCheck} against the image:
      * kept, given the text the lines beside it agree on, or dropped when they read several others.
      */
-    private BarcodeHit crossChecked(BarcodeHit hit) {
+    private BarcodeHit crossChecked(BarcodeHit hit, boolean allowReplacement) {
         if (image == null || hit.corners().size() != 2
                 || hit.symbology() != Symbology.EAN_13 && hit.symbology() != Symbology.UPC_A) {
             return hit;
@@ -476,6 +482,9 @@ public final class HitCollector {
             case DROP:
                 return null;
             case REPLACE:
+                if (!allowReplacement) {
+                    return hit;
+                }
                 String text = result.text();
                 Symbology symbology = Symbology.EAN_13;
                 if (hit.symbology() == Symbology.UPC_A && text.charAt(0) == '0') {

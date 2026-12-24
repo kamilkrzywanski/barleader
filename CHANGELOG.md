@@ -9,11 +9,14 @@ The release workflow takes the section of the tagged version as the notes of its
 - The reader rechecks uncertain reads of narrow EAN-13 and UPC-A labels against the original image. On the KAIST photo `0608729658016.jpg`, both `quick` and `fast` previously returned the wrong EAN-13. Now `quick` returns no result and `fast` reads the correct UPC-A `608729658016` (#130).
 - Aggressive mode tries an extra scan on narrow Code 128 labels. On 841 ParcelBar photos it recovered 16 additional reads in single-result mode and 17 with `findAll`. All were 13-character Thailand Post tracking numbers. Gains on other labels are unknown (#131).
 - Code 128 fitting allocates less temporary memory. In a benchmark on 6,627 ParcelBar strips, the fitter allocated 48% fewer bytes (#127).
+- In aggressive mode, the reader checks two independent sets of rows before accepting a single result from a small, scratched EAN-13 or UPC-A label. Both sets must match the full bar pattern (#133).
+- On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
 
 ### Native SDK, language bindings and CLI
 
 - The native reader copies grayscale pixels directly into its scan buffer, saving one full-frame allocation and copy per read (#128).
 - The native build keeps the character sets used for ECI decoding without bundling every GraalVM character set. On Linux x86-64, `blengine.so` shrank by 20%. Tests cover all 36 supported ECI assignments on all five platforms (#129).
+- A browser package compiles the reader to WebAssembly, with a JavaScript build for older browsers. It gives the same reads as the JVM on 345 test images in Chrome and Firefox. The npm package `barleader-wasm` starts with version 0.6.1, which has the reader of that release, and is part of the release workflow from now on (#138, #140).
 
 ## 0.6.1
 

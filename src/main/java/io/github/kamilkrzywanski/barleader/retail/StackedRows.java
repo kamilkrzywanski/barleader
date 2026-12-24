@@ -5,6 +5,7 @@
 package io.github.kamilkrzywanski.barleader.retail;
 
 import io.github.kamilkrzywanski.barleader.decode.EanHalves;
+import io.github.kamilkrzywanski.barleader.decode.SourceCheck;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.Arrays;
@@ -53,6 +54,11 @@ public final class StackedRows {
             String digits = text(fit);
             if (previous != null && (!previous.text().equals(digits) || previous.upsideDown() != fit.reversed()
                     || Math.abs(previous.left() - left) > 2 || Math.abs(previous.right() - right) > 2)) {
+                return null;
+            }
+            // Blur can shift the same edge in both interleaved profiles. Compare
+            // each full profile with a rendering of the proposed 95 modules.
+            if (!SourceCheck.agreesProfile(profile, left, right, digits)) {
                 return null;
             }
             previous = new EanHalves.Found(digits, left, right, first + step * (ROWS / 2), fit.reversed());

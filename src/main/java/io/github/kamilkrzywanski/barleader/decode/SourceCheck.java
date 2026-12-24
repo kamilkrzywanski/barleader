@@ -224,6 +224,25 @@ public final class SourceCheck {
         return count == 0 ? -1 : sum / count;
     }
 
+    /** Check whether redrawing the digits explains this normalized, dark-as-one profile. */
+    public static boolean agreesProfile(float[] profile, double left, double right, String text) {
+        double[] row = new double[256];
+        for (int i = 0; i < row.length; i++) {
+            double x = left + (right - left) * (-0.02 + 1.04 * i / 255);
+            if (x >= 0 && x <= profile.length - 1) {
+                int k = (int) x;
+                double f = x - k;
+                row[i] = -255 * (profile[k] * (1 - f) + profile[Math.min(k + 1, profile.length - 1)] * f);
+            }
+        }
+        double norm = normalize(row);
+        if (norm < 160) {
+            return false;
+        }
+        Predicate<double[]> matches = best -> best[0] < 0 && best[0] * best[0] >= 0.65;
+        return matches.test(follow(new double[][]{row}, new double[]{norm}, modules(text, 13), matches));
+    }
+
     /** Three lines across {@code polygon}, at 0.2, 0.5 and 0.8 of its height, each normalized; returns their lengths before that. */
     private static double[] lines(GrayU8 frame, double[] polygon, double[][] rows) {
         double[] norms = new double[3];
@@ -245,7 +264,7 @@ public final class SourceCheck {
      */
     private static double[] follow(double[][] rows, double[] norms, float[] bits, Predicate<double[]> enough) {
         int count = bits.length;
-        double[] best = new double[3];
+        double[] best = new double[rows.length];
         double[] raster = new double[(count + 8) * 8];
         double[] smoothed = new double[raster.length];
         double[] template = new double[256];
@@ -289,7 +308,7 @@ public final class SourceCheck {
                             }
                         }
                         normalize(template);
-                        for (int j = 0; j < 3; j++) {
+                        for (int j = 0; j < rows.length; j++) {
                             if (norms[j] < 160) {
                                 continue;
                             }
