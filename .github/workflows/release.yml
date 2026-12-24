@@ -4,22 +4,8 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths:
-      - 'src/main/**'
-      - 'src/test/resources/**'
-      - 'LICENSE'
-      - 'NOTICE'
-      - 'pom.xml'
-      - 'native/**'
-      - 'bindings/**'
-      - '.github/workflows/build-*.yml'
-      - '.github/workflows/pages.yml'
-      - '.github/workflows/release.yml'
-      - '.github/workflows/native.yml'
-      - '.github/workflows/nodejs.yml'
-      - '.github/workflows/wasm.yml'
-      - '.github/workflows/dotnet.yml'
-      - 'scripts/release-*'
+  schedule:
+    - cron: '17 1 * * *'  # 01:17 UTC
   workflow_dispatch:
     inputs:
       version:
@@ -27,6 +13,10 @@ on:
         default: '0.0.0'
         type: string
         required: true
+      reader_only:
+        description: Run the shorter reader checks instead of a full rehearsal
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,13 +24,32 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      native: ${{ steps.plan.outputs.native }}
+      wasm: ${{ steps.plan.outputs.wasm }}
+      nodejs: ${{ steps.plan.outputs.nodejs }}
+      dotnet: ${{ steps.plan.outputs.dotnet }}
+      assemble: ${{ steps.plan.outputs.assemble }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Include the PR merge commit's first parent for the full diff.
+          fetch-depth: 2
       - run: bash scripts/release-test.sh
+      - run: python3 -B scripts/test_ci_plan.py
+      - name: Choose builds for this revision
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          READER_ONLY: ${{ inputs.reader_only }}
+          GH_TOKEN: ${{ github.event_name == 'schedule' && github.token || '' }}
+        run: python3 scripts/ci_plan.py | tee -a "$GITHUB_OUTPUT"
+        shell: bash
       - id: version
         env:
           PREVIEW: ${{ inputs.version || '0.0.0' }}
@@ -60,32 +69,44 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # PRs already run verify.yml directly. Tags and rehearsals run it here.
+  java:
+    needs: prepare
+    if: github.event_name != 'pull_request' && needs.prepare.outputs.native != 'none'
+    uses: ./.github/workflows/verify.yml
+
   native:
     needs: prepare
+    if: needs.prepare.outputs.native == 'linux' || needs.prepare.outputs.native == 'all'
     uses: ./.github/workflows/build-native.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
+      linux_only: ${{ needs.prepare.outputs.native == 'linux' }}
 
   dotnet:
     needs: [prepare, native]
+    if: needs.prepare.outputs.dotnet == 'true'
     uses: ./.github/workflows/build-dotnet.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
 
   nodejs:
     needs: [prepare, native]
+    if: needs.prepare.outputs.nodejs == 'true'
     uses: ./.github/workflows/build-nodejs.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
 
   wasm:
     needs: prepare
+    if: needs.prepare.outputs.wasm == 'true'
     uses: ./.github/workflows/build-wasm.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
 
   assemble:
     needs: [prepare, dotnet, nodejs, wasm]
+    if: needs.prepare.outputs.assemble == 'true'
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
@@ -133,7 +154,7 @@ jobs:
           if-no-files-found: error
 
   central:
-    needs: assemble
+    needs: [assemble, java]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment: release
@@ -194,6 +215,7 @@ jobs:
 
   github-release:
     needs: [assemble, central]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write

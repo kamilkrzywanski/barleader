@@ -2,7 +2,9 @@ name: verify
 
 on:
   push:
+    branches: [master]
   pull_request:
+  workflow_call:
 
 # Read the code, nothing more. Actions are pinned to commit SHAs, with their version beside them;
 # Dependabot updates both.

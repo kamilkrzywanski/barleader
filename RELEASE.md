@@ -4,14 +4,42 @@ Use the **release** workflow for Java, the C SDK, the CLI, the three language
 packages and the browser package. The version comes from one tag. Only a tag push publishes anything
 in this workflow. The separate registry workflows also support manual recovery.
 
+## Continuous integration
+
+Every pull request runs Maven on Java 17, 21 and 25, including Android API
+checks on Java 21. Pushes to master run these checks again after merging.
+Feature branch pushes do not start a second copy.
+
+[Package checks](scripts/ci_plan.py) use the complete pull request diff.
+Changes across several rows below run the union of their checks.
+
+| Changed files | Additional checks |
+| --- | --- |
+| Reader, Maven configuration, test images or license files | Browser package in Chrome and Firefox, Linux x64 SDK, Python wheel and CLI |
+| Browser package or Pages | Browser package |
+| Python | SDK, wheel and CLI on all five platforms. Shared ECI vectors also run the browser checks. |
+| Node.js or .NET | All five native builds and the affected package and its consumer tests |
+| Native SDK or shared binding tools | All five native builds and both Node.js and .NET |
+| Release scripts, shared workflow logic or registry publishers | Full rehearsal including package assembly |
+
+At 01:17 UTC the release workflow runs a full rehearsal on master. It skips
+the builds if a scheduled run already succeeded for that commit. Failed or
+cancelled attempts are retried the next night. Pages still deploys separately
+from master after the browser tests.
+
 ## Rehearse
 
 Run **release** manually on the candidate branch with a version such as
 `0.6.2`, or use `gh workflow run release.yml --ref master -f version=0.6.2`.
-Pull requests affecting the release use `0.0.0`. Both paths stop at
-`assemble`. They need no signing key or publishing credentials.
+Leave `reader_only` unchecked for the full rehearsal through `assemble`.
+Pull requests and scheduled rehearsals use `0.0.0`. None of these runs
+needs a signing key or publishing credentials.
 
-Inspect the `tested-packages` artifact. It contains five SDKs, five standalone
+To test a branch with the shorter reader checks, use
+`gh workflow run release.yml --ref BRANCH -f reader_only=true`.
+This skips multi-platform builds and package assembly.
+
+After a full rehearsal, inspect the `tested-packages` artifact. It contains five SDKs, five standalone
 commands, five wheels, one NuGet package, two npm tarballs (Node.js and browser) and SHA256SUMS.txt.
 The .NET and Node.js builds use the SDK archives from this run. The versions
 and checksums pinned in the local SDK downloader are only a development
