@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import io.github.kamilkrzywanski.barleader.Barcode;
-import io.github.kamilkrzywanski.barleader.BarcodeReader;
-import io.github.kamilkrzywanski.barleader.BarcodeType;
-import io.github.kamilkrzywanski.barleader.BarcodeWriter;
-import io.github.kamilkrzywanski.barleader.ReadOptions;
-import io.github.kamilkrzywanski.barleader.Symbology;
+package io.github.kamilkrzywanski.barleader;
+
+import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import org.graalvm.nativeimage.IsolateThread;
 import org.graalvm.nativeimage.PinnedObject;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
@@ -23,7 +20,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Private entry points behind native/include/barleader.h. */
 public final class NativeBarcode {
-    private static final BarcodeReader READER = BarcodeReader.sequential();
     private static final int MAX_PIXELS = 32_000_000;
 
     interface Hit extends CFunctionPointer {
@@ -66,11 +62,12 @@ public final class NativeBarcode {
                 options = options.timeBudgetMillis(timeout);
             }
             var input = CTypeConversion.asByteBuffer(pixels, size);
-            byte[] gray = new byte[width * height];
+            // Copy into the scan plane itself. This buffer belongs to this call alone.
+            GrayU8 gray = new GrayU8(width, height);
             for (int y = 0; y < height; y++) {
-                input.get(y * stride, gray, y * width, width);
+                input.get(y * stride, gray.data, y * width, width);
             }
-            var hits = READER.read(gray, width, height, options.findAll(all != 0));
+            var hits = new Scan(options.findAll(all != 0), Fanout.sequential()).run(gray, gray);
             for (var hit : hits) {
                 byte[] text = hit.text().getBytes(UTF_8);
                 byte[] raw = hit.bytes();
