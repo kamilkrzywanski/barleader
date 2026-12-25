@@ -25,6 +25,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - The reader now handles additional rounding of ink edges on some EAN-8, EAN-13 and UPC-A labels rendered by PDFium. This fixes cases where it returned a different number with a valid check digit (#150).
 - Fast and aggressive modes can read some small horizontal EAN-13 and UPC-A images with less than one pixel per module. Fitting the gray samples takes extra CPU on misses. Quick mode and scans looking for supplements skip this step (#153).
 - In Java, that fit now also reads 8-bit gray images. It used to miss most labels in gray PNG and JPEG files, because Java brightens their mid-tones when converting to RGB (#159).
+- If the original pixel fit fails on a small horizontal EAN-13 or UPC-A, fast and aggressive modes can recover some lightly blurred labels with an additional pass (#156).
 - The reader can recover isolated EAN-8, EAN-13 and UPC-A symbols from some PDF renderings that expand black bars to whole pixels. This also fixes two cases that previously returned the wrong digits. (#145).
 - The reader uses gray levels in some small, isolated, antialiased EAN-8, EAN-13 and UPC-A labels. In a 96 dpi Ghostscript test this recovered 177 missing labels and corrected 22 wrong numbers on 1,200 generated pages (#149).
 - When MaxiCode is explicitly requested, aggressive mode can locate rotated symbols among other printing and estimate their corners. This detector is experimental (#139).
