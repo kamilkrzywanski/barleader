@@ -311,13 +311,16 @@ final class Scan {
         if (stop()) {
             return hits.list();
         }
+        // The first attempts let go of these samples. Java brightens the mid-tones of an 8-bit gray
+        // image in the plane of the ladder, so pixels partly covered by bars must be fitted on the originals.
+        GrayU8 samples = whole && PixelEan.supports(gray) ? luma : null;
         tryOriginals(gray);
         // A rectified crop would resample subpixel bars. As with the halves, fitting the
         // original samples creates no image variant and should not spend a later variant's slot.
         if (whole && hits.isEmpty() && options.mode() != DecodeMode.QUICK
                 && options.eanAddOn() == EanAddOn.IGNORE && wantsEan13OrUpca(symbologies)
-                && PixelEan.supports(gray) && !stop()) {
-            EanHalves.Found narrow = PixelEan.read(gray);
+                && samples != null && !stop()) {
+            EanHalves.Found narrow = PixelEan.read(samples);
             if (narrow != null && !budget.outOfTime()) {
                 added(rowHit(Geometry.rotateOrthogonal(gray, 0), narrow, "ean-pixels"));
             }
