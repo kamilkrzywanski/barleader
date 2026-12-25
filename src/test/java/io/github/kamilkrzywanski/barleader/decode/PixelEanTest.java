@@ -7,6 +7,7 @@ package io.github.kamilkrzywanski.barleader.decode;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.oned.EAN8Writer;
 import com.google.zxing.oned.EAN13Writer;
 import io.github.kamilkrzywanski.barleader.BarcodeHit;
 import io.github.kamilkrzywanski.barleader.BarcodeReader;
@@ -42,6 +43,44 @@ class PixelEanTest {
             System.arraycopy(strip.data, 0, image.data, y * image.stride, image.width);
         }
         return image;
+    }
+
+    private static BitMatrix eight(String digits) {
+        return new EAN8Writer().encode(digits, BarcodeFormat.EAN_8, 1, 1, Map.of(EncodeHintType.MARGIN, 40));
+    }
+
+    private static BarcodeHit eightCandidate(int y) {
+        return new BarcodeHit("28035411", Symbology.EAN_8, List.of(new ImagePoint(21, y), new ImagePoint(93, y)),
+                0, .9, "original-hybrid");
+    }
+
+    @Test
+    void checksEightDigitsAgainstThreeRowsWithoutUsingTheChecksumToChooseThem() {
+        var bits = eight("98035410");
+        var hits = new HitCollector(sample(bits, 1.07, .25));
+        assertTrue(hits.add(eightCandidate(20)));
+        assertEquals("98035410", hits.list().get(0).text());
+        assertEquals(Symbology.EAN_8, hits.list().get(0).symbology());
+
+        // Replace only the printed check digit with 1.
+        var other = eight("28035411");
+        for (int x = 20 + 57; x < 20 + 64; x++) {
+            if (bits.get(x, 0) != other.get(x, 0)) {
+                bits.flip(x, 0);
+            }
+        }
+        assertFalse(new HitCollector(sample(bits, 1.07, .25)).add(eightCandidate(20)));
+    }
+
+    @Test
+    void aNeighbouringEightDigitLabelCannotOverrideTheReportedRow() {
+        var image = sample(eight("98035410"), 1.07, .25);
+        var lower = sample(eight("28035411"), 1.07, .25);
+        System.arraycopy(lower.data, 0, image.data, 20 * image.stride, 20 * image.stride);
+        var hits = new HitCollector(image);
+        assertTrue(hits.add(eightCandidate(20)));
+        assertEquals("28035411", hits.list().get(0).text());
+        assertNull(PixelEan.alternativeEight(image, eightCandidate(19), null));
     }
 
     @Test

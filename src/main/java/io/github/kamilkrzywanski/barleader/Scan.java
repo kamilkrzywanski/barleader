@@ -47,6 +47,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
+import java.util.function.IntBinaryOperator;
 import java.util.function.Supplier;
 
 /**
@@ -77,6 +78,8 @@ final class Scan {
     private List<LinearBand.Crop> bandCrops = List.of();
     /** The colour image read, whose brightest and darkest channels fast mode reads last ({@link #channelReads}). */
     private BufferedImage colour;
+    /** Raw byte-gray samples in the working frame, without retaining a converted plane. */
+    private IntBinaryOperator byteGray;
     /** Non-uniform native pixels, held only for the synchronous aggressive scan. */
     private Chroma.Pixels rgba;
     /**
@@ -151,6 +154,7 @@ final class Scan {
         int[] box = ScanFrame.pageBox(image);
         if (box != null) {
             BufferedImage part = image.getSubimage(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+            byteGray = GrayImages.byteSamples(part);
             var planes = GrayImages.convert(part, true, fanout::runAll);
             luma = planes.zxing();
             // The input was large even if the remaining area is tiny. Keep the
@@ -165,6 +169,7 @@ final class Scan {
         // the second one until we know whether the original is needed.
         boolean defer = !options.findAll() && ScanFrame.deferLuminance(image.getWidth(), image.getHeight());
         GrayImages.Converted converted = GrayImages.convert(image, !defer, fanout::runAll);
+        byteGray = GrayImages.byteSamples(image);
         colour = image;
         GrayU8 gray = converted.gray();
         luma = converted.zxing();
@@ -217,6 +222,12 @@ final class Scan {
         allowSheet = options.findAll() && options.mode() != DecodeMode.QUICK
                 && options.eanAddOn() == EanAddOn.IGNORE && wantsEan13OrUpca(options.symbologies());
         GrayU8 work = frame.image();
+        if (byteGray != null && frame.box() != null) {
+            var samples = byteGray;
+            int x0 = frame.box()[0];
+            int y0 = frame.box()[1];
+            byteGray = (x, y) -> samples.applyAsInt(x + x0, y + y0);
+        }
         List<BarcodeHit> found = readReduced(work);
         boolean checkRetail = !found.isEmpty() && options.mode() == DecodeMode.AGGRESSIVE
                 && found.get(0).symbology() == Symbology.QR_CODE && symbologies.stream().anyMatch(Symbology::linear);
@@ -229,7 +240,7 @@ final class Scan {
             found = runWhole(work, null);
             // Never let a weak two-line candidate suppress a later, stronger read.
             if (found.isEmpty() && options.findAll() && spareLine != null && !budget.outOfTime()) {
-                HitCollector last = new HitCollector(work);
+                HitCollector last = new HitCollector(work, byteGray);
                 if (last.add(spareLine) && symbologies.contains(last.list().get(0).symbology()) && !budget.outOfTime()) {
                     found = last.list();
                 }
@@ -237,7 +248,7 @@ final class Scan {
         } else if (checkRetail) {
             // A small EAN beside a QR can disappear when halved. Give the original, including
             // its turned retail rows, the first say before accepting a QR from the copy.
-            hits = new HitCollector(work);
+            hits = new HitCollector(work, byteGray);
             tryOriginals(work);
             if (!hits.isEmpty()) {
                 found = hits.list();
@@ -305,7 +316,7 @@ final class Scan {
         if (original != null) {
             luma = original;
         }
-        hits = new HitCollector(gray);
+        hits = new HitCollector(gray, byteGray);
         // On 1,200 scratched EANs, waiting for the tail let 66 wrong reads
         // win, versus 9 here. With findAll keep the late search so other
         // symbols still get all the ordinary candidate and variant passes.
@@ -575,7 +586,7 @@ final class Scan {
                 false, false, options.eanAddOn());
         if (!found.isEmpty()) {
             HitCollector before = hits;
-            hits = new HitCollector(gray);
+            hits = new HitCollector(gray, byteGray);
             accept(found);
             if (hits.isEmpty()) {
                 hits = before;
@@ -691,7 +702,7 @@ final class Scan {
         // An unconfirmed single result waits for the variants and traces.
         if (!options.findAll() && !hits.isEmpty() && !confirmedEarly(hits.list().get(0), gray)) {
             held = hits;
-            hits = new HitCollector(gray);
+            hits = new HitCollector(gray, byteGray);
         }
     }
 
