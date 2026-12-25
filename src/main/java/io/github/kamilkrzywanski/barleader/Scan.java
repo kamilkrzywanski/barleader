@@ -16,6 +16,7 @@ import io.github.kamilkrzywanski.barleader.decode.EanHalves;
 import io.github.kamilkrzywanski.barleader.decode.HitCollector;
 import io.github.kamilkrzywanski.barleader.decode.MaxiLocator;
 import io.github.kamilkrzywanski.barleader.decode.Pdf417Fit;
+import io.github.kamilkrzywanski.barleader.decode.PixelEan;
 import io.github.kamilkrzywanski.barleader.decode.ProfileLines;
 import io.github.kamilkrzywanski.barleader.decode.SheetRows;
 import io.github.kamilkrzywanski.barleader.decode.SourceCheck;
@@ -311,6 +312,16 @@ final class Scan {
             return hits.list();
         }
         tryOriginals(gray);
+        // A rectified crop would resample subpixel bars. As with the halves, fitting the
+        // original samples creates no image variant and should not spend a later variant's slot.
+        if (whole && hits.isEmpty() && options.mode() != DecodeMode.QUICK
+                && options.eanAddOn() == EanAddOn.IGNORE && wantsEan13OrUpca(symbologies)
+                && PixelEan.supports(gray) && !stop()) {
+            EanHalves.Found narrow = PixelEan.read(gray);
+            if (narrow != null && !budget.outOfTime()) {
+                added(rowHit(Geometry.rotateOrthogonal(gray, 0), narrow, "ean-pixels"));
+            }
+        }
         // The pure decoder uses the bounds of all the ink. With other
         // printing or several symbols, locate the rings before trying crops.
         if (options.mode() == DecodeMode.AGGRESSIVE && symbologies.contains(Symbology.MAXICODE)
