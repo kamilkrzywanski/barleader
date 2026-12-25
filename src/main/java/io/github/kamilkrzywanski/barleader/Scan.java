@@ -253,6 +253,13 @@ final class Scan {
         if (sheetResults != null && !sheetResults.isEmpty()) {
             found = SheetRows.append(work, found, sheetResults);
         }
+        // Fit only cached candidates, after every ordinary result including the
+        // findAll fallbacks. Like code128Fits, this creates no image variant.
+        if (segments != null && options.mode() != DecodeMode.QUICK
+                && options.symbologies().contains(Symbology.CODE_128)
+                && (found.isEmpty() || options.findAll()) && !budget.outOfTime()) {
+            found = fitSegments(work, found);
+        }
         return frame.toSource(found);
     }
 
@@ -1462,6 +1469,31 @@ final class Scan {
     /** What runs the pieces of one job side by side on the reader's pool, or null for one after another. */
     private Consumer<List<Runnable>> within() {
         return fanout.parallel() ? fanout::runAll : null;
+    }
+
+    private List<BarcodeHit> fitSegments(GrayU8 gray, List<BarcodeHit> found) {
+        List<BarcodeHit> result = found;
+        for (int i = 0; i < Math.min(4, segments.size()) && !budget.outOfTime(); i++) {
+            LinearBand.Crop crop = segments.get(i);
+            if (crop.width() < 90 || crop.width() > 350 || crop.height() < 16 || crop.height() > 96
+                    || crop.width() < 2 * crop.height() || anyCovers(result, crop)) {
+                continue;
+            }
+            var fit = Code128Fit.segment(crop.image(), gray, crop.toSource(), budget::outOfTime);
+            if (fit == null || budget.outOfTime() || !besideHits(fit.text(), result)
+                    || !result.isEmpty() && fit.text().length() < 10) {
+                continue;
+            }
+            BarcodeHit hit = code128Hit(crop, fit, "code128-segment");
+            if (!options.findAll()) {
+                return List.of(hit);
+            }
+            if (result == found) {
+                result = new ArrayList<>(found);
+            }
+            result.add(hit);
+        }
+        return result == found ? found : List.copyOf(result);
     }
 
     private boolean tryProjectedCode128(GrayU8 gray) {
