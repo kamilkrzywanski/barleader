@@ -53,6 +53,9 @@ public final class HitCollector {
         if (hit.text().isBlank()) {
             return false;
         }
+        if (Code128Fit.conflictsWithGs1(image, hit)) {
+            return false;
+        }
         BarcodeHit checked = crossChecked(hit, true);
         return checked != null && addChecked(checked);
     }
