@@ -5,6 +5,7 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
+import io.github.kamilkrzywanski.barleader.image.PixelMap;
 
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
@@ -106,7 +107,20 @@ public final class Code128Fit {
     // power, so 1 - correlation squared is the unexplained fraction of power.
     // Keep the templates lazy and the scratch arrays local to a single read.
     private static final class Shapes {
-        private static final int GEOMETRIES = 24;
+        private final int geometries;
+        private final double[] shifts;
+
+        Shapes(boolean segment) {
+            shifts = segment ? WIDER : SHIFTS;
+            geometries = segment ? 32 : 24;
+            score = new double[geometries];
+            starts = new double[geometries];
+            widths = new double[geometries];
+            levels = new int[geometries];
+            sizes = new int[geometries];
+        }
+
+        private static final double[] WIDER = {-0.5, -0.25, 0, 0.25, 0.5};
         private static final double[] BLURS = {.55, .7, .85, 1, 1.15};
         private static final int LOW = 4;
         private static final int HIGH = 19;
@@ -145,11 +159,11 @@ public final class Code128Fit {
         }
 
         private final double[] window = new double[28];
-        private final double[] score = new double[GEOMETRIES];
-        private final double[] starts = new double[GEOMETRIES];
-        private final double[] widths = new double[GEOMETRIES];
-        private final int[] levels = new int[GEOMETRIES];
-        private final int[] sizes = new int[GEOMETRIES];
+        private final double[] score;
+        private final double[] starts;
+        private final double[] widths;
+        private final int[] levels;
+        private final int[] sizes;
 
         private boolean sample(double[] g, double x, double pitch, int n) {
             double a = (x - .5 * pitch) * GrayProfile.FINE;
@@ -207,26 +221,26 @@ public final class Code128Fit {
                 for (double sigma : BLURS) {
                     int level = Math.min(HIGH, Math.max(LOW, (int) Math.round(10 * sigma / pitch)));
                     float[][] t = TEMPLATES[level];
-                    for (double shift : SHIFTS) {
+                    for (double shift : shifts) {
                         double start = ends[0] + shift;
                         if (!sample(g, start, pitch, 24)) {
                             continue;
                         }
                         double first = Math.min(cost(t[103]), Math.min(cost(t[104]), cost(t[105])));
-                        if (first >= score[GEOMETRIES - 1]) {
+                        if (first >= score[geometries - 1]) {
                             continue;
                         }
-                        for (double other : SHIFTS) {
+                        for (double other : shifts) {
                             double right = ends[1] + other;
                             double width = (right - start) / modules;
                             if (!sample(g, right - 13 * width, width, 28)) {
                                 continue;
                             }
                             double sum = first + cost(t[STOP]);
-                            if (sum >= score[GEOMETRIES - 1]) {
+                            if (sum >= score[geometries - 1]) {
                                 continue;
                             }
-                            int k = GEOMETRIES - 1;
+                            int k = geometries - 1;
                             while (k > 0 && score[k - 1] > sum) {
                                 score[k] = score[k - 1];
                                 starts[k] = starts[k - 1];
@@ -245,7 +259,7 @@ public final class Code128Fit {
                 }
             }
             Fit best = null;
-            for (int i = 0; i < GEOMETRIES && score[i] < .60; i++) {
+            for (int i = 0; i < geometries && score[i] < .60; i++) {
                 Fit f = pick(g, sizes[i], starts[i], widths[i], levels[i]);
                 if (f != null && (best == null || f.cost < best.cost)) {
                     best = f;
@@ -339,7 +353,7 @@ public final class Code128Fit {
             }
             Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(symbols));
             return read == null ? null : new Fit(read.text(), read.identifier(), prev[last] / n, margin, false,
-                    start, start + width * (11 * n + 2));
+                    start, start + width * (11 * n + 2), width);
         }
 
         private Fit pick(double[] g, int n, double start, double width, int level) {
@@ -365,7 +379,7 @@ public final class Code128Fit {
             // Never change a winner to satisfy the check symbol.
             Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(symbols));
             return read == null ? null : new Fit(read.text(), read.identifier(), total / n, margin, false,
-                    start, start + width * (11 * n + 2));
+                    start, start + width * (11 * n + 2), width);
         }
     }
 
@@ -405,20 +419,7 @@ public final class Code128Fit {
                 return null;
             }
             var b = bands.band(i);
-            if (b.spans().size() != 1) {
-                continue;
-            }
-            int[] range = b.spans().get(0);
-            double[] span = Arrays.copyOfRange(b.profile(), range[0], range[1]);
-            Shapes shapes = new Shapes();
-            Fit ahead = shapes.search(span);
-            Fit behind = shapes.search(GrayProfile.reversed(span));
-            // Narrow misprints can give two bands the same checksum-valid
-            // substitute. Require a clear winner for every symbol in both.
-            if (ahead != null && ahead.margin < .10 || behind != null && behind.margin < .10) {
-                continue;
-            }
-            Found f = found(ahead, behind, range[0], span.length, b.y());
+            Found f = fitBand(b, false);
             if (f == null || f.text.length() < 6 || f.right - f.left < image.width * .55) {
                 continue;
             }
@@ -426,6 +427,60 @@ public final class Code128Fit {
                 return sameLabel(first, f) ? first : null;
             }
             first = f;
+        }
+        return null;
+    }
+
+    private static Found fitBand(StripBands.Band band, boolean segment) {
+        if (band.spans().size() != 1) {
+            return null;
+        }
+        int[] range = band.spans().get(0);
+        double[] span = Arrays.copyOfRange(band.profile(), range[0], range[1]);
+        Shapes shapes = new Shapes(segment);
+        Fit ahead = shapes.search(span);
+        Fit behind = shapes.search(GrayProfile.reversed(span));
+        // Parallel rows can alias to the same checksum-valid number when a
+        // small code is tilted. A second such band is not independent evidence.
+        if (weak(ahead, segment) || weak(behind, segment)) {
+            return null;
+        }
+        return found(ahead, behind, range[0], span.length, band.y());
+    }
+
+    private static boolean weak(Fit fit, boolean segment) {
+        return fit != null && (segment && fit.pitch < .80 || fit.margin < .10);
+    }
+
+    private static final double[] HEIGHTS = {0.5, 0.3, 0.7, 0.16, 0.84};
+
+    /** Probe the source directly, using the rectified strip only for its local slope. */
+    public static Found segment(GrayU8 strip, GrayU8 source, PixelMap map, BooleanSupplier outOfTime) {
+        if (outOfTime.getAsBoolean() || !looksStriped(strip)) {
+            return null;
+        }
+        int reach = Math.max(2, strip.height / 10);
+        int half = Math.max(2, reach / 2);
+        Found first = null;
+        for (int i = 0; i < HEIGHTS.length; i++) {
+            if (outOfTime.getAsBoolean() || first == null && i == HEIGHTS.length - 1) {
+                return null;
+            }
+            int y = (int) (strip.height * HEIGHTS[i]);
+            double slope = GrayProfile.shear(strip, y, Math.max(3, strip.height / 5), reach);
+            double[] profile = ProjectedProfile.segment(source, map, strip.width, y, half, slope);
+            var band = new StripBands.Band(y, profile, GrayProfile.spans(profile));
+            Found f = fitBand(band, true);
+            if (f == null || f.text.length() < 6 || f.right - f.left < strip.width * .55) {
+                continue;
+            }
+            if (first == null) {
+                first = f;
+            } else if (!sameLabel(first, f)) {
+                return null;
+            } else if (Math.abs(first.y - y) > 2 * half) {
+                return first;
+            }
         }
         return null;
     }
@@ -453,7 +508,8 @@ public final class Code128Fit {
     }
 
     /** One full fit: the symbol values, the mean residual, and how clear the worst symbol was. */
-    private record Fit(String text, String identifier, double cost, double margin, boolean checkChanged, double left, double right) {
+    private record Fit(String text, String identifier, double cost, double margin, boolean checkChanged,
+                       double left, double right, double pitch) {
         boolean accepted() {
             return !checkChanged && cost < MAX_COST && margin >= MIN_MARGIN;
         }
@@ -719,7 +775,7 @@ public final class Code128Fit {
         if (read == null) {
             return null;
         }
-        return new Fit(read.text(), read.identifier(), (total + costs[symbols - 1][STOP]) / symbols, margin, changed, left, right);
+        return new Fit(read.text(), read.identifier(), (total + costs[symbols - 1][STOP]) / symbols, margin, changed, left, right, (right - left) / (11 * symbols + 2));
     }
 
     /** The symbol values as modules between quiet zones, for {@link Code128Decoder#decode(boolean[])}. */
