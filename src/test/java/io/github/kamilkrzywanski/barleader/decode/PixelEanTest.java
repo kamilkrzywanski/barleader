@@ -8,7 +8,9 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.oned.EAN13Writer;
+import io.github.kamilkrzywanski.barleader.BarcodeHit;
 import io.github.kamilkrzywanski.barleader.BarcodeReader;
+import io.github.kamilkrzywanski.barleader.ImagePoint;
 import io.github.kamilkrzywanski.barleader.EanAddOn;
 import io.github.kamilkrzywanski.barleader.ReadOptions;
 import io.github.kamilkrzywanski.barleader.Symbology;
@@ -16,9 +18,11 @@ import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,7 +32,11 @@ class PixelEanTest {
     }
 
     private static GrayU8 sample(BitMatrix bars) {
-        var strip = BlurredBars.render(bars, 0.72, 0.375);
+        return sample(bars, 0.72, 0.375);
+    }
+
+    private static GrayU8 sample(BitMatrix bars, double pitch, double phase) {
+        var strip = BlurredBars.render(bars, pitch, phase);
         var image = new GrayU8(strip.width, 40);
         for (int y = 0; y < image.height; y++) {
             System.arraycopy(strip.data, 0, image.data, y * image.stride, image.width);
@@ -40,14 +48,47 @@ class PixelEanTest {
     void rejectsAClearlyPrintedWrongCheckDigit() {
         var bits = bars("4006381333931");
         assertEquals("4006381333931", PixelEan.read(sample(bits)).text());
-        var other = bars("0012345678905");
+        replaceCheckDigit(bits, bars("0012345678905"));
+        assertNull(PixelEan.read(sample(bits)));
+    }
+
+    private static void replaceCheckDigit(BitMatrix bits, BitMatrix other) {
         // Swap only the last seven-module digit, leaving all the guards intact.
         for (int x = 20 + 85; x < 20 + 92; x++) {
             if (bits.get(x, 0) != other.get(x, 0)) {
                 bits.flip(x, 0);
             }
         }
-        assertNull(PixelEan.read(sample(bits)));
+    }
+
+    @Test
+    void aWrongCheckDigitCannotChangeAnEarlierDigitInTheRowScan() {
+        var bits = bars("0012345678905");
+        replaceCheckDigit(bits, bars("4006381333931"));
+        var image = sample(bits, 0.98, 0.125);
+        // The row scan used to report UPC-A 012345618901 instead of rejecting the print.
+        var fast = ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE);
+        var reader = BarcodeReader.sequential();
+        assertTrue(reader.read(image.data, image.width, image.height, fast).isEmpty());
+    }
+
+    @Test
+    void aGoodLabelBelowABadPrintCanHaveTheSameEndpoints() {
+        var good = bars("0012345678905");
+        var bad = bars("0012345678905");
+        replaceCheckDigit(bad, bars("4006381333931"));
+        var image = sample(bad, 0.98, 0.125);
+        var lower = sample(good, 0.98, 0.125);
+        System.arraycopy(lower.data, 0, image.data, 27 * image.stride, 13 * image.stride);
+
+        var hits = new HitCollector(image);
+        assertFalse(hits.add(candidate("012345618901", 12)));
+        assertTrue(hits.add(candidate("012345678905", 33)));
+    }
+
+    private static BarcodeHit candidate(String text, int y) {
+        return new BarcodeHit(text, Symbology.UPC_A, List.of(new ImagePoint(20, y), new ImagePoint(112, y)),
+                0, 0.9, "scan-rows");
     }
 
     @Test

@@ -33,6 +33,8 @@ public final class HitCollector {
     private final List<BarcodeHit> hits = new ArrayList<>();
     /** The image the corners are in, or {@code null} when only the geometry is known. */
     private final GrayU8 image;
+    private boolean checkedPrint;
+    private EanHalves.Found invalidPrint;
 
     public HitCollector() {
         this(null);
@@ -500,7 +502,27 @@ public final class HitCollector {
                 && SourceCheck.invalidPrint(image, outline(a, b, length), gtin(confirmed))) {
             return null;
         }
+        // A subpixel fit can distinguish the printed digits even when the runs cannot.
+        if (!PixelEan.ATTEMPT.equals(hit.attempt()) && contradictsPrint(a, b)) {
+            return null;
+        }
         return confirmed;
+    }
+
+    private boolean contradictsPrint(ImagePoint a, ImagePoint b) {
+        double width = Math.abs(b.x() - a.x());
+        // PixelEan fits about 50 to 101 pixels. Allow for endpoint errors on the scan line.
+        if (!PixelEan.supports(image) || width < 38 || width > 113 || Math.abs(a.y() - b.y()) > 8) {
+            return false;
+        }
+        // Every attempt uses this same source image. Check the candidate row separately.
+        if (!checkedPrint) {
+            invalidPrint = PixelEan.invalidPrint(image);
+            checkedPrint = true;
+        }
+        return invalidPrint != null && Math.abs(Math.min(a.x(), b.x()) - invalidPrint.left()) < 6
+                && Math.abs(Math.max(a.x(), b.x()) - invalidPrint.right()) < 6
+                && PixelEan.samePrintOnRow(image, (int) Math.round((a.y() + b.y()) / 2), invalidPrint);
     }
 
     private BarcodeHit verifyLines(BarcodeHit hit, boolean allowReplacement, ImagePoint a, ImagePoint b) {

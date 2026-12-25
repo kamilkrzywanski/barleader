@@ -7,6 +7,7 @@ The release workflow takes the section of the tagged version as the notes of its
 ### Reading barcodes
 
 - On narrow EAN-13 and UPC-A labels with a misprinted check digit, the reader rejects some false numbers that pass the checksum by changing another digit (#151).
+- On small horizontal EAN-13 and UPC-A images the reader also checks the printed digits against the original pixels. It rejects some wrong numbers even when the bars are too narrow for the earlier check (#155).
 - The reader rechecks uncertain reads of narrow EAN-13 and UPC-A labels against the original image. On the KAIST photo `0608729658016.jpg`, both `quick` and `fast` previously returned the wrong EAN-13. Now `quick` returns no result and `fast` reads the correct UPC-A `608729658016` (#130).
 - The reader rejects some checksum-valid EAN-13 and UPC-A results fitted to short, blurred stripes when the digits do not match the original image (#148).
 - When confirming a Code 128 on nearby rows, the reader now looks past a conflicting result and requires the same text and symbology identifier. This corrects a wrong number on a small InventBar crop (#154).
