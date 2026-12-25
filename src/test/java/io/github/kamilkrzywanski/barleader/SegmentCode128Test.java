@@ -144,6 +144,39 @@ class SegmentCode128Test {
     }
 
     @Test
+    void keepsSearchingAfterABandMisreadsTheFnc1AndData() {
+        var label = make(51905, false);
+        var im = label.image();
+        var quick = ReadOptions.quick().timeBudgetMillis(Long.MAX_VALUE);
+        assertTrue(reader.read(im.data, im.width, im.height, quick).isEmpty());
+        for (boolean all : new boolean[]{true, false}) {
+            var out = reader.read(im.data, im.width, im.height, fast.findAll(all));
+            assertEquals(1, out.size());
+            assertEquals(Symbology.CODE_128, out.get(0).symbology());
+            assertEquals(label.text(), out.get(0).text());
+            assertEquals("]C1", out.get(0).details().identifier());
+        }
+    }
+
+    @Test
+    void rejectsShorterSymbolsInsideAContinuedPrint() {
+        // The last one looks like an EAN-8 on two rows. All have a bad Code 128 check.
+        for (int seed : new int[]{51053, 51437, 51817, 52085}) {
+            var bad = make(seed, true).image();
+            var valid = make(seed, false);
+            var im = valid.image();
+            for (boolean all : new boolean[]{true, false}) {
+                var options = fast.findAll(all);
+                assertTrue(reader.read(bad.data, bad.width, bad.height, options).isEmpty(), "seed " + seed);
+                var out = reader.read(im.data, im.width, im.height, options);
+                assertEquals(1, out.size(), "seed " + seed);
+                assertEquals(valid.text(), out.get(0).text());
+                assertEquals(valid.id(), out.get(0).details().identifier());
+            }
+        }
+    }
+
+    @Test
     void respectsTheFormatListAndCancellation() {
         var im = make(1, false).image();
         var out = reader.read(im.data, im.width, im.height, fast.symbologies(Symbology.EAN_13));
