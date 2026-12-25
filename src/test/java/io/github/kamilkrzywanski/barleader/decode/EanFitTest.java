@@ -64,6 +64,20 @@ class EanFitTest {
         assertTrue(rowScan < strips, rowScan + " of " + strips + " strips read by the row scan");
     }
 
+    @Test
+    void checksAliasedBarsInBothDirections() {
+        var bars = new EAN13Writer().encode("2900999542797", BarcodeFormat.EAN_13, 1, 1,
+                Map.of(EncodeHintType.MARGIN, 24));
+        // At this phase the checksum-constrained fit returns 5980929542797 on every band.
+        GrayU8 strip = BlurredBars.render(bars, 0.69549367, 0.59468899);
+        for (GrayU8 image : new GrayU8[]{strip, mirror(strip)}) {
+            var found = PixelEan.read(image);
+            assertEquals("2900999542797", found.text());
+            assertEquals(image != strip, found.upsideDown());
+            assertEquals(95 * 0.69549367, found.right() - found.left(), 0.25);
+        }
+    }
+
     /** Bars of random widths across 95 modules between quiet zones fit no EAN-13 well enough to be returned. */
     @Test
     void returnsNothingForBarsThatAreNoSymbol() {
