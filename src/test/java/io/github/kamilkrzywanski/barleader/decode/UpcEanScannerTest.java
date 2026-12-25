@@ -1,9 +1,13 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.common.BitMatrix;
 import com.google.zxing.oned.EAN13Writer;
+import io.github.kamilkrzywanski.barleader.BarcodeType;
+import io.github.kamilkrzywanski.barleader.BarcodeWriter;
 import io.github.kamilkrzywanski.barleader.EanAddOn;
 import io.github.kamilkrzywanski.barleader.Symbology;
+import io.github.kamilkrzywanski.barleader.WriteOptions;
 import io.github.kamilkrzywanski.barleader.image.BinaryBitmap;
 import io.github.kamilkrzywanski.barleader.image.GrayLuminanceSource;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
@@ -104,6 +108,44 @@ class UpcEanScannerTest {
         asked[0] = 0;
         assertNull(UpcEanScanner.read(image, ean13, EanAddOn.IGNORE, read -> ++asked[0] == 4));
         assertEquals(3, asked[0]);
+    }
+
+    @Test
+    void confirmsTheSupplementEvenWhenTheWholePixelResultPassesParity() {
+        BinaryBitmap image = BinaryBitmap.global(new GrayLuminanceSource(supplement("23")));
+        var plain = UpcEanDecoder.decodeSpan(image.runs(6, false), true, true);
+        assertNotNull(plain);
+        assertEquals("13", plain.addOn());
+        for (EanAddOn mode : EanAddOn.values()) {
+            var found = UpcEanScanner.read(image, EnumSet.of(Symbology.EAN_8), mode);
+            assertNotNull(found);
+            assertEquals("79931700", found.text());
+            assertEquals(mode == EanAddOn.IGNORE ? "" : "23", found.addOn());
+        }
+    }
+
+    @Test
+    void otherCopiesOfTheSameNumberCannotOutvoteTheReportedRow() {
+        GrayU8 gray = supplement("23");
+        GrayU8 middle = supplement("71");
+        int y = gray.height / 2;
+        System.arraycopy(middle.data, y * middle.stride, gray.data, y * gray.stride, gray.width);
+        var image = BinaryBitmap.global(new GrayLuminanceSource(gray));
+        var found = UpcEanScanner.read(image, EnumSet.of(Symbology.EAN_8), EanAddOn.REQUIRE);
+        assertNotNull(found);
+        assertEquals(y, found.row());
+        assertEquals("71", found.addOn());
+    }
+
+    private static GrayU8 supplement(String digits) {
+        var code = BarcodeWriter.encode(BarcodeType.EAN_8, "79931700", WriteOptions.defaults().addOn(digits));
+        var bars = new BitMatrix(code.width() + 24, 1);
+        for (int x = 0; x < code.width(); x++) {
+            if (code.isDark(x, 0)) {
+                bars.set(x + 12, 0);
+            }
+        }
+        return BlurredBars.render(bars, 1.25, 0.875);
     }
 
     /** Twelve rows of {@code text} with the row the scan starts on, the middle one, of {@code middle}. */
