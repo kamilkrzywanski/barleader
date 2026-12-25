@@ -116,4 +116,31 @@ class PixelEanTest {
             assertTrue(reader.read(image.data, image.width, image.height, options).isEmpty());
         }
     }
+
+    @Test
+    void recoversBlurredBarsWithoutRepairingAnInvalidPrint() {
+        var bits = bars("4006381333931");
+        var image = blurred(sample(bits));
+        var hits = BarcodeReader.sequential().read(image.data, image.width, image.height,
+                ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE));
+        assertEquals(1, hits.size());
+        assertEquals("4006381333931", hits.get(0).text());
+        assertEquals("ean-pixels", hits.get(0).attempt());
+
+        replaceCheckDigit(bits, bars("0012345678905"));
+        assertNull(PixelEan.read(blurred(sample(bits))));
+    }
+
+    private static GrayU8 blurred(GrayU8 image) {
+        // Use a different kernel from the one assumed by the inverse.
+        var blurred = new GrayU8(image.width, image.height);
+        for (int y = 0; y < image.height; y++) {
+            for (int x = 0; x < image.width; x++) {
+                int left = image.get(Math.max(0, x - 1), y);
+                int right = image.get(Math.min(image.width - 1, x + 1), y);
+                blurred.set(x, y, (int) Math.round(.68 * image.get(x, y) + .16 * (left + right)));
+            }
+        }
+        return blurred;
+    }
 }
