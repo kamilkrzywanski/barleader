@@ -7,6 +7,7 @@ package io.github.kamilkrzywanski.barleader.decode;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 
 /**
  * Code 128 with modules of about one pixel, read by fitting the gray profile of a strip whose
@@ -96,6 +97,335 @@ public final class Code128Fit {
             if (found != null) {
                 return found;
             }
+        }
+        return null;
+    }
+
+    // Small labels have few samples per symbol. Compare a normalized window
+    // with blurred templates sampled every half module. Both windows have unit
+    // power, so 1 - correlation squared is the unexplained fraction of power.
+    // Keep the templates lazy and the scratch arrays local to a single read.
+    private static final class Shapes {
+        private static final int GEOMETRIES = 24;
+        private static final double[] BLURS = {.55, .7, .85, 1, 1.15};
+        private static final int LOW = 4;
+        private static final int HIGH = 19;
+        private static final float[][][] TEMPLATES = templates();
+
+        private static float[][][] templates() {
+            float[][][] result = new float[HIGH + 1][STOP + 1][];
+            for (int k = LOW; k <= HIGH; k++) {
+                double sigma = .1 * k;
+                for (int v = 0; v <= STOP; v++) {
+                    int n = DARK[v].length * 2;
+                    float[] t = result[k][v] = new float[n];
+                    double mean = 0;
+                    for (int j = 0; j < n; j++) {
+                        double u = (j - 1) * .5;
+                        for (int m = 0; m < DARK[v].length; m++) {
+                            if (DARK[v][m]) {
+                                t[j] += GrayProfile.phi((m - u) / sigma) - GrayProfile.phi((m + 1 - u) / sigma);
+                            }
+                        }
+                        mean += t[j];
+                    }
+                    mean /= n;
+                    double power = 0;
+                    for (int j = 0; j < n; j++) {
+                        t[j] -= mean;
+                        power += t[j] * t[j];
+                    }
+                    double scale = 1 / Math.sqrt(power);
+                    for (int j = 0; j < n; j++) {
+                        t[j] *= scale;
+                    }
+                }
+            }
+            return result;
+        }
+
+        private final double[] window = new double[28];
+        private final double[] score = new double[GEOMETRIES];
+        private final double[] starts = new double[GEOMETRIES];
+        private final double[] widths = new double[GEOMETRIES];
+        private final int[] levels = new int[GEOMETRIES];
+        private final int[] sizes = new int[GEOMETRIES];
+
+        private boolean sample(double[] g, double x, double pitch, int n) {
+            double a = (x - .5 * pitch) * GrayProfile.FINE;
+            double step = .5 * pitch * GrayProfile.FINE;
+            if (a < 0 || a + (n - 1) * step >= g.length - 1) {
+                return false;
+            }
+            double sum = 0;
+            double squares = 0;
+            for (int j = 0; j < n; j++) {
+                double f = a + j * step;
+                int p = (int) f;
+                double v = g[p] + (f - p) * (g[p + 1] - g[p]);
+                window[j] = v;
+                sum += v;
+                squares += v * v;
+            }
+            double power = squares - sum * sum / n;
+            if (power < n * 4) {
+                return false;
+            }
+            double scale = 1 / Math.sqrt(power);
+            for (int j = 0; j < n; j++) {
+                window[j] = (window[j] - sum / n) * scale;
+            }
+            return true;
+        }
+
+        private double cost(float[] template) {
+            double dot = 0;
+            for (int i = 0; i < template.length; i++) {
+                dot += template[i] * window[i];
+            }
+            return dot > 0 ? 1 - dot * dot : 1;
+        }
+
+        // Screen possible symbol counts, widths and blur on the known start
+        // and stop patterns before paying for the data symbols.
+        private Fit search(double[] g) {
+            double[] ends = GrayProfile.edges(g, .5);
+            if (ends == null) {
+                return null;
+            }
+            Arrays.fill(score, .60);
+            int min = Math.max(6, (int) ((ends[1] - ends[0]) / 19));
+            for (int count = min; ; count++) {
+                int modules = count * 11 + 2;
+                double pitch = (ends[1] - ends[0]) / modules;
+                if (pitch < MIN_MODULE) {
+                    break;
+                }
+                if (pitch > 1.65) {
+                    continue;
+                }
+                for (double sigma : BLURS) {
+                    int level = Math.min(HIGH, Math.max(LOW, (int) Math.round(10 * sigma / pitch)));
+                    float[][] t = TEMPLATES[level];
+                    for (double shift : SHIFTS) {
+                        double start = ends[0] + shift;
+                        if (!sample(g, start, pitch, 24)) {
+                            continue;
+                        }
+                        double first = Math.min(cost(t[103]), Math.min(cost(t[104]), cost(t[105])));
+                        if (first >= score[GEOMETRIES - 1]) {
+                            continue;
+                        }
+                        for (double other : SHIFTS) {
+                            double right = ends[1] + other;
+                            double width = (right - start) / modules;
+                            if (!sample(g, right - 13 * width, width, 28)) {
+                                continue;
+                            }
+                            double sum = first + cost(t[STOP]);
+                            if (sum >= score[GEOMETRIES - 1]) {
+                                continue;
+                            }
+                            int k = GEOMETRIES - 1;
+                            while (k > 0 && score[k - 1] > sum) {
+                                score[k] = score[k - 1];
+                                starts[k] = starts[k - 1];
+                                widths[k] = widths[k - 1];
+                                levels[k] = levels[k - 1];
+                                sizes[k] = sizes[k - 1];
+                                k--;
+                            }
+                            score[k] = sum;
+                            starts[k] = start;
+                            widths[k] = width;
+                            levels[k] = level;
+                            sizes[k] = count;
+                        }
+                    }
+                }
+            }
+            Fit best = null;
+            for (int i = 0; i < GEOMETRIES && score[i] < .60; i++) {
+                Fit f = pick(g, sizes[i], starts[i], widths[i], levels[i]);
+                if (f != null && (best == null || f.cost < best.cost)) {
+                    best = f;
+                }
+            }
+            if (best == null && score[0] < .60) {
+                return adjusted(g, sizes[0], starts[0], widths[0], levels[0]);
+            }
+            return best;
+        }
+
+        private record Match(int symbol, double cost, double margin) {
+        }
+
+        private Match closest(float[][] templates, int i, boolean stop) {
+            int low = stop ? STOP : i == 0 ? 103 : 0;
+            int high = stop ? STOP : i == 0 ? 105 : 102;
+            double best = Double.POSITIVE_INFINITY;
+            double second = Double.POSITIVE_INFINITY;
+            int winner = low;
+            for (int v = low; v <= high; v++) {
+                double c = cost(templates[v]);
+                if (c < best) {
+                    second = best;
+                    best = c;
+                    winner = v;
+                } else if (c < second) {
+                    second = c;
+                }
+            }
+            return new Match(winner, best, second - best);
+        }
+
+        // Choose neighbouring shifts jointly. A character can move by at most
+        // a quarter module relative to its immediate predecessor.
+        private Fit adjusted(double[] g, int n, double start, double width, int level) {
+            float[][] t = TEMPLATES[level];
+            int states = OFFSETS.length;
+            double[] prev = new double[states];
+            double[] cur = new double[states];
+            byte[] parent = new byte[states * n];
+            int[] values = new int[states * n];
+            double[] margins = new double[states * n];
+            for (int i = 0; i < n; i++) {
+                boolean stop = i == n - 1;
+                for (int k = 0; k < states; k++) {
+                    int slot = i * states + k;
+                    double x = start + (i * 11 + OFFSETS[k]) * width;
+                    if (!sample(g, x, width, stop ? 28 : 24)) {
+                        cur[k] = Double.POSITIVE_INFINITY;
+                        continue;
+                    }
+                    Match match = closest(t, i, stop);
+                    values[slot] = match.symbol;
+                    margins[slot] = match.margin;
+                    int from = k;
+                    if (k > 0 && prev[k - 1] < prev[from]) {
+                        from = k - 1;
+                    }
+                    if (k + 1 < states && prev[k + 1] < prev[from]) {
+                        from = k + 1;
+                    }
+                    parent[slot] = (byte) from;
+                    cur[k] = prev[from] + match.cost;
+                }
+                double[] swap = prev;
+                prev = cur;
+                cur = swap;
+            }
+            int last = 0;
+            for (int j = 1; j < states; j++) {
+                if (prev[j] < prev[last]) {
+                    last = j;
+                }
+            }
+            if (prev[last] >= MAX_COST * n) {
+                return null;
+            }
+            int[] symbols = new int[n];
+            double margin = 1;
+            for (int i = n - 1, k = last; i >= 0; i--) {
+                int slot = i * states + k;
+                symbols[i] = values[slot];
+                if (i > 0) {
+                    margin = Math.min(margin, margins[slot]);
+                }
+                k = parent[slot];
+            }
+            if (margin < MIN_MARGIN) {
+                return null;
+            }
+            Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(symbols));
+            return read == null ? null : new Fit(read.text(), read.identifier(), prev[last] / n, margin, false,
+                    start, start + width * (11 * n + 2));
+        }
+
+        private Fit pick(double[] g, int n, double start, double width, int level) {
+            float[][] t = TEMPLATES[level];
+            double margin = 1;
+            double total = 0;
+            int[] symbols = new int[n];
+            for (int i = 0; i < n; i++) {
+                boolean stop = i == n - 1;
+                if (!sample(g, start + i * 11 * width, width, stop ? 28 : 24)) {
+                    return null;
+                }
+                Match match = closest(t, i, stop);
+                symbols[i] = match.symbol;
+                if (i > 0) {
+                    margin = Math.min(margin, match.margin);
+                }
+                total += match.cost;
+                if (margin < MIN_MARGIN || total >= MAX_COST * n) {
+                    return null;
+                }
+            }
+            // Never change a winner to satisfy the check symbol.
+            Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(symbols));
+            return read == null ? null : new Fit(read.text(), read.identifier(), total / n, margin, false,
+                    start, start + width * (11 * n + 2));
+        }
+    }
+
+    // Several bars must be visible even before subpixel shear correction.
+    private static boolean looksStriped(GrayU8 image) {
+        if (image.height < 16 || image.width < 60) {
+            return false;
+        }
+        double[] row = new double[image.width];
+        for (int i = 0; i < 3; i++) {
+            int y = image.height * (i == 0 ? 5 : i == 1 ? 3 : 7) / 10;
+            for (int x = 0; x < row.length; x++) {
+                row[x] = image.get(x, y - 1) + image.get(x, y) + image.get(x, y + 1);
+            }
+            if (GrayProfile.bars(row, .18) >= 7) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean sameLabel(Found a, Found b) {
+        return a.text.equals(b.text) && a.identifier.equals(b.identifier)
+                && a.upsideDown == b.upsideDown && Math.abs(a.left - b.left) < 3
+                && Math.abs(a.right - b.right) < 3;
+    }
+
+    /** Only for a small input image after every ordinary attempt has missed. */
+    public static Found confirmed(StripBands bands, BooleanSupplier outOfTime) {
+        GrayU8 image = bands.strip;
+        if (outOfTime.getAsBoolean() || !looksStriped(image)) {
+            return null;
+        }
+        Found first = null;
+        for (int i = 0; i < StripBands.count(); i++) {
+            if (outOfTime.getAsBoolean() || first == null && i == StripBands.count() - 1) {
+                return null;
+            }
+            var b = bands.band(i);
+            if (b.spans().size() != 1) {
+                continue;
+            }
+            int[] range = b.spans().get(0);
+            double[] span = Arrays.copyOfRange(b.profile(), range[0], range[1]);
+            Shapes shapes = new Shapes();
+            Fit ahead = shapes.search(span);
+            Fit behind = shapes.search(GrayProfile.reversed(span));
+            // Narrow misprints can give two bands the same checksum-valid
+            // substitute. Require a clear winner for every symbol in both.
+            if (ahead != null && ahead.margin < .10 || behind != null && behind.margin < .10) {
+                continue;
+            }
+            Found f = found(ahead, behind, range[0], span.length, b.y());
+            if (f == null || f.text.length() < 6 || f.right - f.left < image.width * .55) {
+                continue;
+            }
+            if (first != null) {
+                return sameLabel(first, f) ? first : null;
+            }
+            first = f;
         }
         return null;
     }

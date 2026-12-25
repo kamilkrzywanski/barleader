@@ -331,6 +331,19 @@ final class Scan {
             accept(MaxiLocator.detect(gray, options.findAll(), budget::outOfTime));
         }
         List<BarcodeHit> read = ladder(gray);
+        // Small, isolated labels may have less than a pixel per module.
+        // Fitting the original samples last preserves earlier reads.
+        if (whole && read.isEmpty() && options.mode() == DecodeMode.FAST
+                && symbologies.contains(Symbology.CODE_128) && !stop()
+                && gray.width >= 60 && gray.width <= 350 && gray.height >= 16 && gray.height <= 96) {
+            Code128Fit.Found f = Code128Fit.confirmed(new StripBands(gray), budget::outOfTime);
+            if (f != null && !budget.outOfTime()) {
+                added(new BarcodeHit(f.text(), Symbology.CODE_128,
+                        List.of(new ImagePoint(f.left(), f.y()), new ImagePoint(f.right(), f.y())),
+                        f.upsideDown() ? 180 : 0, 0.60, "code128-original", null, "", SymbolDetails.of(f.identifier())));
+                return hits.list();
+            }
+        }
         if (!options.findAll() || !whole || wholeTail || read.isEmpty() || options.mode() == DecodeMode.QUICK) {
             return read;
         }
