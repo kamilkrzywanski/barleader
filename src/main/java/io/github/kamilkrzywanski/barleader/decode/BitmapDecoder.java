@@ -1256,8 +1256,10 @@ public final class BitmapDecoder {
                 continue;
             }
             sawStrip = true;
-            Code128Scanner.Found again = Code128Scanner.read(bitmap(strip, true));
-            if (again != null && found.text().equals(again.text())) {
+            // A conflicting row in this strip need not be the only readable row.
+            Code128Scanner.Found again = Code128Scanner.read(bitmap(strip, true),
+                    next -> found.text().equals(next.text()) && found.identifier().equals(next.identifier()));
+            if (again != null) {
                 return true;
             }
         }

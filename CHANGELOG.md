@@ -9,6 +9,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - On narrow EAN-13 and UPC-A labels with a misprinted check digit, the reader rejects some false numbers that pass the checksum by changing another digit (#151).
 - The reader rechecks uncertain reads of narrow EAN-13 and UPC-A labels against the original image. On the KAIST photo `0608729658016.jpg`, both `quick` and `fast` previously returned the wrong EAN-13. Now `quick` returns no result and `fast` reads the correct UPC-A `608729658016` (#130).
 - The reader rejects some checksum-valid EAN-13 and UPC-A results fitted to short, blurred stripes when the digits do not match the original image (#148).
+- When confirming a Code 128 on nearby rows, the reader now looks past a conflicting result and requires the same text and symbology identifier. This corrects a wrong number on a small InventBar crop (#154).
 - Aggressive mode tries an extra scan on narrow Code 128 labels. On 841 ParcelBar photos it recovered 16 additional reads in single-result mode and 17 with `findAll`. All were 13-character Thailand Post tracking numbers. Gains on other labels are unknown (#131).
 - Code 128 fitting allocates less temporary memory. In a benchmark on 6,627 ParcelBar strips, the fitter allocated 48% fewer bytes (#127).
 - Aztec detection and the region checks in `findAll` allocate fewer temporary arrays. In a local JVM test on 115 photos with `fast` and `findAll`, the reader allocated about 10% fewer bytes. (#144).
