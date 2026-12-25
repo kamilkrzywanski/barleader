@@ -15,6 +15,8 @@ import java.util.Arrays;
  * including those that would give invalid parity or a wrong check digit.
  */
 public final class PixelEan {
+    public static final String ATTEMPT = "ean-pixels";
+
     private static final int MODULES = 95;
     private static final int GUARD = 12; // All positions outside the twelve printed digits.
     private static final int PATTERNS = 20;
@@ -29,7 +31,15 @@ public final class PixelEan {
 
     /** Require two bands to agree at the same position, without using parity or checksum to choose digits. */
     public static EanHalves.Found read(GrayU8 image) {
-        StripBands bands = new StripBands(image);
+        return read(new StripBands(image), true);
+    }
+
+    /** Evidence against a result only. Never return the invalid number as a hit. */
+    static EanHalves.Found invalidPrint(GrayU8 image) {
+        return read(new StripBands(image), false);
+    }
+
+    private static EanHalves.Found read(StripBands bands, boolean validChecksum) {
         Pick[] previous = new Pick[StripBands.count()];
         int accepted = 0;
         for (int i = 0; i < StripBands.count(); i++) {
@@ -40,9 +50,9 @@ public final class PixelEan {
             if (band.spans().size() != 1) {
                 continue;
             }
-            Pick p = fit(band, band.spans().get(0));
+            Pick p = fit(band.profile(), band.spans().get(0));
             if (p == null || p.error > MAX_MEAN_ERROR || p.gap < MIN_GAP
-                    || !UpcEanDecoder.gtin(p.text)) {
+                    || p.text.charAt(0) == '?' || UpcEanDecoder.gtin(p.text) != validChecksum) {
                 continue;
             }
             for (int j = 0; j < accepted; j++) {
@@ -55,6 +65,23 @@ public final class PixelEan {
             previous[accepted++] = p;
         }
         return null;
+    }
+
+    /** A label directly above or below the candidate may have the same endpoints. */
+    static boolean samePrintOnRow(GrayU8 image, int y, EanHalves.Found print) {
+        if (y < 0 || y >= image.height) {
+            return false;
+        }
+        double[] profile = GrayProfile.profile(image, y, 1, 0);
+        var spans = GrayProfile.spans(profile);
+        if (spans.size() != 1) {
+            return false;
+        }
+        Pick candidate = fit(profile, spans.get(0));
+        // Three rows are noisier than a whole band. Still require the exact printed digits.
+        return candidate != null && candidate.error <= 2 * MAX_MEAN_ERROR
+                && candidate.reversed == print.upsideDown() && candidate.text.equals(print.text())
+                && Math.abs(candidate.left - print.left()) < 4 && Math.abs(candidate.right - print.right()) < 4;
     }
 
     private static byte[][] triples() {
@@ -93,7 +120,7 @@ public final class PixelEan {
         this.ink = ink;
     }
 
-    private static Pick fit(StripBands.Band band, int[] span) {
+    private static Pick fit(double[] profile, int[] span) {
         int begin = (span[0] + GrayProfile.FINE - 1) / GrayProfile.FINE;
         int n = (span[1] - 1) / GrayProfile.FINE - begin + 1;
         // The span includes some quiet zone on both sides. Classify just the centre
@@ -105,7 +132,7 @@ public final class PixelEan {
         double white = 0;
         double dark = 255;
         for (int i = 0; i < n; i++) {
-            double sample = band.profile()[(i + begin) * GrayProfile.FINE];
+            double sample = profile[(i + begin) * GrayProfile.FINE];
             ink[i] = sample;
             dark = Math.min(dark, sample);
             if (i < 4 || i >= n - 4) {

@@ -319,7 +319,7 @@ final class Scan {
                 && PixelEan.supports(gray) && !stop()) {
             EanHalves.Found narrow = PixelEan.read(gray);
             if (narrow != null && !budget.outOfTime()) {
-                added(rowHit(Geometry.rotateOrthogonal(gray, 0), narrow, "ean-pixels"));
+                added(rowHit(Geometry.rotateOrthogonal(gray, 0), narrow, PixelEan.ATTEMPT));
             }
         }
         // The pure decoder uses the bounds of all the ink. With other
