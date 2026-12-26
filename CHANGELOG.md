@@ -35,6 +35,7 @@ The release workflow takes the section of the tagged version as the notes of its
 
 ### Native SDK, language bindings and CLI
 
+- The .NET package and the C SDK support Alpine Linux 3.18+ on x64. The new `linux-musl-x64` library is built and tested on musl. Before, .NET could load the glibc library on Alpine, but eight of the C functions it needs are missing there.
 - The native reader copies grayscale pixels directly into its scan buffer, saving one full-frame allocation and copy per read (#128).
 - The C SDK adds `bl_v1_read_rgba` for straight RGBA input with optional row padding. Transparent pixels are composited onto white. In aggressive mode, Python now uses colour contrast from Pillow images up to 4 MP (#147).
 - The native build keeps the character sets used for ECI decoding without bundling every GraalVM character set. On Linux x86-64, `blengine.so` shrank by 20%. Tests cover all 36 supported ECI assignments on all five platforms (#129).

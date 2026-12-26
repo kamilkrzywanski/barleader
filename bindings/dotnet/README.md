@@ -1,8 +1,9 @@
 # Barleader for .NET
 
 Read and generate barcodes in .NET 8 or later without installing Java.
-The package includes the native SDK for Linux (glibc 2.34+), macOS 15+
-on x64 and ARM64, and Windows x64. Alpine/musl is unsupported.
+The package includes the native SDK for Linux (glibc 2.34+) and macOS 15+
+on x64 and ARM64, Alpine Linux 3.18+ on x64, and Windows x64. Alpine on
+ARM64 is unsupported.
 
 ```sh
 dotnet add package Barleader

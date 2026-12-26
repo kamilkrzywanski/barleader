@@ -35,6 +35,10 @@ Reject<ArgumentException>(() => reader.Write("QR_CODE\0", "hi"));
 Reject<ArgumentException>(() => reader.Write("EAN_13", "xyz"));
 Reject<ArgumentException>(() => reader.Read(qr, new ReadOptions(TimeoutMs: -1)));
 Parallel.For(0, 8, i => Require(reader.Read(qr).Single().Text == "abc"));
+// On Alpine .NET can also load the glibc build, which lacks symbols there and
+// fails only when one is called. Make sure that the musl build was chosen.
+if (File.Exists("/lib/ld-musl-x86_64.so.1"))
+    Require(File.ReadAllText("/proc/self/maps").Contains("/linux-musl-x64/"));
 reader.Dispose();
 Reject<ObjectDisposedException>(() => reader.Read(qr));
 Console.WriteLine("NuGet consumer passed");

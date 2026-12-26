@@ -86,9 +86,25 @@ jobs:
           path: target/dist/
           if-no-files-found: error
 
+  musl:
+    if: ${{ !inputs.linux_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the Alpine x64 SDK and test it from the extracted archive
+        run: bash native/build-musl.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-musl-x64
+          path: target/dist/
+          if-no-files-found: error
+
   check-packages:
     if: ${{ !inputs.linux_only }}
-    needs: build
+    needs: [build, musl]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -115,7 +131,9 @@ jobs:
               "win_amd64": "windows-x86_64",
           }
           version = os.environ["VERSION"]
-          assert len(files) == 3 * len(platforms)
+          # Alpine has only the SDK, without a wheel or CLI.
+          assert len(files) == 3 * len(platforms) + 1
+          assert "barleader-native-linux-musl-x86_64.zip" in files
           for tag, name in platforms.items():
               assert len(list(dist.glob(f"barleader-{version}-py3-none-{tag}.whl"))) == 1, tag
               assert f"barleader-{name}.zip" in files, name

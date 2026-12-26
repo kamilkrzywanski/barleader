@@ -32,7 +32,7 @@ def pull_request(paths):
                               ".github/workflows/")):
             return ALL
 
-    # Both packages consume the SDK archives for all five platforms.
+    # Both packages consume the SDK archives for all platforms.
     if builds.intersection(("nodejs", "dotnet")):
         builds.add("native")
     if "native" in builds:

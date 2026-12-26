@@ -5,6 +5,7 @@ and blengine together. Link only to libbarleader. The engine is private
 and must come from the same build. Neither Java nor Python is required.
 
 The release libraries for Intel and Apple Silicon require macOS 15 or later.
+On Alpine Linux x64 use the linux-musl-x86_64 archive.
 
 The archive includes the public header and a C example. From the extracted
 directory, compile and run it using one of these commands.

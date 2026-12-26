@@ -18,6 +18,7 @@
     <ItemGroup>
       <Libraries Include="../runtimes/*/native/libbarleader.*;../runtimes/*/native/blengine.*" />
     </ItemGroup>
-    <Error Condition="'@(Libraries->Count())' != '10'" Text="Run bindings/fetch-sdk.py before packing." />
+    <!-- Ten from the pinned 0.6.1 SDKs, twelve with linux-musl-x64 from a release build. -->
+    <Error Condition="'@(Libraries->Count())' != '10' And '@(Libraries->Count())' != '12'" Text="Run bindings/fetch-sdk.py before packing." />
   </Target>
 </Project>
