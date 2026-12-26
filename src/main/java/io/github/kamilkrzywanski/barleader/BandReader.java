@@ -678,7 +678,7 @@ final class BandReader {
         }
         Transformed rotated = Geometry.rotate(crop.image(), angle);
         GrayU8 sharp = GrayImages.unsharpHorizontal(rotated.image(), radius, 4.0);
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
+        int degrees = Math.floorMod(crop.degrees() - rotated.degrees(), 360);
         gray.read(
                 GrayImages.binaryToLuma(Thresholds.otsu(sharp)),
                 rotated.toSource().before(crop.toSource()),
@@ -702,7 +702,7 @@ final class BandReader {
         if (strip == null) {
             return;
         }
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
+        int degrees = Math.floorMod(crop.degrees() - rotated.degrees(), 360);
         gray.read(
                 strip,
                 rotated.toSource().before(crop.toSource()),
@@ -726,7 +726,7 @@ final class BandReader {
         if (strip == null) {
             return;
         }
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
+        int degrees = Math.floorMod(crop.degrees() - rotated.degrees(), 360);
         gray.read(
                 strip,
                 rotated.toSource().before(crop.toSource()),
@@ -754,7 +754,7 @@ final class BandReader {
             return;
         }
         GrayU8 sharp = GrayImages.unsharpHorizontal(key.image, 4, 4.0);
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
+        int degrees = Math.floorMod(crop.degrees() - rotated.degrees(), 360);
         PixelMap toRotated = (x, y) -> {
             double yTop = key.topA + key.topB * x;
             double yBot = key.botA + key.botB * x;

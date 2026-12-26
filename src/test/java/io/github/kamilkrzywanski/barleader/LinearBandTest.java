@@ -4,6 +4,9 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.oned.EAN13Writer;
+import io.github.kamilkrzywanski.barleader.image.GrayImages;
+import io.github.kamilkrzywanski.barleader.image.GrayU8;
+import io.github.kamilkrzywanski.barleader.image.PixelMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -13,9 +16,12 @@ import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,6 +62,40 @@ class LinearBandTest {
             double dy = corner.y() - centerY;
             assertTrue(dx * dx + dy * dy < 340.0 * 340.0, corner.toString());
         }
+    }
+
+    /** The reported angle must match where the pixel map puts the ends of the strip. */
+    @Test
+    void cropAnglesPointAlongTheStripInTheSource() throws Exception {
+        BufferedImage symbol = MatrixToImageWriter.toBufferedImage(
+                new EAN13Writer().encode(GTIN, BarcodeFormat.EAN_13, 180, 60));
+        Set<String> attempts = new HashSet<>();
+        for (double tilt : new double[]{-52, 36, 65}) {
+            var crops = LinearBand.find(GrayImages.from(cluttered(symbol, tilt)), Fanout.sequential());
+            assertTrue(crops.stream().anyMatch(crop -> Math.abs(turn(crop.degrees() - tilt)) <= 3), "tilt " + tilt);
+            for (LinearBand.Crop crop : crops) {
+                assertAngle(crop.image(), crop.toSource(), crop.degrees(), "crop");
+            }
+            BandReader.Attempt check = (image, map, attempt, degrees, global, formats, confidence, multi) -> {
+                attempts.add(attempt);
+                assertAngle(image, map, degrees, attempt);
+            };
+            new BandReader(() -> false, check, check).refine(crops, EnumSet.of(Symbology.EAN_13));
+        }
+        assertTrue(attempts.containsAll(Set.of("linear-band-us4-rot", "linear-band-us4-top", "linear-band-su2-rot")),
+                attempts.toString());
+    }
+
+    private static void assertAngle(GrayU8 image, PixelMap map, int degrees, String message) {
+        ImagePoint left = map.toSource(0, image.height / 2.0);
+        ImagePoint right = map.toSource(image.width, image.height / 2.0);
+        double angle = Math.toDegrees(Math.atan2(right.y() - left.y(), right.x() - left.x()));
+        assertEquals(0, turn(degrees - angle), 1.5, message + " at " + angle);
+    }
+
+    /** The same turn within -180..180 degrees. */
+    private static double turn(double degrees) {
+        return Math.IEEEremainder(degrees, 360);
     }
 
     @Test
