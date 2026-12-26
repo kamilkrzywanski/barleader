@@ -175,6 +175,9 @@ final class UpcEanScanner {
                 boolean first = !found.late();
                 decoded[0] |= first;
                 found = withSupplement(image, symbologies, addOn, found, everyGuard);
+                if (!found.addOn().isEmpty()) {
+                    found = checkSupplement(image, symbologies, found, everyGuard);
+                }
                 if ((!first || firstRefused) && !found.late()) {
                     found = found.asLate();
                 }
@@ -225,6 +228,52 @@ final class UpcEanScanner {
             }
         }
         return found;
+    }
+
+    // On narrow print, different two-digit supplements can pass parity even
+    // when the main symbol is correct. Keep that symbol and its geometry.
+    // Neighbours alone might be a second copy with a different supplement.
+    private static Found checkSupplement(BinaryBitmap image, Set<Symbology> formats, Found found, boolean everyGuard) {
+        if (found.scale() != 1 || found.symbology() == Symbology.UPC_E
+                || found.right() - found.left() >= 2 * (found.symbology() == Symbology.EAN_8 ? 67 : 95)) {
+            return found;
+        }
+        String center = fineSupplement(image, formats, found, everyGuard, found.row());
+        if (center == null || center.equals(found.addOn())) {
+            return found;
+        }
+        int agree = 1;
+        int other = 0;
+        for (int d : new int[]{-1, 1, -2, 2, -4, 4, -6, 6, -8, 8}) {
+            String value = fineSupplement(image, formats, found, everyGuard, found.row() + d);
+            if (center.equals(value)) {
+                agree++;
+            } else if (value != null) {
+                other++;
+            }
+        }
+        if (agree < 3 || agree < other + 2) {
+            return found;
+        }
+        return new Found(found.symbology(), found.text(), found.left(), found.right(), found.row(), found.upsideDown(),
+                center, found.scale(), found.late());
+    }
+
+    private static String fineSupplement(BinaryBitmap image, Set<Symbology> formats, Found found, boolean everyGuard, int y) {
+        if (y < 0 || y >= image.getHeight()) {
+            return null;
+        }
+        int[] runs = image.runs(y, found.upsideDown(), OneDRow.FINE);
+        if (runs == null) {
+            return null;
+        }
+        Found fine = decode(runs, image.getWidth(), y, found.upsideDown(), formats, EanAddOn.REQUIRE, OneDRow.FINE, everyGuard);
+        if (fine == null || fine.symbology() != found.symbology() || !fine.text().equals(found.text())
+                || Math.abs(fine.left() - found.left()) > 2 || Math.abs(fine.right() - found.right()) > 2
+                || fine.addOn().length() != found.addOn().length()) {
+            return null;
+        }
+        return fine.addOn();
     }
 
     /** {@code runs} in {@code 1 / scale} pixel; the found columns are whole pixels. */
