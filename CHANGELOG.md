@@ -26,7 +26,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - In fast and aggressive modes, `findAll` can recover more EAN-13 and UPC-A labels on sheets after finding three distinct numbers along the same axis. This applies when supplements are ignored (#152).
 - Aggressive mode can recover some small, isolated Data Matrix prints with separated dots, thin gaps or excess ink (#135).
 - On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
-- Data Matrix detection skips uniform 64-bit words along rows. Edge tracing used about 13–14% less CPU in a JVM benchmark on 560 images (#169).
+- Data Matrix detection skips uniform 64-bit words along rows. Edge tracing used about 13–14% less CPU in a JVM benchmark on 560 images (#170).
 - The reader fits a common module grid across very narrow, sharply sampled EAN-8, EAN-13 and UPC-A labels. The improvement was limited to point-sampled images in testing (#137).
 - The reader now handles additional rounding of ink edges on some EAN-8, EAN-13 and UPC-A labels rendered by PDFium. This fixes cases where it returned a different number with a valid check digit (#150).
 - Fast and aggressive modes can read some small horizontal EAN-13 and UPC-A images with less than one pixel per module. Fitting the gray samples takes extra CPU on misses. Quick mode and scans looking for supplements skip this step (#153).
