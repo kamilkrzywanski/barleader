@@ -33,6 +33,26 @@ class BinaryBitmapTest {
     }
 
     @Test
+    void directRunsMatchSharpeningEvenAtTheFirstAndLastEdge() {
+        java.util.Random random = new java.util.Random(47);
+        for (int width : new int[]{1, 2, 3, 4, 5, 57, 64, 129, 511}) {
+            GrayU8 gray = new GrayU8(width, 70);
+            random.nextBytes(gray.data);
+            for (int x = 0; x < width; x++) {
+                gray.set(x, 0, x % 2 == 0 ? 255 : 0);
+                gray.set(x, 1, x == 0 || x == width - 1 ? 255 : 0);
+                gray.set(x, 2, 128);
+            }
+            BinaryBitmap bitmap = BinaryBitmap.hybrid(new GrayLuminanceSource(gray));
+            for (int y = 0; y < gray.height; y++) {
+                boolean[] row = bitmap.getBlackRow(y, null);
+                int[] expected = row == null ? null : BinaryBitmap.runLengths(row);
+                assertArrayEquals(expected, bitmap.runs(y, false), width + " at " + y);
+            }
+        }
+    }
+
+    @Test
     void aRowLeftOutLooksFlatToTheLinearReadersAndTheMatrixKeepsIt() {
         GrayU8 gray = bars();
         BinaryBitmap every = BinaryBitmap.hybrid(new GrayLuminanceSource(gray));
