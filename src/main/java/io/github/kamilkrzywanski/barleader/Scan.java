@@ -1578,7 +1578,8 @@ final class Scan {
 
     /** {@link #tryEanFit} on each of the first strips ({@link #MAX_EAN_FIT_STRIPS}), side by side. */
     private List<Callable<BarcodeHit>> eanFits(GrayU8 gray) {
-        if (noCrops(gray)) {
+        // This fit covers only the main symbol. Both scan paths use this list.
+        if (options.eanAddOn() == EanAddOn.REQUIRE || noCrops(gray)) {
             return List.of();
         }
         List<LinearBand.Crop> strips = barStrips(gray);
