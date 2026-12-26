@@ -25,6 +25,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - In `EanAddOn.REQUIRE`, the reader no longer returns an EAN-13 or UPC-A without a supplement from the strip fit for blurred labels (#165).
 - In fast and aggressive modes, `findAll` can recover more EAN-13 and UPC-A labels on sheets after finding three distinct numbers along the same axis. This applies when supplements are ignored (#152).
 - Aggressive mode can recover some small, isolated Data Matrix prints with separated dots, thin gaps or excess ink (#135).
+- Data Matrix fitting skips unnecessary side refinements and uses cheaper grayscale sampling. On 573 images this stage used about 22% less CPU on the JVM (#172).
 - On colour images up to 4 MP, aggressive mode can recover barcodes that have little contrast in grayscale by comparing colour channels. This works with Java colour images and browser RGBA input (#136).
 - The reader fits a common module grid across very narrow, sharply sampled EAN-8, EAN-13 and UPC-A labels. The improvement was limited to point-sampled images in testing (#137).
 - The reader now handles additional rounding of ink edges on some EAN-8, EAN-13 and UPC-A labels rendered by PDFium. This fixes cases where it returned a different number with a valid check digit (#150).

@@ -124,8 +124,8 @@ final class GridPattern {
 
     /** The gray at {@code x}, {@code y} between the middles of the pixels around; past the edge that of the edge. */
     static double gray(GrayU8 gray, double x, double y) {
-        double px = Math.max(0, Math.min(gray.width - 1.001, x - 0.5));
-        double py = Math.max(0, Math.min(gray.height - 1.001, y - 0.5));
+        double px = clamp(x - 0.5, gray.width - 1.001);
+        double py = clamp(y - 0.5, gray.height - 1.001);
         int x0 = (int) px;
         int y0 = (int) py;
         double fx = px - x0;
@@ -135,5 +135,10 @@ final class GridPattern {
         at += gray.stride;
         double below = (gray.data[at] & 255) * (1 - fx) + (gray.data[at + 1] & 255) * fx;
         return above * (1 - fy) + below * fy;
+    }
+
+    private static double clamp(double value, double limit) {
+        double capped = value > limit ? limit : value;
+        return capped <= 0 ? 0 : capped;
     }
 }

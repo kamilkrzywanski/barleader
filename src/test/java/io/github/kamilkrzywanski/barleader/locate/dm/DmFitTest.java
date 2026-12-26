@@ -29,6 +29,18 @@ class DmFitTest {
     private static final String LONG = "https://example.com/a/data/matrix/of/four/regions/out/of/focus?and=on&bent=paper";
 
     @Test
+    void graySamplesStayBetweenTheOuterPixelCentres() {
+        GrayU8 image = new GrayU8(2, 2);
+        image.set(1, 0, 40);
+        image.set(0, 1, 80);
+        image.set(1, 1, 120);
+        assertEquals(0, GridPattern.gray(image, -1, 0.5));
+        assertEquals(60, GridPattern.gray(image, 1, 1));
+        assertEquals(120 * 0.999, GridPattern.gray(image, 2, 2), 1e-10);
+        assertEquals(GridPattern.gray(image, 1.5, 0.5), GridPattern.gray(image, 100, -100));
+    }
+
+    @Test
     void readsSymbolsOutOfFocus() {
         int byDetector = 0;
         for (String text : List.of(SHORT, LONG)) {
