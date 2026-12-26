@@ -582,7 +582,7 @@ final class Scan {
         }
         Transformed turned = Geometry.rotateOrthogonal(original, 90);
         budget.count();
-        List<BarcodeHit> found = BitmapDecoder.read(turned.image(), turned.toSource(), "original-retail-90", 90, 0.80, retail,
+        List<BarcodeHit> found = BitmapDecoder.read(turned.image(), turned.toSource(), "original-retail-90", sourceAngle(turned), 0.80, retail,
                 false, false, options.eanAddOn());
         if (!found.isEmpty()) {
             HitCollector before = hits;
@@ -810,7 +810,7 @@ final class Scan {
             jobs.add(() -> {
                 Transformed rotated = Geometry.rotateOrthogonal(gray, angle,
                         filledRows(turned, Geometry.orthogonalMap(gray.width, gray.height, angle), gray, angle));
-                return readVariant(rotated.image(), rotated.toSource(), "rotate-" + angle, angle, false,
+                return readVariant(rotated.image(), rotated.toSource(), "rotate-" + angle, sourceAngle(rotated), false,
                         turned, 0.80, options.findAll());
             });
         }
@@ -1207,7 +1207,7 @@ final class Scan {
                 double degrees = angle;
                 angles.add(() -> {
                     Transformed rotated = Geometry.rotate(gray, degrees);
-                    return readImage(rotated.image(), rotated.toSource(), "rotate-" + degrees, rotated.degrees(), false,
+                    return readImage(rotated.image(), rotated.toSource(), "rotate-" + degrees, sourceAngle(rotated), false,
                             tilted, 0.72, false);
                 });
             }
@@ -1917,7 +1917,7 @@ final class Scan {
                 text,
                 symbology,
                 List.of(map.toSource(found.left(), found.row()), map.toSource(found.right(), found.row())),
-                Math.floorMod(source.degrees() + (found.upsideDown() ? 180 : 0), 360),
+                Math.floorMod(sourceAngle(source) + (found.upsideDown() ? 180 : 0), 360),
                 0.60,
                 attempt
         );
@@ -2405,12 +2405,18 @@ final class Scan {
         return (T) image;
     }
 
+    // Geometry turns the image clockwise. A row read left to right on that
+    // image points in the opposite rotation when mapped back to the source.
+    private static int sourceAngle(Transformed turned) {
+        return Math.floorMod(-turned.degrees(), 360);
+    }
+
     /** {@code image} turned by 90 degrees and read, its corners mapped back through {@code toSource}. */
     private List<BarcodeHit> readTurned(GrayU8 image, PixelMap toSource, String attempt, boolean global,
             Set<Symbology> formats, double confidence, boolean multi) {
         Transformed turned = Geometry.rotateOrthogonal(image, 90,
                 filledRows(formats, Geometry.orthogonalMap(image.width, image.height, 90).before(toSource), image, 90));
-        return readVariant(turned.image(), turned.toSource().before(toSource), attempt, 90, global, formats, confidence, multi);
+        return readVariant(turned.image(), turned.toSource().before(toSource), attempt, sourceAngle(turned), global, formats, confidence, multi);
     }
 
     /**
@@ -2782,7 +2788,7 @@ final class Scan {
             jobs.add(rescueJob(crop, () -> {
                 Transformed turned = Geometry.rotateOrthogonal(crop.image(), 90);
                 return readImage(turned.image(), turned.toSource().before(crop.toSource()), "linear-band-90",
-                        (crop.degrees() + 90) % 360, false, formats, 0.66, false);
+                        (crop.degrees() + sourceAngle(turned)) % 360, false, formats, 0.66, false);
             }));
             jobs.add(rescueJob(crop, () -> lengthenedRead(gray, crop, formats, shorter)));
             if (Math.max(crop.width(), crop.height()) >= RELOCATE_SIDE) {
