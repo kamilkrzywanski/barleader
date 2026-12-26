@@ -18,6 +18,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - When confirming a Code 128 on nearby rows, the reader now looks past a conflicting result and requires the same text and symbology identifier. This corrects a wrong number on a small InventBar crop (#154).
 - Aggressive mode tries an extra scan on narrow Code 128 labels. On 841 ParcelBar photos it recovered 16 additional reads in single-result mode and 17 with `findAll`. All were 13-character Thailand Post tracking numbers. Gains on other labels are unknown (#131).
 - Code 128 fitting allocates less temporary memory. In a benchmark on 6,627 ParcelBar strips, the fitter allocated 48% fewer bytes (#127).
+- The Code 128 strip fitter skips work when no geometry can satisfy the existing margin. On 3,163 strips this used about 34% less CPU and allocated 58% fewer bytes in the fitter (#171).
 - Aztec detection and the region checks in `findAll` allocate fewer temporary arrays. In a local JVM test on 115 photos with `fast` and `findAll`, the reader allocated about 10% fewer bytes. (#144).
 - In aggressive mode, the reader checks two independent sets of rows before accepting a single result from a small, scratched EAN-13 or UPC-A label. Both sets must match the full bar pattern (#133).
 - When `findAll` would return no results in fast or aggressive mode, the reader rechecks a two-line EAN-13 or UPC-A candidate against the original image. This applies when supplements are ignored (#134).
