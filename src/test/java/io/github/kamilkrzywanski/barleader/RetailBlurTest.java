@@ -16,6 +16,45 @@ class RetailBlurTest {
     private static final ReadOptions OPTIONS = ReadOptions.aggressive().timeBudgetMillis(Long.MAX_VALUE);
 
     @Test
+    void theStripFitCannotSupplyARequiredSupplement() {
+        var reader = BarcodeReader.sequential();
+        for (Symbology format : new Symbology[]{Symbology.EAN_13, Symbology.UPC_A}) {
+            boolean upc = format == Symbology.UPC_A;
+            String text = upc ? "036000291452" : "5901234123457";
+            BufferedImage image = tilted(BarcodeWriter.encode(upc ? BarcodeType.UPC_A : BarcodeType.EAN_13, text));
+            var options = ReadOptions.fast().timeBudgetMillis(Long.MAX_VALUE).symbologies(format);
+            assertEquals(text, reader.read(image, options).get(0).text());
+            for (boolean all : new boolean[]{false, true}) {
+                var required = options.findAll(all).eanAddOn(EanAddOn.REQUIRE);
+                assertTrue(reader.read(image, required).isEmpty());
+                assertTrue(BarcodeReader.parallel().read(image, required).isEmpty());
+            }
+        }
+    }
+
+    private static BufferedImage tilted(Barcode code) {
+        double angle = Math.toRadians(10);
+        double c = StrictMath.cos(angle);
+        double s = StrictMath.sin(angle);
+        var image = new BufferedImage(280, 132, BufferedImage.TYPE_BYTE_GRAY);
+        for (int y = -66; y < 66; y++) {
+            for (int x = -140; x < 140; x++) {
+                int ink = 0;
+                if (Math.abs(y * c - x * s) < 24) {
+                    for (int i = -4; i <= 4; i++) {
+                        int k = (int) Math.floor((x * c + y * s + i * .125) / 2.1 + code.width() * .5);
+                        if (k >= 0 && k < code.width() && code.isDark(k, 0)) {
+                            ink++;
+                        }
+                    }
+                }
+                image.getRaster().setSample(x + 140, y + 66, 0, 220 - 20 * ink);
+            }
+        }
+        return image;
+    }
+
+    @Test
     void blurredBarsOutsideTheLocatedRows() {
         BufferedImage image = blurred(BarcodeType.EAN_13, "2817339883864", 1075300);
         var hits = BarcodeReader.sequential().read(image, OPTIONS);
