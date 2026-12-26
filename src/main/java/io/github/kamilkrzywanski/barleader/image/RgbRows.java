@@ -10,6 +10,7 @@ import java.awt.image.ComponentColorModel;
 import java.awt.image.DataBuffer;
 import java.awt.image.DirectColorModel;
 import java.awt.image.Raster;
+import java.util.function.IntBinaryOperator;
 
 /**
  * Reads a {@link BufferedImage} one row at a time as the ARGB ints {@link BufferedImage#getRGB}
@@ -28,6 +29,19 @@ final class RgbRows {
     private final Layout layout;
     private final int[] grayToArgb;
     private byte[] byteRow;
+
+    static IntBinaryOperator byteSamples(BufferedImage image) {
+        if (layout(image) != Layout.BYTE_GRAY) {
+            return null;
+        }
+        var raster = image.getRaster();
+        // On JDK 21 a byte buffer with a nonzero offset can give different
+        // samples via getSample and getDataElements. Match RgbRows in that case.
+        if (raster.getDataBuffer().getOffset() != 0) {
+            return (x, y) -> ((byte[]) raster.getDataElements(x, y, null))[0] & 255;
+        }
+        return (x, y) -> raster.getSample(x, y, 0);
+    }
 
     RgbRows(BufferedImage image) {
         this.image = image;

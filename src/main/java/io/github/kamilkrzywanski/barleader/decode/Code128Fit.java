@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.decode;
 
+import io.github.kamilkrzywanski.barleader.BarcodeHit;
+import io.github.kamilkrzywanski.barleader.ImagePoint;
+import io.github.kamilkrzywanski.barleader.Symbology;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import io.github.kamilkrzywanski.barleader.image.PixelMap;
 
@@ -100,6 +103,83 @@ public final class Code128Fit {
             }
         }
         return null;
+    }
+
+    // A clipped strip can look like a short Code 128 or even an EAN-8. A band
+    // spanning the whole symbol can also lose FNC1 and switch code sets. Veto
+    // only when two disjoint bands show the same longer GS1-128. The caller
+    // keeps looking, so an invalid print can never supply replacement text.
+    static boolean conflictsWithGs1(GrayU8 image, BarcodeHit hit) {
+        if (image == null || hit.corners().size() != 2) {
+            return false;
+        }
+        boolean strip = "code128-fit".equals(hit.attempt());
+        boolean shortRetail = hit.symbology() == Symbology.EAN_8 && "scan-rows-8-2".equals(hit.attempt());
+        boolean plain = hit.symbology() == Symbology.CODE_128 && "]C0".equals(hit.details().identifier())
+                && (strip || "linear-band".equals(hit.attempt()));
+        if (!shortRetail && !plain) {
+            return false;
+        }
+        ImagePoint a = hit.corners().get(0);
+        ImagePoint b = hit.corners().get(1);
+        double length = Math.hypot(b.x() - a.x(), b.y() - a.y());
+        if (length < 45 || length > 330) {
+            return false;
+        }
+        double dx = (b.x() - a.x()) / length;
+        double dy = (b.y() - a.y()) / length;
+        boolean clipped = strip || shortRetail;
+        int pad = clipped ? Math.min(140, (int) length + 12) : 8;
+        int width = (int) Math.ceil(length) + 2 * pad + 1;
+        PixelMap map = (x, y) -> new ImagePoint(a.x() + (x - pad) * dx - y * dy, a.y() + (x - pad) * dy + y * dx);
+        Shapes shapes = new Shapes(true);
+        double[] center = Shapes.sharpest(image, map, width, 0);
+        int[] print = shapes.conflict(center, pad, hit);
+        if (print == null && !strip) {
+            return false;
+        }
+        // Each profile includes three pixels on each side of its center.
+        for (int offset : new int[]{7, -7}) {
+            double[] line = Shapes.sharpest(image, map, width, offset);
+            int[] near = shapes.conflict(line, pad, hit);
+            if (near == null) {
+                continue;
+            }
+            if (Arrays.equals(near, print)) {
+                return true;
+            }
+            if (strip && print == null && sameBars(ProjectedProfile.sample(image, map, width, 0, 0, 0), line, pad)) {
+                double[] far = Shapes.sharpest(image, map, width, 2 * offset);
+                if (Arrays.equals(near, shapes.conflict(far, pad, hit))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // A clipped strip can be complete only to one side of the reported row.
+    // Two profiles on that side can also come from a different label. Check
+    // the reported line alone: a wider band may include the other label.
+    // Allow two pixels of drift between lines from the slant of the bars.
+    private static boolean sameBars(double[] center, double[] near, int pad) {
+        int start = pad * GrayProfile.FINE;
+        int end = center.length - start;
+        double[] reference = Arrays.copyOfRange(center, start, end);
+        double[] shifted = new double[reference.length];
+        for (int shift = -2 * GrayProfile.FINE; shift <= 2 * GrayProfile.FINE; shift++) {
+            System.arraycopy(near, start + shift, shifted, 0, shifted.length);
+            if (HitCollector.matchingRows(reference, shifted)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private record Print(int[] symbols, double cost, double margin) {
+        boolean startsGs1C() {
+            return symbols[0] == 105 && symbols[1] == 102; // Start C, FNC1
+        }
     }
 
     // Small labels have few samples per symbol. Compare a normalized window
@@ -202,10 +282,10 @@ public final class Code128Fit {
 
         // Screen possible symbol counts, widths and blur on the known start
         // and stop patterns before paying for the data symbols.
-        private Fit search(double[] g) {
+        private boolean screen(double[] g) {
             double[] ends = GrayProfile.edges(g, .5);
             if (ends == null) {
-                return null;
+                return false;
             }
             Arrays.fill(score, .60);
             int min = Math.max(6, (int) ((ends[1] - ends[0]) / 19));
@@ -258,14 +338,105 @@ public final class Code128Fit {
                     }
                 }
             }
-            Fit best = null;
-            for (int i = 0; i < geometries && score[i] < .60; i++) {
-                Fit f = pick(g, sizes[i], starts[i], widths[i], levels[i]);
-                if (f != null && (best == null || f.cost < best.cost)) {
-                    best = f;
+            return score[0] < .60;
+        }
+
+        // Among possible slants, keep the sharpest transitions one pixel apart.
+        private static double[] sharpest(GrayU8 image, PixelMap map, int width, int y) {
+            double max = -1;
+            double[] sharpest = null;
+            for (int j = -2; j <= 2; j++) {
+                double[] profile = ProjectedProfile.sample(image, map, width, y, 3, j * .125);
+                double energy = 0;
+                for (int i = GrayProfile.FINE; i < profile.length; i++) {
+                    double change = profile[i] - profile[i - GrayProfile.FINE];
+                    energy += change * change;
+                }
+                if (energy > max) {
+                    sharpest = profile;
+                    max = energy;
                 }
             }
-            if (best == null && score[0] < .60) {
+            return sharpest;
+        }
+
+        private int[] conflict(double[] sharpest, int pad, BarcodeHit hit) {
+            // The row may cover only part of a longer GS1-128. The extended
+            // span must contain the candidate and cross no quiet zone.
+            if (!"linear-band".equals(hit.attempt())) {
+                for (int[] span : GrayProfile.spans(sharpest)) {
+                    if (span[0] > pad * GrayProfile.FINE || span[1] < sharpest.length - pad * GrayProfile.FINE) {
+                        continue;
+                    }
+                    double[] g = Arrays.copyOfRange(sharpest, span[0], span[1]);
+                    double[] ends = GrayProfile.edges(g, .5);
+                    if (ends == null) {
+                        continue;
+                    }
+                    // Allow four pixels of drift at each end from tilt. The
+                    // longer print must extend by at least twice that much.
+                    double left = span[0] * STEP + ends[0];
+                    double right = span[0] * STEP + ends[1];
+                    double end = sharpest.length * STEP - pad;
+                    if (left > pad + 4 || right < end - 4 || right - left < end - pad + 8) {
+                        continue;
+                    }
+                    Print p = evidence(g);
+                    if (p != null && p.startsGs1C()) {
+                        return p.symbols;
+                    }
+                }
+                return null;
+            }
+            // With the same endpoints, insist on a valid longer payload as
+            // well. A mere disagreement between the two decoders is not enough.
+            Print p = evidence(sharpest);
+            if (p == null || !p.startsGs1C()) {
+                return null;
+            }
+            Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(p.symbols));
+            return read != null && "]C1".equals(read.identifier()) && read.text().length() > hit.text().length()
+                    ? p.symbols : null;
+        }
+
+        // A veto needs a cleaner match than a read (cost .20, margin .05).
+        private Print evidence(double[] g) {
+            Print best = printed(g, null);
+            best = printed(GrayProfile.reversed(g), best);
+            return best == null || best.cost > .12 || best.margin < .09 ? null : best;
+        }
+
+        // Checksum and margin play no role in choosing the most likely print.
+        private Print printed(double[] g, Print best) {
+            if (screen(g)) {
+                for (int i = 0; i < 6 && score[i] < .60; i++) {
+                    Print p = pick(g, sizes[i], starts[i], widths[i], levels[i], 0);
+                    if (p != null && (best == null || p.cost < best.cost)) {
+                        best = p;
+                    }
+                }
+            }
+            return best;
+        }
+
+        private Fit search(double[] g) {
+            if (!screen(g)) {
+                return null;
+            }
+            Fit best = null;
+            for (int i = 0; i < geometries && score[i] < .60; i++) {
+                Print p = pick(g, sizes[i], starts[i], widths[i], levels[i], MIN_MARGIN);
+                if (p == null || best != null && p.cost >= best.cost) {
+                    continue;
+                }
+                // Never change a winner to satisfy the check symbol.
+                Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(p.symbols));
+                if (read != null) {
+                    best = new Fit(read.text(), read.identifier(), p.cost, p.margin, false,
+                            starts[i], starts[i] + widths[i] * (11 * sizes[i] + 2), widths[i]);
+                }
+            }
+            if (best == null) {
                 return adjusted(g, sizes[0], starts[0], widths[0], levels[0]);
             }
             return best;
@@ -356,7 +527,7 @@ public final class Code128Fit {
                     start, start + width * (11 * n + 2), width);
         }
 
-        private Fit pick(double[] g, int n, double start, double width, int level) {
+        private Print pick(double[] g, int n, double start, double width, int level, double minMargin) {
             float[][] t = TEMPLATES[level];
             double margin = 1;
             double total = 0;
@@ -372,14 +543,11 @@ public final class Code128Fit {
                     margin = Math.min(margin, match.margin);
                 }
                 total += match.cost;
-                if (margin < MIN_MARGIN || total >= MAX_COST * n) {
+                if (margin < minMargin || total >= MAX_COST * n) {
                     return null;
                 }
             }
-            // Never change a winner to satisfy the check symbol.
-            Code128Decoder.Span read = Code128Decoder.decodeSpan(modules(symbols));
-            return read == null ? null : new Fit(read.text(), read.identifier(), total / n, margin, false,
-                    start, start + width * (11 * n + 2), width);
+            return new Print(symbols, total / n, margin);
         }
     }
 

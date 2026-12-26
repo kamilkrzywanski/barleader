@@ -6,10 +6,19 @@
 package io.github.kamilkrzywanski.barleader.image;
 
 import java.awt.image.BufferedImage;
+import java.util.function.IntBinaryOperator;
 
 /** Grayscale conversions between {@link BufferedImage} and {@link GrayU8}. */
 public final class GrayImages {
     private GrayImages() {
+    }
+
+    /**
+     * The same pre-gamma samples as the original luminance plane. Read only the
+     * pixels needed to check a candidate, even on a large image or a sub-image.
+     */
+    public static IntBinaryOperator byteSamples(BufferedImage image) {
+        return RgbRows.byteSamples(image);
     }
 
     /**

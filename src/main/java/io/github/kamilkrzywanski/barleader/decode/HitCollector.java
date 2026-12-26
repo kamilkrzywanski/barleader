@@ -13,6 +13,7 @@ import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntBinaryOperator;
 
 /**
  * Drops empty payloads and keeps one hit when the same payload sits on the same spot. A UPC-E
@@ -33,6 +34,7 @@ public final class HitCollector {
     private final List<BarcodeHit> hits = new ArrayList<>();
     /** The image the corners are in, or {@code null} when only the geometry is known. */
     private final GrayU8 image;
+    private final IntBinaryOperator samples;
     private boolean checkedPrint;
     private EanHalves.Found invalidPrint;
 
@@ -41,7 +43,12 @@ public final class HitCollector {
     }
 
     public HitCollector(GrayU8 image) {
+        this(image, null);
+    }
+
+    public HitCollector(GrayU8 image, IntBinaryOperator samples) {
         this.image = image;
+        this.samples = samples;
     }
 
     /** The sheet reader already confirmed these exact digits across several rows. */
@@ -51,6 +58,9 @@ public final class HitCollector {
 
     public boolean add(BarcodeHit hit) {
         if (hit.text().isBlank()) {
+            return false;
+        }
+        if (Code128Fit.conflictsWithGs1(image, hit)) {
             return false;
         }
         BarcodeHit checked = crossChecked(hit, true);
@@ -481,10 +491,20 @@ public final class HitCollector {
     }
 
     /**
-     * An EAN-13 or UPC-A with its scan line, checked by {@link EanCrossCheck} against the image:
+     * An EAN or UPC-A with its scan line, checked against the image:
      * kept, given the text the lines beside it agree on, or dropped when they read several others.
      */
     private BarcodeHit crossChecked(BarcodeHit hit, boolean allowReplacement) {
+        if (allowReplacement && image != null && hit.corners().size() == 2 && hit.symbology() == Symbology.EAN_8) {
+            String alternative = PixelEan.alternativeEight(image, hit, samples);
+            if (alternative != null) {
+                if (!UpcEanDecoder.gtin(alternative)) {
+                    return null;
+                }
+                return new BarcodeHit(alternative, hit.symbology(), hit.corners(), hit.orientationDegrees(),
+                        hit.confidence(), hit.attempt() + "-checked", null, hit.addOn());
+            }
+        }
         if (image == null || hit.corners().size() != 2
                 || hit.symbology() != Symbology.EAN_13 && hit.symbology() != Symbology.UPC_A) {
             return hit;

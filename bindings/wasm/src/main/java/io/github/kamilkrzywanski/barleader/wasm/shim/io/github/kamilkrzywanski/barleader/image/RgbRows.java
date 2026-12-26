@@ -2,10 +2,16 @@
 package io.github.kamilkrzywanski.barleader.wasm.shim.io.github.kamilkrzywanski.barleader.image;
 
 import java.awt.image.BufferedImage;
+import java.util.function.IntBinaryOperator;
 
 /** The rows of an ARGB image, without the layouts of Java 2D. */
 final class RgbRows {
     private final BufferedImage image;
+
+    static IntBinaryOperator byteSamples(BufferedImage image) {
+        // Raw grayscale frames already enter the reader as luminance.
+        return null;
+    }
 
     RgbRows(BufferedImage image) {
         this.image = image;

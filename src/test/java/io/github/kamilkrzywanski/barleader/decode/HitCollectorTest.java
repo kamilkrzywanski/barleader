@@ -1,5 +1,7 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
+import com.google.zxing.oned.Code128Writer;
+import com.google.zxing.oned.EAN8Writer;
 import io.github.kamilkrzywanski.barleader.BarcodeHit;
 import io.github.kamilkrzywanski.barleader.ImagePoint;
 import io.github.kamilkrzywanski.barleader.Symbology;
@@ -7,6 +9,7 @@ import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,6 +18,54 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HitCollectorTest {
     private static BarcodeHit line(String text, double x0, double y0, double x1, double y1) {
         return new BarcodeHit(text, Symbology.CODE_128, List.of(new ImagePoint(x0, y0), new ImagePoint(x1, y1)), 0, 0.9, "test");
+    }
+
+    @Test
+    void keepsTheShortLabelImmediatelyAboveALongerGs1() {
+        for (int seed : new int[]{97, 138}) {
+            // The center of a genuine short read sits two or three pixels
+            // above the edge. Both bands below it show a different label.
+            var random = new Random(7743L + seed);
+            boolean ean = seed == 138;
+            double pitch = ean ? 1.24 : 1.18;
+            String text = ean ? "96385074" : "123456";
+            var writer = new Code128Writer();
+            boolean[] shortCode = ean ? new EAN8Writer().encode(text) : writer.encode(text);
+            String tracking = "\u00f100" + (100000000 + random.nextInt(900000000)) + (100000000 + random.nextInt(900000000));
+            boolean[] longCode = writer.encode(tracking);
+            GrayU8 image = new GrayU8(300, 88);
+            double center = 150 + random.nextDouble();
+            int topEnd = ean ? 41 : 40;
+            int bottomStart = ean ? 42 : 40;
+            for (int x = 0; x < image.width; x++) {
+                int top = gray(shortCode, x, pitch, center);
+                int bottom = gray(longCode, x, pitch, center);
+                for (int y = 0; y < image.height; y++) {
+                    int value = y >= 8 && y < topEnd ? top : 225;
+                    if (y >= bottomStart) {
+                        value = bottom;
+                    }
+                    image.set(x, y, value + random.nextInt(7) - 3);
+                }
+            }
+            double radius = pitch * shortCode.length / 2;
+            var ends = List.of(new ImagePoint(center - radius, 38), new ImagePoint(center + radius, 38));
+            var hit = new BarcodeHit(text, ean ? Symbology.EAN_8 : Symbology.CODE_128, ends,
+                    0, .7, ean ? "scan-rows-8-2" : "code128-fit");
+            assertFalse(Code128Fit.conflictsWithGs1(image, hit));
+        }
+    }
+
+    private static int gray(boolean[] code, int x, double pitch, double center) {
+        double u = (x - center) / pitch + .5 * code.length;
+        double ink = 0;
+        for (int i = -5; i <= 5; i++) {
+            int b = (int) Math.floor(u + .09 * i / pitch);
+            if (b >= 0 && b < code.length && code[b]) {
+                ink += 1.0 / 11;
+            }
+        }
+        return (int) (225 - 160 * ink);
     }
 
     @Test

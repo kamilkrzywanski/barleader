@@ -4,9 +4,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.kamilkrzywanski.barleader.decode;
 
+import io.github.kamilkrzywanski.barleader.BarcodeHit;
+import io.github.kamilkrzywanski.barleader.ImagePoint;
 import io.github.kamilkrzywanski.barleader.image.GrayU8;
 
 import java.util.Arrays;
+import java.util.function.IntBinaryOperator;
 
 /**
  * An isolated horizontal EAN-13 or UPC-A may have fewer pixels than its 95 modules.
@@ -17,12 +20,44 @@ import java.util.Arrays;
 public final class PixelEan {
     public static final String ATTEMPT = "ean-pixels";
 
-    private static final int MODULES = 95;
-    private static final int GUARD = 12; // All positions outside the twelve printed digits.
-    private static final int PATTERNS = 20;
+    private static final int GUARD = -1;
+
+    private enum Layout {
+        THIRTEEN(6, 20, .53, 1.06),
+        EIGHT(4, 10, .74, 1.5);
+
+        final int digitsPerSide;
+        final int patterns;
+        final int modules;
+        final int leading;
+        final double minPitch;
+        final double maxPitch;
+        final byte[][] triples;
+
+        Layout(int digitsPerSide, int patterns, double minPitch, double maxPitch) {
+            this.digitsPerSide = digitsPerSide;
+            this.patterns = patterns;
+            this.modules = 11 + 14 * digitsPerSide;
+            this.leading = digitsPerSide == 6 ? 1 : 0; // EAN-13 encodes the first digit in the parity.
+            this.minPitch = minPitch;
+            this.maxPitch = maxPitch;
+            this.triples = triples(modules, patterns, digitsPerSide);
+        }
+
+        int digit(int module) {
+            int middle = 3 + digitsPerSide * 7;
+            if (module >= 3 && module < middle) {
+                return (module - 3) / 7;
+            }
+            if (module >= middle + 5 && module < modules - 3) {
+                return digitsPerSide + (module - middle - 5) / 7;
+            }
+            return GUARD;
+        }
+    }
+
     private static final double MAX_MEAN_ERROR = 0.01;
     private static final double MIN_GAP = 0.02;
-    private static final byte[][] TRIPLES = triples();
 
     /** Limit the extra work on misses to the range tested on small source images. */
     public static boolean supports(GrayU8 image) {
@@ -89,17 +124,70 @@ public final class PixelEan {
                 && Math.abs(candidate.left - print.left()) < 4 && Math.abs(candidate.right - print.right()) < 4;
     }
 
-    private static byte[][] triples() {
+    // On very narrow EAN-8, binarization can change two digits and leave a valid checksum.
+    // Read the original pixels directly along the closer raster axis. A fit on the reported
+    // line and both neighbours must favour the same digits without using their checksum.
+    static String alternativeEight(GrayU8 image, BarcodeHit hit, IntBinaryOperator samples) {
+        ImagePoint a = hit.corners().get(0);
+        ImagePoint b = hit.corners().get(1);
+        double w = Math.abs(b.x() - a.x());
+        double h = Math.abs(b.y() - a.y());
+        double length = Math.hypot(w, h);
+        if (length < 52 || length > 92 || Math.min(w, h) > .3 * length) {
+            return null;
+        }
+        int cx = (int) Math.round((a.x() + b.x()) * .5);
+        int cy = (int) Math.round((a.y() + b.y()) * .5);
+        int half = (int) Math.ceil(length * .5);
+        Pick center = row(image, samples, w >= h, cx, cy, half);
+        if (center == null || center.text.equals(hit.text())) {
+            return null;
+        }
+        for (int d : new int[]{-3, 3}) {
+            Pick other = row(image, samples, w >= h, cx + (w >= h ? 0 : d), cy + (w >= h ? d : 0), half);
+            if (other == null || !other.text.equals(center.text) || center.reversed != other.reversed
+                    || Math.abs(center.left - other.left) > 2 || Math.abs(center.right - other.right) > 2) {
+                return null;
+            }
+        }
+        return center.text;
+    }
+
+    private static Pick row(GrayU8 image, IntBinaryOperator samples, boolean horizontal, int x, int y, int half) {
+        int radius = half + 14;
+        int dx = horizontal ? 1 : 0;
+        int dy = horizontal ? 0 : 1;
+        if (x - dx * radius < 0 || y - dy * radius < 0
+                || x + dx * radius >= image.width || y + dy * radius >= image.height) {
+            return null;
+        }
+        double[] ink = new double[2 * radius + 1];
+        for (int i = -radius; i <= radius; i++) {
+            int px = x + i * dx, py = y + i * dy;
+            ink[i + radius] = samples == null ? image.get(px, py) : samples.applyAsInt(px, py);
+        }
+        Pick pick = fit(ink, 0, Layout.EIGHT);
+        // As in samePrintOnRow, allow more noise in one row. Require a larger
+        // gap to the second-best number and a close match to both endpoints.
+        if (pick == null || pick.error >= 2 * MAX_MEAN_ERROR || pick.gap <= .08
+                || Math.abs((pick.left + pick.right) * .5 - radius) > 4
+                || Math.abs(pick.right - pick.left - 2 * half) > 9) {
+            return null;
+        }
+        return pick;
+    }
+
+    private static byte[][] triples(int modules, int patterns, int digitsPerSide) {
         // A pixel can reach the module on each side. The outer modules of a digit
         // are fixed, so the variable part always belongs to just one digit.
-        byte[][] codes = new byte[MODULES + 2][PATTERNS];
-        for (int i = 0; i < PATTERNS; i++) {
+        byte[][] codes = new byte[modules + 2][patterns];
+        for (int i = 0; i < patterns; i++) {
             String left = UpcEanDecoder.oddDigit(i % 10);
             String right = left.replace('0', 'x').replace('1', '0').replace('x', '1');
             if (i >= 10) {
                 left = new StringBuilder(right).reverse().toString();
             }
-            String label = "00101" + left.repeat(6) + "01010" + right.repeat(6) + "10100";
+            String label = "00101" + left.repeat(digitsPerSide) + "01010" + right.repeat(digitsPerSide) + "10100";
             for (int j = 0; j < codes.length; j++) {
                 codes[j][i] = (byte) Integer.parseInt(label.substring(j, j + 3), 2);
             }
@@ -107,10 +195,11 @@ public final class PixelEan {
         return codes;
     }
 
+    private final Layout layout;
     private final double[] ink;
     private final double[] cost = new double[8];
-    private final double[] loss = new double[PATTERNS];
-    private final char[] chars = new char[13];
+    private final double[] loss;
+    private final char[] chars;
     private double best = Double.POSITIVE_INFINITY;
     private double other = Double.POSITIVE_INFINITY;
     private String text;
@@ -121,7 +210,10 @@ public final class PixelEan {
     private record Pick(String text, double error, double gap, double left, double right, boolean reversed) {
     }
 
-    private PixelEan(double[] ink) {
+    private PixelEan(double[] ink, Layout layout) {
+        this.layout = layout;
+        this.loss = new double[layout.patterns];
+        this.chars = new char[2 * layout.digitsPerSide + layout.leading];
         this.ink = ink;
     }
 
@@ -140,6 +232,11 @@ public final class PixelEan {
         if (deblur) {
             undoBlur(ink);
         }
+        return fit(ink, begin, Layout.THIRTEEN);
+    }
+
+    private static Pick fit(double[] ink, int begin, Layout layout) {
+        int n = ink.length;
         double white = 0;
         double dark = 255;
         for (int i = 0; i < n; i++) {
@@ -162,10 +259,10 @@ public final class PixelEan {
         while (end > start && ink[end - 1] < .25) {
             end--;
         }
-        if (end - start < 53 || end - start > 100 || start < 2 || end + 2 > n) {
+        if (end - start < (layout == Layout.EIGHT ? 49 : 53) || end - start > 100 || start < 2 || end + 2 > n) {
             return null;
         }
-        var grid = new PixelEan(ink);
+        var grid = new PixelEan(ink, layout);
         // Locate both edges to an eighth of a pixel, then refine only the winning direction.
         for (int i = -4; i <= 8; i++) {
             for (int j = -4; j <= 8; j++) {
@@ -212,19 +309,9 @@ public final class PixelEan {
         }
     }
 
-    private static int digit(int module) {
-        if (module >= 3 && module < 45) {
-            return (module - 3) / 7;
-        }
-        if (module >= 50 && module < 92) {
-            return 6 + (module - 50) / 7;
-        }
-        return GUARD;
-    }
-
     private void tryGrid(double l, double r, boolean reverse) {
-        double pitch = (r - l) / MODULES;
-        if (pitch < .53 || pitch > 1.06) {
+        double pitch = (r - l) / layout.modules;
+        if (pitch < layout.minPitch || pitch > layout.maxPitch) {
             return;
         }
         double guards = 0;
@@ -237,10 +324,10 @@ public final class PixelEan {
         double ceiling = Math.min(other, 2.5);
         int previous = GUARD;
         for (int x = 0; x <= ink.length; x++) {
-            int m = x < ink.length ? (int) Math.floor((x + .5 - l) / pitch) : MODULES + 1;
-            int part = digit(m);
+            int m = x < ink.length ? (int) Math.floor((x + .5 - l) / pitch) : layout.modules + 1;
+            int part = layout.digit(m);
             if (previous != part && previous != GUARD) {
-                int count = previous < 6 ? PATTERNS : 10;
+                int count = previous < layout.digitsPerSide ? layout.patterns : 10;
                 int pick = 0;
                 double first = loss[0], second = Double.POSITIVE_INFINITY;
                 for (int i = 1; i < count; i++) {
@@ -259,21 +346,21 @@ public final class PixelEan {
                 if (total + guards > ceiling) {
                     return;
                 }
-                if (previous < 6) {
+                if (layout == Layout.THIRTEEN && previous < 6) {
                     parity = 2 * parity + pick / 10;
                 }
-                chars[previous + 1] = (char) ('0' + pick % 10);
+                chars[previous + layout.leading] = (char) ('0' + pick % 10);
             }
             previous = part;
-            if (m < -1 || m > MODULES) {
+            if (m < -1 || m > layout.modules) {
                 continue;
             }
             pixelCosts(x, m, l, pitch, reverse);
-            byte[] pattern = TRIPLES[m + 1];
+            byte[] pattern = layout.triples[m + 1];
             if (part == GUARD) {
                 guards += cost[pattern[0]];
             } else {
-                int count = part < 6 ? PATTERNS : 10;
+                int count = part < layout.digitsPerSide ? layout.patterns : 10;
                 for (int j = 0; j < count; j++) {
                     loss[j] += cost[pattern[j]];
                 }
@@ -300,10 +387,12 @@ public final class PixelEan {
     }
 
     private void recordFit(double l, double r, boolean reverse, double total, double gap, int parity) {
-        int lead = UpcEanDecoder.leadingDigit(parity);
-        chars[0] = lead < 0 ? '?' : (char) ('0' + lead);
+        if (layout == Layout.THIRTEEN) {
+            int lead = UpcEanDecoder.leadingDigit(parity);
+            chars[0] = lead < 0 ? '?' : (char) ('0' + lead);
+        }
         boolean different = text == null;
-        for (int i = 0; !different && i < 13; i++) {
+        for (int i = 0; !different && i < chars.length; i++) {
             different = chars[i] != text.charAt(i);
         }
         if (total < best) {

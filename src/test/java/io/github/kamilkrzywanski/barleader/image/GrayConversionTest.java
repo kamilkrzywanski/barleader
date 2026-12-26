@@ -95,6 +95,24 @@ class GrayConversionTest {
         }
     }
 
+    @Test
+    void rawSamplesMatchTheOriginalPlaneEvenOnPaddedSubImages() {
+        for (int offset : new int[]{0, 5}) {
+            var parent = padded(BufferedImage.TYPE_BYTE_GRAY, 37, 23, offset, new Random(813));
+            for (var image : new BufferedImage[]{parent, parent.getSubimage(7, 3, 21, 17)}) {
+                var samples = GrayImages.byteSamples(image);
+                var expected = GrayImages.original(image);
+                assertNotNull(samples);
+                for (int y = 0; y < image.getHeight(); y++) {
+                    for (int x = 0; x < image.getWidth(); x++) {
+                        assertEquals(expected.get(x, y), samples.applyAsInt(x, y));
+                    }
+                }
+            }
+        }
+        assertNull(GrayImages.byteSamples(new BufferedImage(37, 23, BufferedImage.TYPE_INT_ARGB)));
+    }
+
     /** An image of {@code type} on rows padded past its width, its data buffer {@code offset} into the array, all of it noise. */
     private static BufferedImage padded(int type, int width, int height, int offset, Random random) {
         ColorSpace srgb = ColorSpace.getInstance(ColorSpace.CS_sRGB);
