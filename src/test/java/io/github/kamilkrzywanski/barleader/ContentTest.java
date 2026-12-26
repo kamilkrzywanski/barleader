@@ -71,6 +71,32 @@ class ContentTest {
         assertNotEquals(hit, new BarcodeHit("A", Symbology.QR_CODE, List.of(), 0, 1.0, "x", new byte[]{1, 3}, ""));
     }
 
+    @ParameterizedTest
+    @CsvSource({"1.04, false, 90", "1.04, true, 270", "1.05, false, 90", "1.05, true, 270"})
+    void reportsTheDirectionOfTheBarsInTheOriginalImage(double pitch, boolean flip, int expected) {
+        var code = BarcodeWriter.encode(BarcodeType.EAN_13, "5901234123457", WriteOptions.defaults().addOn("51299"));
+        int height = 40 + (int) Math.ceil(code.width() * pitch);
+        var image = new BufferedImage(66, height, BufferedImage.TYPE_BYTE_GRAY);
+        for (int y = 0; y < height; y++) {
+            int ink = 0;
+            for (int j = -4; j <= 4; j++) {
+                int k = (int) Math.floor((y - 20 + j * .125) / pitch);
+                if (k >= 0 && k < code.width() && code.isDark(k, 0)) {
+                    ink++;
+                }
+            }
+            for (int x = 0; x < 66; x++) {
+                int value = x >= 9 && x < 57 ? 220 - 20 * ink : 220;
+                image.getRaster().setSample(x, flip ? height - 1 - y : y, 0, value);
+            }
+        }
+        var options = FAST.findAll(true).symbologies(Symbology.EAN_13).eanAddOn(EanAddOn.REQUIRE);
+        var hit = only(reader.read(image, options));
+        assertEquals("5901234123457", hit.text());
+        assertEquals("51299", hit.addOn());
+        assertEquals(expected, hit.orientationDegrees());
+    }
+
     /** zxing-cpp's expected text is the main symbol and the supplement with nothing between them. */
     @ParameterizedTest
     @CsvSource({

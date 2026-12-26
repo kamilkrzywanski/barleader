@@ -7,6 +7,7 @@ The release workflow takes the section of the tagged version as the notes of its
 ### Reading barcodes
 
 - The reader rejects some short Code 128 and EAN-8 results from the bars of a longer GS1-128. On a tilted test label, fast and aggressive recover all 18 digits and quick returns no result instead of seven wrong characters (#161).
+- When the reader rotates an image to find a barcode, `orientationDegrees()` now reports the direction in the original image. A vertical label could previously be off by 180 degrees (#166).
 - Fast mode can recover some small, isolated horizontal Code 128 labels after other attempts miss. This costs extra CPU on small images without a result (#157).
 - Fast and aggressive modes can recover small, tilted Code 128 labels in full photos. Most gains in testing were on ParcelBar photos of postal labels (#158).
 - On narrow EAN-13 and UPC-A labels with a misprinted check digit, the reader rejects some false numbers that pass the checksum by changing another digit (#151).
