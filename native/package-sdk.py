@@ -3,12 +3,16 @@
 from pathlib import Path
 import platform
 import sys
+import sysconfig
 import zipfile
 
 sdk = Path("target/native/sdk")
 ext = {"linux": "so", "darwin": "dylib", "win32": "dll"}[sys.platform]
 arch = platform.machine().lower().replace("amd64", "x86_64").replace("aarch64", "arm64")
-name = f"barleader-native-{platform.system().lower()}-{arch}.zip"
+system = platform.system().lower()
+if "musl" in (sysconfig.get_config_var("HOST_GNU_TYPE") or ""):
+    system += "-musl"
+name = f"barleader-native-{system}-{arch}.zip"
 files = [f"libbarleader.{ext}", f"blengine.{ext}", "barleader.h", "roundtrip.c",
          "USAGE.md", "LICENSE", "NOTICE", "LICENSE_NATIVEIMAGE.txt"]
 if ext == "dll":

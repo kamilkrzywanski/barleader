@@ -39,6 +39,25 @@ jobs:
           path: target/nuget/*.nupkg
           if-no-files-found: error
 
+  alpine:
+    needs: pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Barleader-NuGet
+          path: target/nuget
+      - name: Test the package on Alpine
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          echo "$VERSION" > bindings/sdk-version
+          docker run --rm -v "$PWD:/work" -w /work/bindings/dotnet mcr.microsoft.com/dotnet/sdk:8.0-alpine \
+            sh -euc 'dotnet restore tests --source ../../target/nuget; dotnet run --project tests --no-restore'
+
   consumer:
     needs: pack
     strategy:

@@ -18,8 +18,8 @@ Changes across several rows below run the union of their checks.
 | Reader, Maven configuration, test images or license files | Browser package in Chrome and Firefox, Linux x64 SDK, Python wheel and CLI |
 | Browser package or Pages | Browser package |
 | Python | SDK, wheel and CLI on all five platforms. Shared ECI vectors also run the browser checks. |
-| Node.js or .NET | All five native builds and the affected package and its consumer tests |
-| Native SDK or shared binding tools | All five native builds and both Node.js and .NET |
+| Node.js or .NET | All native builds and the affected package and its consumer tests |
+| Native SDK or shared binding tools | All native builds and both Node.js and .NET |
 | Release scripts, shared workflow logic or registry publishers | Full rehearsal including package assembly |
 
 At 01:17 UTC the release workflow runs a full rehearsal on master. It skips
@@ -39,7 +39,7 @@ To test a branch with the shorter reader checks, use
 `gh workflow run release.yml --ref BRANCH -f reader_only=true`.
 This skips multi-platform builds and package assembly.
 
-After a full rehearsal, inspect the `tested-packages` artifact. It contains five SDKs, five standalone
+After a full rehearsal, inspect the `tested-packages` artifact. It contains six SDKs, five standalone
 commands, five wheels, one NuGet package, two npm tarballs (Node.js and browser) and SHA256SUMS.txt.
 The .NET and Node.js builds use the SDK archives from this run. The versions
 and checksums pinned in the local SDK downloader are only a development

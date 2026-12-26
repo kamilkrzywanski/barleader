@@ -16,6 +16,8 @@ ARCHIVES = {
     "osx-x64": ("darwin-x86_64", "dylib", "ec7d168f0cbbfd2cc3b7be45737859fcfa1c10051534a748577f57fc87162ae3"),
     "linux-arm64": ("linux-arm64", "so", "64e7b972712fc0599f18bde449b0edae70911f3fe2df39905dc535a319586e9c"),
     "linux-x64": ("linux-x86_64", "so", "108b4d48d088bd88ef8b2e430da63c8eb8ca1e06153de0192da9d6ad59bfdf74"),
+    # Not in the pinned release. Release builds take it from the current run.
+    "linux-musl-x64": ("linux-musl-x86_64", "so", None),
     "win-x64": ("windows-x86_64", "dll", "0c64b20b86579674a2a98c410a09d86e818f0ef63688a8e283d5c9d3383d143f"),
 }
 
@@ -24,6 +26,11 @@ def stage(destination, target, source):
     with tempfile.TemporaryDirectory() as tmp:
         for rid, (platform, ext, digest) in ARCHIVES.items():
             if target and rid != target:
+                continue
+            if not source and digest is None:
+                if target:
+                    raise ValueError(f"{rid} is not in release {VERSION}. Use --source.")
+                print(f"Skipped {rid}, not in release {VERSION}")
                 continue
             name = f"barleader-native-{platform}.zip"
             # Release builds consume this run's tested SDKs, never the previous release.
