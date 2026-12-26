@@ -470,17 +470,19 @@ public final class BinaryBitmap {
         if (runAll != null) {
             return hybridMatrixInBands(local, subWidth, subHeight, width, height);
         }
-        short[][] blackPoints = calculateBlackPoints(local, subWidth, subHeight, width, height);
+        short[][] blackPoints = new short[subHeight][subWidth];
+        blockAverages(local, subWidth, width, height, 0, subHeight, blackPoints);
+        settleFlatBlocks(blackPoints, subWidth, subHeight);
         BlackMatrix out = new BlackMatrix(width, height);
-        calculateThresholdForBlock(local, subWidth, subHeight, width, height, blackPoints, out);
+        thresholdBlocks(local, subWidth, subHeight, width, height, blackPoints, out, 0, subHeight);
         return out;
     }
 
     /**
      * {@link #hybridMatrix} with the blocks measured and thresholded in bands of block rows side by
      * side. A flat block takes its black point from the blocks above and to its left, so those are
-     * settled in a second pass in the order {@link #calculateBlackPoints} goes; the last two block
-     * rows, which overlap when the height is not a multiple of the block, stay in one band.
+     * settled in a second pass in row order. The last two block rows stay in one band because
+     * they overlap when the height is not a multiple of the block size.
      */
     private BlackMatrix hybridMatrixInBands(byte[] local, int subWidth, int subHeight, int width, int height) {
         int bands = Math.max(1, Math.min(BLOCK_BANDS, subHeight / BLOCK_BAND_ROWS));
@@ -514,7 +516,7 @@ public final class BinaryBitmap {
     private static final int BLOCK_BAND_ROWS = 8;
 
     /**
-     * The first pass of {@link #calculateBlackPoints} on block rows {@code from} to {@code to}: the
+     * Measure block rows {@code from} to {@code to}. Store the
      * average of a block with contrast, or {@code -1 - min} of a flat one, which {@link #settleFlatBlocks} settles.
      * Both states fit in a signed short (-256 to 255). Sums and neighbour averages stay in ints.
      */
@@ -535,16 +537,15 @@ public final class BinaryBitmap {
                 int min = 0xFF;
                 int max = 0;
                 for (int yy = 0, offset = yoffset * width + xoffset; yy < BLOCK_SIZE; yy++, offset += width) {
-                    for (int xx = 0; xx < BLOCK_SIZE; xx++) {
-                        int pixel = luminances[offset + xx] & 0xFF;
-                        sum += pixel;
-                        if (pixel < min) {
-                            min = pixel;
-                        }
-                        if (pixel > max) {
-                            max = pixel;
-                        }
+                    // Compare pairs first to shorten the dependency chain for both extrema.
+                    for (int xx = 0; xx < BLOCK_SIZE; xx += 2) {
+                        int a = luminances[offset + xx] & 0xFF;
+                        int b = luminances[offset + xx + 1] & 0xFF;
+                        sum += a + b;
+                        min = Math.min(min, Math.min(a, b));
+                        max = Math.max(max, Math.max(a, b));
                     }
+                    // Once the block has contrast, the remaining pixels only contribute to the sum.
                     if (max - min > MIN_DYNAMIC_RANGE) {
                         for (yy++, offset += width; yy < BLOCK_SIZE; yy++, offset += width) {
                             for (int xx = 0; xx < BLOCK_SIZE; xx++) {
@@ -558,7 +559,7 @@ public final class BinaryBitmap {
         }
     }
 
-    /** The second pass of {@link #calculateBlackPoints}: each flat block, in its order, from its settled neighbours. */
+    /** A flat block takes half its minimum or, as in ZXing, its neighbours' estimate if that exceeds the minimum. */
     private static void settleFlatBlocks(short[][] blackPoints, int subWidth, int subHeight) {
         for (int y = 0; y < subHeight; y++) {
             for (int x = 0; x < subWidth; x++) {
@@ -580,7 +581,7 @@ public final class BinaryBitmap {
         }
     }
 
-    /** {@link #calculateThresholdForBlock} on block rows {@code from} to {@code to}. */
+    /** The threshold of each 8 by 8 block is the average black point of the surrounding 5 by 5 blocks. */
     private static void thresholdBlocks(byte[] luminances, int subWidth, int subHeight, int width, int height,
                                         short[][] blackPoints, BlackMatrix out, int from, int to) {
         int maxYOffset = height - BLOCK_SIZE;
@@ -591,43 +592,22 @@ public final class BinaryBitmap {
                 yoffset = maxYOffset;
             }
             int top = cap(y, subHeight - 3);
+            int sum = 0;
+            for (int z = -2; z <= 2; z++) {
+                short[] row = blackPoints[top + z];
+                sum += row[0] + row[1] + row[2] + row[3] + row[4];
+            }
             for (int x = 0; x < subWidth; x++) {
                 int xoffset = x << BLOCK_SIZE_POWER;
                 if (xoffset > maxXOffset) {
                     xoffset = maxXOffset;
                 }
-                int left = cap(x, subWidth - 3);
-                int sum = 0;
-                for (int z = -2; z <= 2; z++) {
-                    short[] blackRow = blackPoints[top + z];
-                    sum += blackRow[left - 2] + blackRow[left - 1] + blackRow[left] + blackRow[left + 1] + blackRow[left + 2];
-                }
-                thresholdBlock(luminances, xoffset, yoffset, sum / 25, width, out);
-            }
-        }
-    }
-
-    /** The threshold of each 8 by 8 block is the average black point of the 5 by 5 blocks around it. */
-    private static void calculateThresholdForBlock(byte[] luminances, int subWidth, int subHeight, int width, int height,
-                                                   short[][] blackPoints, BlackMatrix out) {
-        int maxYOffset = height - BLOCK_SIZE;
-        int maxXOffset = width - BLOCK_SIZE;
-        for (int y = 0; y < subHeight; y++) {
-            int yoffset = y << BLOCK_SIZE_POWER;
-            if (yoffset > maxYOffset) {
-                yoffset = maxYOffset;
-            }
-            int top = cap(y, subHeight - 3);
-            for (int x = 0; x < subWidth; x++) {
-                int xoffset = x << BLOCK_SIZE_POWER;
-                if (xoffset > maxXOffset) {
-                    xoffset = maxXOffset;
-                }
-                int left = cap(x, subWidth - 3);
-                int sum = 0;
-                for (int z = -2; z <= 2; z++) {
-                    short[] blackRow = blackPoints[top + z];
-                    sum += blackRow[left - 2] + blackRow[left - 1] + blackRow[left] + blackRow[left + 1] + blackRow[left + 2];
+                // Slide by one column only when the centre moves. It is clamped two blocks from either edge.
+                if (x > 2 && x < subWidth - 2) {
+                    for (int z = -2; z <= 2; z++) {
+                        short[] row = blackPoints[top + z];
+                        sum += row[x + 2] - row[x - 3];
+                    }
                 }
                 thresholdBlock(luminances, xoffset, yoffset, sum / 25, width, out);
             }
@@ -641,72 +621,12 @@ public final class BinaryBitmap {
     /** Blocks at the right and bottom edges overlap their neighbours; a pixel once black stays black. */
     private static void thresholdBlock(byte[] luminances, int xoffset, int yoffset, int threshold, int stride, BlackMatrix out) {
         for (int y = 0, offset = yoffset * stride + xoffset; y < BLOCK_SIZE; y++, offset += stride) {
-            long bits = 0;
-            for (int x = BLOCK_SIZE - 1; x >= 0; x--) {
-                bits = bits << 1 | ((luminances[offset + x] & 0xFF) <= threshold ? 1L : 0L);
+            int bits = 0;
+            for (int x = 0; x < BLOCK_SIZE; x++) {
+                bits |= (luminances[offset + x] & 0xFF) <= threshold ? 1 << x : 0;
             }
-            if (bits != 0) {
-                out.setBits(xoffset, yoffset + y, bits);
-            }
+            out.setEightBits(xoffset, yoffset + y, bits);
         }
-    }
-
-    /**
-     * One black point a block: its average, or half its minimum when the block is flat, raised to
-     * its neighbours' when they are darker. The loop over rows is ZXing's, quirks included.
-     */
-    private static short[][] calculateBlackPoints(byte[] luminances, int subWidth, int subHeight, int width, int height) {
-        int maxYOffset = height - BLOCK_SIZE;
-        int maxXOffset = width - BLOCK_SIZE;
-        short[][] blackPoints = new short[subHeight][subWidth];
-        for (int y = 0; y < subHeight; y++) {
-            int yoffset = y << BLOCK_SIZE_POWER;
-            if (yoffset > maxYOffset) {
-                yoffset = maxYOffset;
-            }
-            for (int x = 0; x < subWidth; x++) {
-                int xoffset = x << BLOCK_SIZE_POWER;
-                if (xoffset > maxXOffset) {
-                    xoffset = maxXOffset;
-                }
-                int sum = 0;
-                int min = 0xFF;
-                int max = 0;
-                for (int yy = 0, offset = yoffset * width + xoffset; yy < BLOCK_SIZE; yy++, offset += width) {
-                    for (int xx = 0; xx < BLOCK_SIZE; xx++) {
-                        int pixel = luminances[offset + xx] & 0xFF;
-                        sum += pixel;
-                        if (pixel < min) {
-                            min = pixel;
-                        }
-                        if (pixel > max) {
-                            max = pixel;
-                        }
-                    }
-                    // Once the block has contrast, the rest of it only adds to the sum.
-                    if (max - min > MIN_DYNAMIC_RANGE) {
-                        for (yy++, offset += width; yy < BLOCK_SIZE; yy++, offset += width) {
-                            for (int xx = 0; xx < BLOCK_SIZE; xx++) {
-                                sum += luminances[offset + xx] & 0xFF;
-                            }
-                        }
-                    }
-                }
-                int average = sum >> (BLOCK_SIZE_POWER * 2);
-                if (max - min <= MIN_DYNAMIC_RANGE) {
-                    average = min / 2;
-                    if (y > 0 && x > 0) {
-                        int averageNeighborBlackPoint =
-                                (blackPoints[y - 1][x] + (2 * blackPoints[y][x - 1]) + blackPoints[y - 1][x - 1]) / 4;
-                        if (min < averageNeighborBlackPoint) {
-                            average = averageNeighborBlackPoint;
-                        }
-                    }
-                }
-                blackPoints[y][x] = (short) average;
-            }
-        }
-        return blackPoints;
     }
 
     private void initArrays(int luminanceSize) {

@@ -15,6 +15,23 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 /** A black matrix a bit a pixel gives back the rows it was made of, by pixel, row and column, and turns them as the rows would turn. */
 class BlackMatrixTest {
     @Test
+    void theLastEightPixelsCanShareAWordWithThePreviousBlockOrCrossIntoTheNext() {
+        for (int x = 56; x <= 64; x++) {
+            for (int bits = 0; bits < 256; bits++) {
+                BlackMatrix matrix = BlackMatrix.blank(x + 8, 2);
+                matrix.set(63, 1);
+                matrix.setEightBits(x, 1, bits);
+                boolean[] expected = new boolean[x + 8];
+                expected[63] = true;
+                for (int i = 0; i < 8; i++) {
+                    expected[x + i] |= (bits & (1 << i)) != 0;
+                }
+                assertArrayEquals(expected, matrix.row(1));
+            }
+        }
+    }
+
+    @Test
     void keepsAndTurnsEveryPixel() {
         Random random = new Random(5);
         for (int width : new int[]{1, 7, 63, 64, 65, 127, 128, 130, 200}) {
