@@ -21,6 +21,22 @@ class BarSegmentsTest {
     private static final String[] PARITY = {"LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL",
             "LGLGLG", "LGLGGL", "LGGLGL"};
 
+    @Test
+    void longEdgesCrossBandsAndOutgrowTheInitialStack() {
+        GrayU8 image = new GrayU8(640, 720);
+        for (int y = 0; y < image.height; y++) {
+            for (int x = 0; x < image.width; x++) {
+                image.set(x, y, (x / 8 % 2) * 255);
+            }
+        }
+        // Each of the 79 transitions spans two columns and almost the full height.
+        for (Fanout fanout : List.of(Fanout.sequential(), Fanout.shared())) {
+            List<LinearBand.Crop> crops = BarSegments.find(image, 8, fanout);
+            assertEquals(1, crops.size());
+            assertEquals(79, crops.get(0).strength);
+        }
+    }
+
     /** The 95 modules of an EAN-13, '1' for a bar. */
     private static String modules(String text) {
         StringBuilder bars = new StringBuilder("101");
