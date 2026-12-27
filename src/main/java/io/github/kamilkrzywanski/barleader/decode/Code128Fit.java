@@ -770,16 +770,7 @@ public final class Code128Fit {
         if (!(scores[0] <= MAX_SCREEN)) {
             return null;
         }
-        Fit best = null;
-        for (double[] geometry : kept) {
-            if (geometry == null) {
-                continue;
-            }
-            Fit fit = fit(window, geometry[2], geometry[3], (int) geometry[0], geometry[1], null);
-            if (fit != null && (best == null || fit.cost < best.cost)) {
-                best = fit;
-            }
-        }
+        Fit best = unshifted(window, kept);
         if (best != null && best.accepted()) {
             return best;
         }
@@ -794,9 +785,64 @@ public final class Code128Fit {
         return best;
     }
 
+    private static Fit unshifted(FitWindow window, double[][] kept) {
+        // Only skip the whole set. A cheaper rejected fit still displaces a
+        // more expensive valid one when ranking unshifted geometries.
+        if (!couldPass(window, kept)) {
+            return null;
+        }
+        Fit best = null;
+        for (double[] geometry : kept) {
+            if (geometry == null) {
+                continue;
+            }
+            Fit fit = fit(window, geometry[2], geometry[3], (int) geometry[0], geometry[1], null);
+            if (fit != null && (best == null || fit.cost < best.cost)) {
+                best = fit;
+            }
+        }
+        return best;
+    }
+
+    /** Every data and check symbol needs a clear winner, even before checking the sum. */
+    private static boolean couldPass(FitWindow window, double[][] kept) {
+        next: for (double[] geometry : kept) {
+            if (geometry == null) {
+                break;
+            }
+            int symbols = (int) geometry[0];
+            double module = (geometry[3] - geometry[2]) / (11 * symbols + 2);
+            for (int k = 1; k < symbols - 1; k++) {
+                if (!window.code128(geometry[2] + 11 * k * module, module, geometry[1], 11)) {
+                    continue next;
+                }
+                if (!choice(window, 0, 102).clear()) {
+                    continue next;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private record Choice(double cost, boolean clear) {
+    }
+
+    private static Choice choice(FitWindow window, int low, int high) {
+        double best = Double.POSITIVE_INFINITY;
+        double second = Double.POSITIVE_INFINITY;
+        for (int value = low; value <= high; value++) {
+            double cost = window.cost(DARK[value]);
+            second = Math.min(second, Math.max(cost, best));
+            best = Math.min(best, cost);
+        }
+        return new Choice(best, second - best >= MIN_MARGIN);
+    }
+
     /**
      * Each symbol's shift from {@link #OFFSETS}, neighbours at most one step apart, that minimises
-     * the sum of every symbol's cheapest pattern at its shift. Null when a window leaves the profile.
+     * the sum of every symbol's cheapest pattern at its shift. Null when a window leaves the
+     * profile or no shift can meet the margin for a data or check symbol.
      */
     private static double[] align(FitWindow window, double left, double right, int symbols, double sigma) {
         double module = (right - left) / (11 * symbols + 2);
@@ -807,14 +853,14 @@ public final class Code128Fit {
             boolean stop = k == symbols - 1;
             int low = stop ? STOP : k == 0 ? 103 : 0;
             int high = stop ? STOP : k == 0 ? 105 : 102;
+            boolean possible = k == 0 || stop;
             for (int o = 0; o < n; o++) {
                 if (!window.code128(left + (11 * k + OFFSETS[o]) * module, module, sigma, stop ? 13 : 11)) {
                     return null;
                 }
-                double cheapest = Double.POSITIVE_INFINITY;
-                for (int value = low; value <= high; value++) {
-                    cheapest = Math.min(cheapest, window.cost(DARK[value]));
-                }
+                Choice choice = choice(window, low, high);
+                double cheapest = choice.cost();
+                possible |= choice.clear();
                 if (k == 0) {
                     total[k][o] = cheapest;
                     continue;
@@ -826,6 +872,9 @@ public final class Code128Fit {
                         from[k][o] = p;
                     }
                 }
+            }
+            if (!possible) {
+                return null;
             }
         }
         int o = 0;

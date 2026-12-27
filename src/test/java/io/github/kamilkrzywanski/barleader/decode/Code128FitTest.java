@@ -19,6 +19,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class Code128FitTest {
+    @Test
+    void aWeakerUnshiftedFitCannotReplaceTheAlignedRead() {
+        // Dropping rejected geometries individually moves the right edge by a quarter pixel.
+        String text = "62347952595";
+        BitMatrix bars = new Code128Writer().encode(text, BarcodeFormat.CODE_128, 1, 1, Map.of(EncodeHintType.MARGIN, 34));
+        GrayU8 strip = mirror(BlurredBars.render(bars, 0.7214459169990728, 0.9484099810132524));
+        Code128Fit.Found found = Code128Fit.read(strip);
+        assertNotNull(found);
+        assertTrue(found.upsideDown());
+        assertEquals(text, found.text());
+        assertEquals(93.365, found.right(), 0.001);
+    }
+
     /**
      * A parcel code with modules of one pixel at eight phases of the bars against the pixels. The
      * row scan, with its edges in quarter pixels too, reads only some phases; the fit reads every
