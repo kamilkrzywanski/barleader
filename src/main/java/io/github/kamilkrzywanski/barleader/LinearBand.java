@@ -235,7 +235,8 @@ final class LinearBand {
             }
         }
         int take = Math.min(limit, Math.min(bands.size(), MAX_CROPS - crops.size()));
-        int degrees = clockwiseDegrees(used);
+        // The view was turned clockwise, so the strip points the other way in the source.
+        int degrees = clockwiseDegrees(-used);
         for (int i = 0; i < take; i++) {
             Crop crop = warp(gray, factor, rotated, pad(rotated.image(), bands.get(i)), degrees);
             if (crop != null) {

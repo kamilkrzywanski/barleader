@@ -678,7 +678,7 @@ final class BandReader {
         }
         Transformed rotated = Geometry.rotate(crop.image(), angle);
         GrayU8 sharp = GrayImages.unsharpHorizontal(rotated.image(), radius, 4.0);
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
+        int degrees = Math.floorMod(crop.degrees() - rotated.degrees(), 360);
         gray.read(
                 GrayImages.binaryToLuma(Thresholds.otsu(sharp)),
                 rotated.toSource().before(crop.toSource()),
@@ -702,7 +702,7 @@ final class BandReader {
         if (strip == null) {
             return;
         }
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
+        int degrees = Math.floorMod(crop.degrees() - rotated.degrees(), 360);
         gray.read(
                 strip,
                 rotated.toSource().before(crop.toSource()),
@@ -726,7 +726,7 @@ final class BandReader {
         if (strip == null) {
             return;
         }
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
+        int degrees = Math.floorMod(crop.degrees() - rotated.degrees(), 360);
         gray.read(
                 strip,
                 rotated.toSource().before(crop.toSource()),
@@ -754,16 +754,23 @@ final class BandReader {
             return;
         }
         GrayU8 sharp = GrayImages.unsharpHorizontal(key.image, 4, 4.0);
-        int degrees = Math.floorMod(crop.degrees() + rotated.degrees(), 360);
         PixelMap toRotated = (x, y) -> {
             double yTop = key.topA + key.topB * x;
             double yBot = key.botA + key.botB * x;
             double sy = yTop + (y + 0.5) / key.image.height * (yBot - yTop);
             return new ImagePoint(x, sy);
         };
+        // A trapezoid's top and bottom have different slopes. Report the
+        // direction of its middle row in the source, including the small rotation.
+        PixelMap toSource = toRotated.before(rotated.toSource()).before(crop.toSource());
+        double middle = (key.image.height - 1) / 2.0;
+        ImagePoint left = toSource.toSource(0, middle);
+        ImagePoint right = toSource.toSource(key.image.width - 1, middle);
+        double direction = Math.atan2(right.y() - left.y(), right.x() - left.x());
+        int degrees = Math.floorMod((int) Math.round(Math.toDegrees(direction)), 360);
         gray.read(
                 GrayImages.binaryToLuma(Thresholds.otsu(sharp)),
-                toRotated.before(rotated.toSource()).before(crop.toSource()),
+                toSource,
                 "linear-band-key",
                 degrees,
                 true,
