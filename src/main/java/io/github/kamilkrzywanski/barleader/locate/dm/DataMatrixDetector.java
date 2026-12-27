@@ -1097,22 +1097,65 @@ public final class DataMatrixDetector {
             right(d);
         }
 
+        // Only scan calls this, from a pixel centre along a cardinal direction. As in
+        // FastEdgeToEdgeCounter, both searches compare with the initial pixel colour,
+        // even when the second starts on a pixel of the opposite colour.
         boolean moveToNextWhiteAfterBlack() {
-            EdgeCounter counter = new EdgeCounter(img, P.trunc(p.x), P.trunc(p.y), P.trunc(d.x), P.trunc(d.y));
-            int steps = counter.next(Integer.MAX_VALUE);
-            if (steps == 0) {
+            boolean black = img.get(p);
+            skipRun(black);
+            if (!img.isIn(p)) {
                 return false;
             }
-            step(steps);
-            if (img.value(p) == 0) {
-                return true;
+            if (img.get(p)) {
+                skipRun(black);
             }
-            steps = counter.next(Integer.MAX_VALUE);
-            if (steps == 0) {
-                return false;
-            }
-            step(steps);
             return img.isIn(p);
+        }
+
+        /**
+         * Advance at least one pixel and stop at the first differing bit or the border.
+         * A column has a fixed bit index. In a row, skip entire words of matching bits
+         * and find the nearest difference in the direction of travel.
+         */
+        private void skipRun(boolean black) {
+            int x = (int) p.x;
+            int y = (int) p.y;
+            int dx = (int) d.x;
+            int dy = (int) d.y;
+            long flip = black ? -1L : 0;
+            if (dx == 0) {
+                int word = y * img.stride + (x >>> 6);
+                int step = dy * img.stride;
+                do {
+                    y += dy;
+                    word += step;
+                } while (y >= 0 && y < img.height && ((img.words[word] ^ flip) >>> x & 1) == 0);
+                p.y = y + 0.5;
+            } else {
+                int base = y * img.stride;
+                if (dx > 0) {
+                    x++;
+                    while (x >= 0 && x < img.width) {
+                        long diff = (img.words[base + (x >>> 6)] ^ flip) >>> x;
+                        if (diff != 0) {
+                            x += Long.numberOfTrailingZeros(diff);
+                            break;
+                        }
+                        x = (x | 63) + 1;
+                    }
+                } else {
+                    x--;
+                    while (x >= 0) {
+                        long diff = (img.words[base + (x >>> 6)] ^ flip) << (63 - (x & 63));
+                        if (diff != 0) {
+                            x -= Long.numberOfLeadingZeros(diff);
+                            break;
+                        }
+                        x = (x & ~63) - 1;
+                    }
+                }
+                p.x = x + 0.5;
+            }
         }
 
         boolean traceLine(P edge, Line line) {
@@ -1255,7 +1298,29 @@ public final class DataMatrixDetector {
             boolean horizontal = Math.abs(edge.x) > Math.abs(edge.y);
             double outX = horizontal ? edge.x : 0;
             double outY = horizontal ? 0 : edge.y;
-            int breadthLimit = maxStep == 1 ? 2 : (goodDirection ? 1 : 3);
+            // The one-pixel walk always probes offsets 0, +1, -1, +2, -2 in this
+            // order. Once a probe passes, follow it even if that closes the walk.
+            if (maxStep == 1) {
+                double x = p.x + d.x;
+                double y = p.y + d.y;
+                if (img.value(x + outX, y + outY) == 1) {
+                    return follow(x, y, outX, outY, 1);
+                }
+                for (int i = 1; i <= 2; i++) {
+                    double leftX = x + outX * i;
+                    double leftY = y + outY * i;
+                    if (img.value(leftX + outX, leftY + outY) == 1) {
+                        return follow(leftX, leftY, outX, outY, 1);
+                    }
+                    double rightX = x - outX * i;
+                    double rightY = y - outY * i;
+                    if (img.value(rightX + outX, rightY + outY) == 1) {
+                        return follow(rightX, rightY, outX, outY, 1);
+                    }
+                }
+                return Step.OPEN;
+            }
+            int breadthLimit = goodDirection ? 1 : 3;
             for (int breadth = 1; breadth <= breadthLimit; breadth++) {
                 for (int step = 1; step <= maxStep; step++) {
                     int lateral = 2 * (step / 4 + 1) * breadth;
@@ -1269,127 +1334,53 @@ public final class DataMatrixDetector {
                         if (img.value(atX + outX, atY + outY) != 1) {
                             continue;
                         }
-                        int outwardSteps = Math.max(maxStep, 3);
-                        for (int j = 0; j < outwardSteps && img.isIn(atX, atY); j++) {
-                            if (img.value(atX, atY) == 0) {
-                                double nextX = Math.floor(atX) + 0.5;
-                                double nextY = Math.floor(atY) + 0.5;
-                                if (nextX == p.x && nextY == p.y) {
-                                    return Step.CLOSED;
-                                }
-                                p.x = nextX;
-                                p.y = nextY;
-                                if ((history != null || visits != null) && maxStep == 1) {
-                                    int hx = P.trunc(p.x);
-                                    int hy = P.trunc(p.y);
-                                    if (hx >= 0 && hy >= 0 && hx < img.width && hy < img.height) {
-                                        int index = hy * img.width + hx;
-                                        if (visits != null) {
-                                            int shift = (index & 3) << 1;
-                                            int seen = visits[index >> 2] >> shift & 3;
-                                            if (seen == state) {
-                                                return Step.CLOSED;
-                                            }
-                                            visits[index >> 2] = (byte) (visits[index >> 2] & ~(3 << shift) | state << shift);
-                                        } else {
-                                            int seen = history.seen(index, direction);
-                                            if (seen == state) {
-                                                return Step.CLOSED;
-                                            }
-                                            history.write(index, state);
-                                        }
-                                    }
-                                }
-                                return Step.FOUND;
-                            }
-                            atX = atX - outX;
-                            atY = atY - outY;
-                            if (img.value(atX - d.x, atY - d.y) == 1) {
-                                atX = atX - d.x;
-                                atY = atY - d.y;
-                            }
-                        }
-                        return Step.CLOSED;
+                        return follow(atX, atY, outX, outY, maxStep);
                     }
                 }
             }
             return Step.OPEN;
         }
-    }
 
-    /** {@code FastEdgeToEdgeCounter}, walking one black/white run. */
-    private static final class EdgeCounter {
-        private final Bits image;
-        private final int dx;
-        private final int dy;
-        private final boolean originBlack;
-        /**
-         * Whether the walk starts inside the image. Then every step up to {@link #stepsToBorder}
-         * stays inside it, as dx and dy are -1, 0 or 1, and the walk reads the array directly.
-         */
-        private final boolean inside;
-        private int x;
-        private int y;
-        private int stepsToBorder;
-
-        EdgeCounter(Bits image, int x, int y, int dx, int dy) {
-            this.image = image;
-            this.x = x;
-            this.y = y;
-            this.dx = dx;
-            this.dy = dy;
-            inside = image.isIn(x, y);
-            originBlack = inside && image.get(x, y);
-            int maxX = dx == 0 ? Integer.MAX_VALUE : (dx > 0 ? image.width - 1 - x : x);
-            int maxY = dy == 0 ? Integer.MAX_VALUE : (dy > 0 ? image.height - 1 - y : y);
-            stepsToBorder = Math.min(maxX, maxY);
-        }
-
-        int next(int range) {
-            int maxSteps = Math.min(stepsToBorder, range);
-            int steps = 0;
-            if (inside) {
-                // From inside, x + steps * dx and y + steps * dy stay in the image for every step up to
-                // stepsToBorder, so the words are read directly. A walk that ended past the border left
-                // stepsToBorder below 0 and reads nothing.
-                long[] words = image.words;
-                int stride = image.stride;
-                long origin = originBlack ? 1L : 0L;
-                int px = x;
-                int py = y;
-                while (true) {
-                    if (++steps > maxSteps) {
-                        if (maxSteps != stepsToBorder) {
-                            return 0;
+        /** Walk inwards from the first passing probe until we reach white or leave the image. */
+        private Step follow(double atX, double atY, double outX, double outY, int maxStep) {
+            int outwardSteps = Math.max(maxStep, 3);
+            for (int j = 0; j < outwardSteps && img.isIn(atX, atY); j++) {
+                // isIn has already checked both bounds. Truncation now gives the floor.
+                int hx = (int) atX;
+                int hy = (int) atY;
+                if (!img.get(hx, hy)) {
+                    if (hx + 0.5 == p.x && hy + 0.5 == p.y) {
+                        return Step.CLOSED;
+                    }
+                    p.x = hx + 0.5;
+                    p.y = hy + 0.5;
+                    if (maxStep == 1 && (history != null || visits != null)) {
+                        int index = hy * img.width + hx;
+                        if (visits != null) {
+                            int shift = (index & 3) << 1;
+                            int seen = visits[index >> 2] >> shift & 3;
+                            if (seen == state) {
+                                return Step.CLOSED;
+                            }
+                            visits[index >> 2] = (byte) (visits[index >> 2] & ~(3 << shift) | state << shift);
+                        } else {
+                            int seen = history.seen(index, direction);
+                            if (seen == state) {
+                                return Step.CLOSED;
+                            }
+                            history.write(index, state);
                         }
-                        break;
                     }
-                    px += dx;
-                    py += dy;
-                    if ((words[py * stride + (px >>> 6)] >>> px & 1L) != origin) {
-                        break;
-                    }
+                    return Step.FOUND;
                 }
-            } else {
-                while (true) {
-                    if (++steps > maxSteps) {
-                        if (maxSteps != stepsToBorder) {
-                            return 0;
-                        }
-                        break;
-                    }
-                    int nx = x + steps * dx;
-                    int ny = y + steps * dy;
-                    boolean black = image.isIn(nx, ny) && image.get(nx, ny);
-                    if (black != originBlack) {
-                        break;
-                    }
+                atX = atX - outX;
+                atY = atY - outY;
+                if (img.value(atX - d.x, atY - d.y) == 1) {
+                    atX = atX - d.x;
+                    atY = atY - d.y;
                 }
             }
-            x += steps * dx;
-            y += steps * dy;
-            stepsToBorder -= steps;
-            return steps;
+            return Step.CLOSED;
         }
     }
 }

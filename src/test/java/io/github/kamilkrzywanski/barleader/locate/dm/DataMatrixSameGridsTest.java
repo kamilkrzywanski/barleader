@@ -97,6 +97,21 @@ class DataMatrixSameGridsTest {
     }
 
     @Test
+    void longRunsAndEdgesEitherSideOfWordBoundaries() {
+        for (int width : new int[]{63, 64, 65, 127, 128, 129, 257}) {
+            Bits bits = new Bits(width, 89);
+            for (int y = 0; y < bits.height; y++) {
+                for (int x = 0; x < width; x++) {
+                    if (y % 29 == 0 || (y > 5 && y < 78 && (x % 64 < 2 || x % 64 == 63))) {
+                        bits.set(x, y);
+                    }
+                }
+            }
+            same(bits, "runs " + width);
+        }
+    }
+
+    @Test
     void synthesizedSymbolsAtAnglesAndScales() {
         Random random = new Random(29);
         int symbols = 0;
