@@ -87,10 +87,10 @@ final class GrayProfile {
             int rows = 0;
             for (int row = top; row <= bottom; row++) {
                 double shifted = x + (row - y) * slope;
-                int x0 = (int) Math.floor(shifted);
-                if (x0 < 0 || x0 + 1 >= strip.width) {
+                if (shifted < 0 || shifted >= strip.width - 1) {
                     continue;
                 }
+                int x0 = (int) shifted;
                 double fraction = shifted - x0;
                 sum += strip.get(x0, row) * (1 - fraction) + strip.get(x0 + 1, row) * fraction;
                 rows++;

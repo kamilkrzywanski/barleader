@@ -27,6 +27,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - When `findAll` would return no results in fast or aggressive mode, the reader rechecks a two-line EAN-13 or UPC-A candidate against the original image. This applies when supplements are ignored (#134).
 - In `READ` and `REQUIRE`, the reader can correct a misread two- or five-digit supplement on a narrow EAN-8, EAN-13 or UPC-A label when finer measurements agree across several rows (#163).
 - In `EanAddOn.REQUIRE`, the reader no longer returns an EAN-13 or UPC-A without a supplement from the strip fit for blurred labels (#165).
+- Sampling slanted barcode strips avoids a floor operation at each pixel. This reduced CPU in the Code 128 fitter by about 5% on 3,163 strips (#173).
 - In fast and aggressive modes, `findAll` can recover more EAN-13 and UPC-A labels on sheets after finding three distinct numbers along the same axis. This applies when supplements are ignored (#152).
 - Aggressive mode can recover some small, isolated Data Matrix prints with separated dots, thin gaps or excess ink (#135).
 - Data Matrix fitting skips unnecessary side refinements and uses cheaper grayscale sampling. On 573 images this stage used about 22% less CPU on the JVM (#172).

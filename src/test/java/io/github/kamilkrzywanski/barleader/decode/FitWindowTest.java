@@ -1,5 +1,6 @@
 package io.github.kamilkrzywanski.barleader.decode;
 
+import io.github.kamilkrzywanski.barleader.image.GrayU8;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -11,6 +12,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FitWindowTest {
+    @Test
+    void slantedProfileExcludesSamplesJustOutsideTheStrip() {
+        GrayU8 strip = new GrayU8(3, 3);
+        for (int y = 0; y < 3; y++) {
+            for (int x = 0; x < 3; x++) {
+                strip.set(x, y, 10 + 40 * y + 10 * x);
+            }
+        }
+        double[] profile = GrayProfile.profile(strip, 1, 1, 0.25);
+        assertEquals(71.25, profile[0]);
+        assertEquals(60, profile[4]);
+        assertEquals(46.25, profile[7]);
+    }
+
     @Test
     void shrinkingAfterAStopPatternDiscardsUnusedRowsAndSamples() {
         double[] profile = new Random(128).doubles(400, 0, 255).toArray();
