@@ -228,56 +228,50 @@ public final class BinaryBitmap {
     }
 
     /**
-     * {@link #runLengths} of {@link #getBlackRow}, measured on the luminances in one pass, without
-     * the row of booleans. Null when the row has too little contrast.
+     * {@link #runLengths} of {@link #getBlackRow}. For rows long enough to sharpen,
+     * measure the runs directly on the luminances. Null when the row has too little contrast.
      */
     private int[] blackRuns(int y) {
         int width = source.getWidth();
+        if (width < 3) {
+            boolean[] row = getBlackRow(y, null);
+            return row == null ? null : runLengths(row);
+        }
         initArrays(width);
         byte[] local = source.getRow(y, luminances);
         int blackPoint = blackPoint(y, local, width);
         if (blackPoint < 0) {
             return null;
         }
-        if (width == 0) {
-            return new int[]{0};
-        }
         if (runScratch.length < width + 2) {
             runScratch = new int[width + 2];
         }
+        // Only sharpen interior pixels. The histogram valley is strictly
+        // positive, so comparing before division also works for negative sums.
+        int limit = 2 * blackPoint;
         int[] out = runScratch;
         int count = 0;
-        // As getBlackRow: below 3 pixels the plain luminance, otherwise the sharpened one, with the
-        // first and the last pixel white.
-        boolean color = width < 3 && (local[0] & 0xff) < blackPoint;
-        if (color) {
-            out[count++] = 0;
-        }
         int start = 0;
-        int left = local[0] & 0xff;
-        int center = width > 1 ? local[1] & 0xff : 0;
-        for (int x = 1; x < width; x++) {
-            boolean black;
-            if (width < 3) {
-                black = (local[x] & 0xff) < blackPoint;
-            } else if (x == width - 1) {
-                black = false;
-            } else {
-                int right = local[x + 1] & 0xff;
-                black = ((center * 4) - left - right) / 2 < blackPoint;
-                left = center;
-                center = right;
-            }
+        boolean color = false;
+        int left = local[0] & 0xFF;
+        int center = local[1] & 0xFF;
+        for (int x = 1; x < width - 1; x++) {
+            int right = local[x + 1] & 0xFF;
+            boolean black = 4 * center - left - right < limit;
+            left = center;
+            center = right;
             if (black != color) {
                 out[count++] = x - start;
                 start = x;
                 color = black;
             }
         }
-        out[count++] = width - start;
+        // The last pixel is always white, even when the previous one was black.
         if (color) {
-            out[count++] = 0;
+            out[count++] = width - 1 - start;
+            start = width - 1;
         }
+        out[count++] = width - start;
         return java.util.Arrays.copyOf(out, count);
     }
 

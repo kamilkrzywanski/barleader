@@ -21,6 +21,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - Aggressive mode tries an extra scan on narrow Code 128 labels. On 841 ParcelBar photos it recovered 16 additional reads in single-result mode and 17 with `findAll`. All were 13-character Thailand Post tracking numbers. Gains on other labels are unknown (#131).
 - Code 128 fitting allocates less temporary memory. In a benchmark on 6,627 ParcelBar strips, the fitter allocated 48% fewer bytes (#127).
 - Aztec detection and the region checks in `findAll` allocate fewer temporary arrays. In a local JVM test on 115 photos with `fast` and `findAll`, the reader allocated about 10% fewer bytes. (#144).
+- Measuring black and white runs in a row uses less CPU. On 272 images the JVM spent about 14% less CPU on this step (#169).
 - In aggressive mode, the reader checks two independent sets of rows before accepting a single result from a small, scratched EAN-13 or UPC-A label. Both sets must match the full bar pattern (#133).
 - When `findAll` would return no results in fast or aggressive mode, the reader rechecks a two-line EAN-13 or UPC-A candidate against the original image. This applies when supplements are ignored (#134).
 - In `READ` and `REQUIRE`, the reader can correct a misread two- or five-digit supplement on a narrow EAN-8, EAN-13 or UPC-A label when finer measurements agree across several rows (#163).
