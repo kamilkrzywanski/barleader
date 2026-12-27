@@ -3,7 +3,7 @@
 # level, 24 unless ANDROID_MIN_API says otherwise. See docs/ANDROID.md.
 #
 #   scripts/android-api-check.sh target/barleader-<version>.jar
-#   ANDROID_MIN_API=21 scripts/android-api-check.sh target/barleader-<version>.jar
+#   ANDROID_MIN_API=17 scripts/android-api-check.sh target/barleader-<version>.jar
 #
 # Below 24 it checks an app with core library desugaring: what desugar_jdk_libs provides counts as
 # present. The list of that comes from desugar_jdk_libs_configuration, downloaded once from Google's

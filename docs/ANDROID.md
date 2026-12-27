@@ -1,7 +1,7 @@
 # Android
 
-Barleader runs on Android 7.0 (API 24) and later as it is, and on Android 5.0 and 6.0 (API 21 to
-23) in an app that turns on core library desugaring:
+Barleader runs on Android 7.0 (API 24) and later as it is, and on Android 4.2 to 6.0 (API 17 to 23)
+in an app that turns on core library desugaring:
 
 ```kotlin
 android {
@@ -13,7 +13,11 @@ dependencies {
 ```
 
 Below API 24 Android has no `java.util.stream` and no `java.util.function`, which the reader uses
-throughout; desugaring brings both.
+throughout; desugaring brings both. An app with a minSdk below 21 may also need `multiDexEnabled`, as
+any app does there that has more methods than one dex file holds.
+
+On Android 4.2 the writers do not reliably reject text that is not valid Unicode, such as half of a
+surrogate pair: its character encoders replace it, and the symbol holds the replacement.
 
 ## What an app uses
 
@@ -33,12 +37,17 @@ carries R8 and ProGuard rules (`META-INF/proguard/barleader.pro`) that leave out
 - `scripts/android-api-check.sh <jar>` turns the jar into dex code with D8 for API 24, as an app
   build does, and compares every class, method and field of the Java library that is left with the
   `api-versions.xml` of the newest Android platform: it fails on anything Android adds after API 24.
-  With `ANDROID_MIN_API=21` it checks API 21 with core library desugaring, where what
+  With `ANDROID_MIN_API=17` it checks API 17 with core library desugaring, where what
   `desugar_jdk_libs` provides counts as present. CI runs both on every push, with the Android SDK of
   the GitHub runner. The command line (package `cli`) only runs on a desktop JVM and is not checked.
 - The tests run on a desktop JVM. The same writes and reads ran on emulators of API 21 and 23 with
   desugaring and of API 24, 26, 29, 33, 34, 35 and 36, in debug and minified builds, with the same
   results as on the JVM; the changelog has the details.
+- An emulator of API 17 (Android 4.2.2) ran a smaller set with desugaring, not minified and started
+  with `dalvikvm`: one symbol of each of the 28 `BarcodeType`s, read clean and turned, inverted and
+  at low contrast, in seven settings, and three photos. It wrote the same modules and gave the same
+  texts and orientations as the JVM, and read nothing where the JVM read nothing. API 18 to 20 are
+  only covered by the check above.
 
 ## What the library does not use, and why
 
@@ -56,6 +65,7 @@ uses none of these. Each was in the code once, and the emulators or the check fo
 | `AtomicReferenceArray.compareAndExchange` | from API 33 | `compareAndSet`, then `get` |
 | `Stream.toList()` | from API 34 | `collect(Collectors.toList())` |
 | `String.formatted` | from API 34 | `String.format` |
+| `Character.isSurrogate` | public from API 19 | a comparison with `MIN_SURROGATE` and `MAX_SURROGATE` |
 | `java.time` | from API 26 | the GS1 dates are checked by hand (`Gs1.dateTime`), against the strict `java.time` patterns in `Gs1DateTimeTest` |
 
 What D8 rewrites for older devices is fine and the check does not report it: records, lambdas,
