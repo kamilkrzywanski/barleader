@@ -31,6 +31,12 @@ final class SignalModels {
     /** The runs of the profile with its levels following it, kept for the short quiet zones. */
     static final class Local {
         float[] normalized = new float[512];
+        // Scratch belongs to one engine. Only the current row is ever queried.
+        float[] loBefore;
+        float[] hiBefore;
+        float[] loAfter;
+        float[] hiAfter;
+        final RunWindows.Runs extremaRuns = new RunWindows.Runs();
         final RunWindows.Runs integer = new RunWindows.Runs();
         final RunWindows.Runs fractional = new RunWindows.Runs();
         /** The runs between the turns of the profile, or null where there were none or an edge between two turns was not clear. */
@@ -221,10 +227,16 @@ final class SignalModels {
         }
         // The least and greatest of each window of 2 * radius + 1 samples, from those of whole blocks of that length.
         int window = radius * 2 + 1;
-        float[] loBefore = new float[length];
-        float[] hiBefore = new float[length];
-        float[] loAfter = new float[length];
-        float[] hiAfter = new float[length];
+        if (scratch.loBefore == null || scratch.loBefore.length < length) {
+            scratch.loBefore = new float[length];
+            scratch.hiBefore = new float[length];
+            scratch.loAfter = new float[length];
+            scratch.hiAfter = new float[length];
+        }
+        float[] loBefore = scratch.loBefore;
+        float[] hiBefore = scratch.hiBefore;
+        float[] loAfter = scratch.loAfter;
+        float[] hiAfter = scratch.hiAfter;
         for (int begin = 0; begin < length; begin += window) {
             int end = Math.min(begin + window, length);
             float lo = p[begin];
@@ -412,7 +424,8 @@ final class SignalModels {
         boolean pendingStart = false;
         boolean ambiguous = false;
         List<RunWindows.Reads> chunks = new ArrayList<>();
-        RunWindows.Runs runs = new RunWindows.Runs();
+        RunWindows.Runs runs = scratch == null ? new RunWindows.Runs() : scratch.extremaRuns;
+        runs.count = 0;
         for (int k = 1; k < count; k++) {
             int a = at[k - 1];
             int b = at[k];
@@ -436,7 +449,8 @@ final class SignalModels {
             if (Double.isNaN(crossing)) {
                 ambiguous = true;
                 chunks.add(both(runs, guardBias));
-                runs = new RunWindows.Runs();
+                // Reads contain the decoded digits and positions, never the source runs.
+                runs.count = 0;
                 pendingStart = true;
                 continue;
             }

@@ -30,6 +30,7 @@ final class ProfileSampler {
     private float[] scratch = new float[0];
     private float[] blurred = new float[0];
     private float[] next = new float[0];
+    private final int[] histogram = new int[256];
     private float[] widths = new float[0];
     private final float[][] envelope = new float[4][0];
     private int[] extremaAt = new int[0];
@@ -324,7 +325,7 @@ final class ProfileSampler {
                 }
             }
         } else {
-            int[] histogram = new int[256];
+            Arrays.fill(histogram, 0);
             for (int i = 0; i < n; i++) {
                 histogram[Math.min((int) v[i], 255)]++;
             }
