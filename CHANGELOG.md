@@ -42,6 +42,10 @@ The release workflow takes the section of the tagged version as the notes of its
 - The reader uses gray levels in some small, isolated, antialiased EAN-8, EAN-13 and UPC-A labels. In a 96 dpi Ghostscript test this recovered 177 missing labels and corrected 22 wrong numbers on 1,200 generated pages (#149).
 - When MaxiCode is explicitly requested, aggressive mode can locate rotated symbols among other printing and estimate their corners. This detector is experimental (#139).
 
+### Android
+
+- With core library desugaring the library runs on Android 4.2 (API 17) and later; before, API 21 was the documented minimum. Released 0.6.1 gave the same results in the emulator test. The one call that Android lists from API 19 only, `Character.isSurrogate`, is gone, and CI now checks API 17 (#174).
+
 ### Native SDK, language bindings and CLI
 
 - The .NET package and the C SDK support Alpine Linux 3.18+ on x64. The new `linux-musl-x64` library is built and tested on musl. Before, .NET could load the glibc library on Alpine, but eight of the C functions it needs are missing there (#164).

@@ -59,7 +59,8 @@ public final class EciEncoderSet {
                 continue;
             }
             char c = (char) codePoint;
-            if (Character.isSurrogate(c)) {
+            // Character.isSurrogate is public only from Android API 19.
+            if (c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE) {
                 throw new IllegalArgumentException("Unpaired surrogate at index " + i);
             }
             boolean canEncode = false;
