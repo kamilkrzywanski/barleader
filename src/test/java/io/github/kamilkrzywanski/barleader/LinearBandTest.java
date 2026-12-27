@@ -86,9 +86,31 @@ class LinearBandTest {
                 attempts.toString());
     }
 
+    @Test
+    void trapezoidAngleIncludesTheSlopeOfItsMiddleRow() {
+        GrayU8 image = new GrayU8(400, 200);
+        for (int x = 0; x < image.width; x++) {
+            double top = 50 + 0.15 * (x - 200);
+            double bottom = 150 + 0.05 * (x - 200);
+            for (int y = 0; y < image.height; y++) {
+                image.set(x, y, y > top && y < bottom && (x / 2) % 2 == 0 ? 0 : 255);
+            }
+        }
+        LinearBand.Crop crop = new LinearBand.Crop(image, PixelMap.IDENTITY, 0);
+        Set<String> attempts = new HashSet<>();
+        BandReader.Attempt check = (strip, map, attempt, degrees, global, formats, confidence, multi) -> {
+            if (attempt.equals("linear-band-key")) {
+                attempts.add(attempt);
+                assertAngle(strip, map, degrees, attempt);
+            }
+        };
+        new BandReader(() -> false, check, check).refine(List.of(crop, crop, crop, crop), EnumSet.of(Symbology.EAN_13));
+        assertTrue(attempts.contains("linear-band-key"));
+    }
+
     private static void assertAngle(GrayU8 image, PixelMap map, int degrees, String message) {
-        ImagePoint left = map.toSource(0, image.height / 2.0);
-        ImagePoint right = map.toSource(image.width, image.height / 2.0);
+        ImagePoint left = map.toSource(0, (image.height - 1) / 2.0);
+        ImagePoint right = map.toSource(image.width, (image.height - 1) / 2.0);
         double angle = Math.toDegrees(Math.atan2(right.y() - left.y(), right.x() - left.x()));
         assertEquals(0, turn(degrees - angle), 1.5, message + " at " + angle);
     }
