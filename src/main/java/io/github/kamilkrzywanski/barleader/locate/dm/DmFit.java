@@ -178,22 +178,29 @@ public final class DmFit {
             return sum / PLACES * (1 - 0.01 * (Math.abs(from) + Math.abs(to)));
         }
 
-        /** The line where the gray steps most from light outside to dark inside, or the other way round: moved as it is first, then each end for itself; null without. */
-        P[] best(int sign) {
+        /** Strongest parallel step for this polarity, or -1 without enough contrast. */
+        int strongest(int sign) {
             double best = SIDE;
-            int from = -OUT - 1;
+            int at = -1;
             for (int i = 0; i < steps.length; i++) {
                 if (sign * steps[i] > best) {
                     best = sign * steps[i];
-                    from = i - OUT;
+                    at = i;
                 }
             }
-            if (from < -OUT) {
-                return null;
-            }
+            return at;
+        }
+
+        /** Refine each end of the strongest line in turn. */
+        P[] best(int sign, int at) {
+            double best = sign * steps[at];
+            int from = at - OUT;
             int to = from;
             int kept = from;
             for (int move = from - TURN; move <= from + TURN; move++) {
+                if (move == to) {
+                    continue; // Already measured as a parallel step.
+                }
                 double here = sign * step(move, to);
                 if (here > best) {
                     best = here;
@@ -203,6 +210,9 @@ public final class DmFit {
             from = kept;
             kept = to;
             for (int move = to - TURN; move <= to + TURN; move++) {
+                if (move == to) {
+                    continue; // Already measured when choosing the first end.
+                }
                 double here = sign * step(from, move);
                 if (here > best) {
                     best = here;
@@ -216,12 +226,18 @@ public final class DmFit {
 
     /** The corners between the best lines of {@code sides}, or null without. */
     private static P[] corners(Side[] sides, int sign) {
-        P[][] lines = new P[4][];
+        // Each side needs a parallel step before either end can move. Check all
+        // four first so a weak last side costs no refinement of the other three.
+        int[] strongest = new int[4];
         for (int i = 0; i < 4; i++) {
-            lines[i] = sides[i].best(sign);
-            if (lines[i] == null) {
+            strongest[i] = sides[i].strongest(sign);
+            if (strongest[i] < 0) {
                 return null;
             }
+        }
+        P[][] lines = new P[4][];
+        for (int i = 0; i < 4; i++) {
+            lines[i] = sides[i].best(sign, strongest[i]);
         }
         P[] corners = new P[4];
         for (int i = 0; i < 4; i++) {
