@@ -69,6 +69,21 @@ class SignalModelsTest {
         assertTrue(SignalModels.preparedShort(scratch, true).symbols.isEmpty());
     }
 
+    @Test
+    void aShorterRowCannotSeeThePreviousRowsRunsOrLevels() {
+        SignalModels.Local scratch = new SignalModels.Local();
+        for (int scale : new int[]{8, 2, 16, 4}) {
+            float[] row = Bars.row(Bars.modules(Bars.TEXT), 128 * scale, scale, 16);
+            RunWindows.Reads read = SignalModels.local(row, row.length, true, scratch);
+            assertEquals(1, read.symbols.size());
+            assertArrayEquals(Bars.DIGITS, read.symbols.get(0).digits());
+            assertTrue(SignalModels.local(new float[64], 64, true, scratch).symbols.isEmpty());
+            assertTrue(SignalModels.preparedShort(scratch, true).symbols.isEmpty());
+            assertEquals(1, scratch.integer.count);
+            assertEquals(1, scratch.fractional.count);
+        }
+    }
+
     /** Fewer than 45 runs are no symbol for the extrema, and a flat row has no turns. */
     @Test
     void theExtremaLeaveRowsWithoutBarsAlone() {
