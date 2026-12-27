@@ -19,6 +19,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - The reader rejects some checksum-valid EAN-13 and UPC-A results fitted to short, blurred stripes when the digits do not match the original image (#148).
 - When confirming a Code 128 on nearby rows, the reader now looks past a conflicting result and requires the same text and symbology identifier. This corrects a wrong number on a small InventBar crop (#154).
 - Aggressive mode tries an extra scan on narrow Code 128 labels. On 841 ParcelBar photos it recovered 16 additional reads in single-result mode and 17 with `findAll`. All were 13-character Thailand Post tracking numbers. Gains on other labels are unknown (#131).
+- The linear barcode locator uses less temporary memory by scanning its direction map directly and growing the stack as needed (#175).
 - Code 128 fitting allocates less temporary memory. In a benchmark on 6,627 ParcelBar strips, the fitter allocated 48% fewer bytes (#127).
 - The Code 128 strip fitter skips work when no geometry can satisfy the existing margin. On 3,163 strips this used about 34% less CPU and allocated 58% fewer bytes in the fitter (#171).
 - Aztec detection and the region checks in `findAll` allocate fewer temporary arrays. In a local JVM test on 115 photos with `fast` and `findAll`, the reader allocated about 10% fewer bytes. (#144).

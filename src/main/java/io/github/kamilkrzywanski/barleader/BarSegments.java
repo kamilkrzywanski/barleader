@@ -25,6 +25,8 @@ import java.util.List;
 final class BarSegments {
     private static final double WORK = 768;
     private static final int BINS = 16;
+    // A weak or already visited pixel can never match the 16-bit mask in grow.
+    private static final byte NONE = BINS;
     private static final float EDGE = 250;
     private static final double MIN_LENGTH = 6;
     private static final double ELONGATION = 3;
@@ -175,42 +177,30 @@ final class BarSegments {
 
     private static List<Segment> segments(float[] g, int w, int h, Fanout fanout) {
         byte[] bin = new byte[w * h];
-        Arrays.fill(bin, (byte) -1);
-        // The strong pixels of each band of rows, joined in the order of the rows.
+        Arrays.fill(bin, NONE);
+        // A band only writes its own bins. Walking them in raster order after
+        // all bands finish gives the same seeds without a list of strong pixels.
         int bands = fanout.parallel() ? Math.max(1, Math.min(BANDS, (h - 2) / BAND_ROWS)) : 1;
-        int[][] strongOf = new int[bands][];
-        int[] countOf = new int[bands];
-        List<Runnable> measured = new ArrayList<>(bands);
-        for (int band = 0; band < bands; band++) {
-            int index = band;
-            int from = 1 + (int) ((long) (h - 2) * band / bands);
-            int to = 1 + (int) ((long) (h - 2) * (band + 1) / bands);
-            measured.add(() -> {
-                int[] strong = new int[Math.max(0, to - from) * w];
-                countOf[index] = gradients(g, w, from, to, bin, strong);
-                strongOf[index] = strong;
-            });
+        if (bands == 1) {
+            gradients(g, w, 1, h - 1, bin);
+        } else {
+            List<Runnable> measured = new ArrayList<>(bands);
+            for (int band = 0; band < bands; band++) {
+                int from = 1 + (int) ((long) (h - 2) * band / bands);
+                int to = 1 + (int) ((long) (h - 2) * (band + 1) / bands);
+                measured.add(() -> gradients(g, w, from, to, bin));
+            }
+            fanout.runAll(measured);
         }
-        fanout.runAll(measured);
-        int strongCount = 0;
-        for (int count : countOf) {
-            strongCount += count;
-        }
-        int[] strong = new int[strongCount];
-        for (int band = 0, at = 0; band < bands; band++) {
-            System.arraycopy(strongOf[band], 0, strong, at, countOf[band]);
-            at += countOf[band];
-        }
-        return segments(bin, w, strong, strongCount);
+        return segments(bin, w);
     }
 
     /** Bands {@link #segments} measures its gradients in at most, and the rows a band holds at least. */
     private static final int BANDS = 8;
     private static final int BAND_ROWS = 32;
 
-    /** The gradient bins of rows {@code from} to {@code to} into {@code bin}, and their strong pixels, in order, into {@code strong}; returns how many. */
-    private static int gradients(float[] g, int w, int from, int to, byte[] bin, int[] strong) {
-        int strongCount = 0;
+    /** Write the gradient bins of strong pixels in the assigned rows. */
+    private static void gradients(float[] g, int w, int from, int to, byte[] bin) {
         float limit = EDGE * EDGE;
         for (int y = from; y < to; y++) {
             int r0 = (y - 1) * w;
@@ -227,24 +217,21 @@ final class BarSegments {
                     float a = fastAngle(gx, gy);
                     int i = r1 + x;
                     bin[i] = (byte) ((int) (((a + (float) Math.PI) / (float) (2 * Math.PI)) * BINS) % BINS);
-                    strong[strongCount++] = i;
                 }
             }
         }
-        return strongCount;
     }
 
     /** The segments grown from the strong pixels, in their order. */
-    private static List<Segment> segments(byte[] bin, int w, int[] strong, int strongCount) {
-        int[] stack = new int[strongCount + 8];
+    private static List<Segment> segments(byte[] bin, int w) {
+        int[] stack = new int[256];
         long[] sums = new long[6];
         List<Segment> out = new ArrayList<>();
-        for (int s = 0; s < strongCount; s++) {
-            int seed = strong[s];
-            if (bin[seed] < 0) {
+        for (int seed = w; seed < bin.length - w; seed++) {
+            if (bin[seed] == NONE) {
                 continue;
             }
-            grow(bin, w, seed, stack, sums);
+            stack = grow(bin, w, seed, stack, sums);
             double c = sums[0];
             if (c < MIN_LENGTH) {
                 continue;
@@ -272,11 +259,11 @@ final class BarSegments {
     }
 
     /** Claims the pixels connected to {@code seed} through bins within one circular step of its own. */
-    private static void grow(byte[] bin, int w, int seed, int[] stack, long[] sums) {
+    private static int[] grow(byte[] bin, int w, int seed, int[] stack, long[] sums) {
         int k = bin[seed];
         int near = (7 << k | 7 << (k + BINS)) >>> 1;
         near = (near | near >>> BINS) & 0xFFFF;
-        bin[seed] = -1;
+        bin[seed] = NONE;
         stack[0] = seed;
         int len = 1;
         Arrays.fill(sums, 0);
@@ -290,17 +277,22 @@ final class BarSegments {
             sums[3] += x * x;
             sums[4] += y * y;
             sums[5] += x * y;
+            // A pop can discover at most the eight surrounding pixels.
+            if (len + 8 > stack.length) {
+                stack = Arrays.copyOf(stack, stack.length * 2);
+            }
             for (int dy = -w; dy <= w; dy += w) {
                 for (int dx = -1; dx <= 1; dx++) {
                     int j = i + dy + dx;
                     int b = bin[j];
-                    if (b >= 0 && (near >> b & 1) != 0) {
-                        bin[j] = -1;
+                    if ((near >>> b & 1) != 0) {
+                        bin[j] = NONE;
                         stack[len++] = j;
                     }
                 }
             }
         }
+        return stack;
     }
 
     private static final class Grid {
