@@ -58,12 +58,13 @@ public final class BlackMatrix {
         words[y * stride + (x >>> 6)] |= 1L << x;
     }
 
-    /** Sets the pixels of row {@code y} from {@code x} on whose bits are set in {@code bits}, the lowest first; none past the width. */
-    void setBits(int x, int y, long bits) {
+    /** ORs an eight-pixel mask into row {@code y}, lowest bit at {@code x}. All eight pixels fit in the row. */
+    void setEightBits(int x, int y, long bits) {
         int at = y * stride + (x >>> 6);
         int shift = x & 63;
         words[at] |= bits << shift;
-        if (shift != 0 && (x >>> 6) + 1 < stride) {
+        // Only the last, overlapping block can straddle two words.
+        if (shift > Long.SIZE - Byte.SIZE) {
             words[at + 1] |= bits >>> (64 - shift);
         }
     }

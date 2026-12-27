@@ -11,6 +11,7 @@ The release workflow takes the section of the tagged version as the notes of its
 - `orientationDegrees()` has the correct sign for tilted linear barcodes read from a straightened band. A label tilted by 65 degrees could be reported at 295 (#167).
 - Fast mode can recover some small, isolated horizontal Code 128 labels after other attempts miss. This costs extra CPU on small images without a result (#157).
 - Fast and aggressive modes can recover small, tilted Code 128 labels in full photos. Most gains in testing were on ParcelBar photos of postal labels (#158).
+- Hybrid binarization uses a sliding window for local thresholds. On 272 images it used about 32% less CPU for this stage on the JVM (#168).
 - On narrow EAN-13 and UPC-A labels with a misprinted check digit, the reader rejects some false numbers that pass the checksum by changing another digit (#151).
 - On narrow EAN-8 labels, the reader checks the digits against three lines of the original image. This can correct a mistaken number or reject a result when the printed check digit is wrong (#162).
 - On small horizontal EAN-13 and UPC-A images the reader also checks the printed digits against the original pixels. It rejects some wrong numbers even when the bars are too narrow for the earlier check (#155).
