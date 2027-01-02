@@ -146,6 +146,8 @@ mvn -q -Partelab-eval test-compile exec:java -Dexec.args="--out target/artelab-r
 mvn -q -Pspeed test-compile exec:java -Dexec.args="datasets/artelab-medium-barcode-1d"
 ```
 
+All of these are working sets. Tuning on a final set is not allowed; see the [benchmark rules](BENCHMARKS.md).
+
 A change to the ladder or a decoder goes with a snapshot before and after:
 
 ```

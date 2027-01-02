@@ -36,7 +36,8 @@ A leading-zero EAN-13 is accepted for UPC-A. Inspect unexpected reads
 before treating them as bugs, since clipping can expose an actual shorter
 symbol and the random stripes can encode one by chance. The search uses
 aggressive findAll, with parallelism across frames only. For a held-out
-comparison reserve a separate seed interval before tuning. For adjacent
+comparison reserve a separate seed interval before tuning, and do not
+tune on it afterwards ([benchmark rules](BENCHMARKS.md)). For adjacent
 matrix and linear labels also run the BesideFrame cases in Snapshot.
 
 ## Per image
