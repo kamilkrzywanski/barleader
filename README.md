@@ -92,6 +92,8 @@ A clean symbol is read on the first attempt in either mode, so `aggressive()` on
 
 ## Accuracy
 
+**These are results on working sets, not on unseen images.** The sets below were used while developing Barleader, so expect lower numbers on new photos, and do not read the tables as a neutral ranking of libraries. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the rules for tuning and for publishing numbers.
+
 All numbers come from this repository and its `datasets` submodule, [barleader-datasets](https://github.com/kamilkrzywanski/barleader-datasets) (`git submodule update --init datasets`), and can be repeated with the commands in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). "ZXing" is the call most Java code makes: `MultiFormatReader` with `HybridBinarizer`, `BufferedImageLuminanceSource` and `TRY_HARDER`.
 
 **zxing-cpp 3.1.1 sample images.** The 464 labelled images of the zxing-cpp test suite that ImageIO can open and whose symbology both libraries read by default:
@@ -217,6 +219,8 @@ mvn verify
 This needs JDK 17 or later and Maven 3.9. CI builds on JDK 17, 21 and 25: [.github/workflows/verify.yml](.github/workflows/verify.yml). The default build skips the Arte-Lab photos; `mvn -Partelab test` reads the named frames whose text is pinned.
 
 ## Measuring
+
+Everything in this section runs on working sets. Read the [benchmark rules](docs/BENCHMARKS.md) before tuning the reader or quoting a result.
 
 `mvn -q -Psnapshot test-compile exec:java -Dexec.args="target/snapshot.tsv"` reads every image of the sets in the repository and its `datasets` submodule, and 1,040 synthetic frames made in the run that count as a set of their own, with plain ZXing and in each mode, without a time budget, and writes every read plus a scored summary (`target/snapshot.tsv.summary.md`). Two runs of the same code give the same bytes, so a `diff` between runs before and after a change lists exactly the reads it moved. `scripts/fetch-datasets.sh` downloads more public sets that need no account (KAIST DEAL, the ZXing test images, BoofCV QR v3) to `~/.cache/barleader/datasets`, checking their SHA-256, and unpacks BarBeR from `BARBER_ZIP=<archive>` (it needs an account, so it is not downloaded); `--external <that dir>` adds them to the run. `--rescore` before the file name scores an existing run again with the current labels (give it the same `--external`), without reading an image.
 
